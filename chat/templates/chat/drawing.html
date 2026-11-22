@@ -26,17 +26,18 @@ other people's.
         <p class="absolute inset-0 flex items-center justify-center text-[15px] text-muted" data-drawing-loading>Loading the drawing…</p>
     </div>
     {# The title and save status, placed next to Excalidraw's menu button (drawing.js keeps it clear of the toolbar). #}
-    <div data-drawing-title hidden class="pointer-events-none absolute top-4 left-[4.25rem] z-10 min-w-0">
-        <div class="pointer-events-auto min-w-0">
+    {# As tall as Excalidraw's top row (its --lg-button-size, 36px), so it never spills into the canvas. #}
+    <div data-drawing-title hidden class="pointer-events-none absolute top-4 left-[4.25rem] z-10 flex h-9 min-w-0 items-center">
+        <div class="pointer-events-auto min-w-0 flex-1">
             {% if doc.can_edit %}
                 <label class="sr-only" for="doc-title">Title</label>
                 <input id="doc-title" value="{{ doc.title }}" maxlength="200" autocomplete="off" data-doc-title
                     data-rename-url="{% url 'chat:document_rename' workspace.slug doc.kind doc.pk %}"
-                    class="block w-full truncate rounded-md border border-transparent bg-transparent px-1.5 py-0 text-lg font-bold text-fg-strong hover:border-line focus:border-focus focus:bg-app focus:outline-none">
+                    class="block h-5 w-full truncate rounded border border-transparent bg-transparent px-1 py-0 text-sm leading-[18px] font-bold text-fg-strong hover:border-line focus:border-focus focus:bg-app focus:outline-none">
             {% else %}
-                <h1 class="truncate px-1.5 text-lg font-bold text-fg-strong">{{ doc.title }}</h1>
+                <h1 class="truncate px-1 text-sm leading-5 font-bold text-fg-strong">{{ doc.title }}</h1>
             {% endif %}
-            <p class="truncate px-1.5 text-xs text-muted">
+            <p class="truncate px-1 text-[11px] leading-4 text-muted">
                 {% if doc.conversation %}In {% if doc.conversation.is_channel %}{% if doc.conversation.is_private %}🔒{% else %}#{% endif %}{{ doc.conversation.name }}{% else %}a direct message{% endif %}{% else %}Shared with everyone{% endif %}
                 · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|timesince }} ago</span>{% if not doc.can_edit %} · View only{% endif %}
             </p>
