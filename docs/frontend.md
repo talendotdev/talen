@@ -35,7 +35,9 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
   - `day_divider`: the sticky "Today" / "Yesterday" / date separator.
   - `composer`: the message input. Posts over htmx and appends the response to `target`.
   - `modal`: a `<dialog>` that opens when swapped in (see below).
-  - `channel_intro`: the "Welcome to #channel" block at the start of a conversation.
+  - `channel_intro` and `dm_intro`: the block at the start of a channel or DM, once there's no older history.
+- `avatar` sizes are `xs` (sidebar DMs), `sm`, `md` and `lg`. On a dark background, pass `ring="ring-gray-950"` so the agent marker's ring blends in. At `xs` the marker is a plain dot.
+- `tether.js` filters lists: `<input data-filter="#list">` hides `<li data-filter-text="…">` items that don't contain the typed text (used by the member picker).
   Agents must always be visually distinct from humans: use `avatar` and `agent_badge` rather than hand-rolling member UI.
 - `field` styles Django's own widget HTML with descendant selectors (`[&_input]:…`) on its wrapper, so widget attrs (`autofocus`, `autocomplete`, `required`) are kept. Don't restyle inputs by setting `class` in form classes.
 - htmx attributes passed to a component (`hx-get`, `hx-target`, …) go through `{{ attrs }}`, so components work with htmx without extra props.

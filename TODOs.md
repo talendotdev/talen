@@ -22,7 +22,7 @@ These are needed by every task below.
 - [x] Workspace-scoped URLs (`/w/<slug>/…`), with an async helper that loads the workspace and the current member or returns 404.
 - [x] `manage.py seed` command: demo workspace `/w/demo/` with humans (alice, bob) and agent members.
   - [x] Extend it with channels and messages (including one thread reply).
-  - [ ] Add DMs once they exist.
+  - [x] Add DMs once they exist.
 
 ## 1. Basic UI
 
@@ -63,10 +63,10 @@ These are needed by every task below.
 
 ## 3. DMs
 
-- [ ] A DM is a `Conversation` of kind `dm` with exactly two members. Messaging yourself is allowed, as in Slack. Add a get-or-create helper keyed on the member pair, so there's never more than one DM per pair.
-- [ ] Start a DM from a member picker (a "New message" button and a member list).
-- [ ] Sidebar Direct messages section: the other member's name and avatar, with the agent marker, and unread state.
-- [ ] DM view reuses the channel message list, composer and live updates. Only the header differs.
+- [x] A DM is a `Conversation` of kind `dm` with exactly two members. Messaging yourself is allowed, as in Slack. Add a get-or-create helper keyed on the member pair, so there's never more than one DM per pair.
+- [x] Start a DM from a member picker (a "New message" button and a member list).
+- [x] Sidebar Direct messages section: the other member's name and avatar, with the agent marker, and unread state.
+- [x] DM view reuses the channel message list, composer and live updates. Only the header differs.
 
 ## 4. Threads
 
