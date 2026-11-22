@@ -503,3 +503,99 @@ class DMTests(ChatTestCase):
         self.assertIn(self.url("conversation", dm), chunk)
         self.assertIn("font-bold", chunk)
         self.assertNotIn("private hello", chunk)
+
+
+class ThreadTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.parent = Message.objects.create(conversation=cls.general, author=cls.bob_member, body="question?")
+
+    def message_url(self, name: str, message: Message, conversation: Conversation | None = None) -> str:
+        conversation = conversation or self.general
+        return reverse(
+            f"chat:{name}",
+            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_id": message.pk},
+        )
+
+    async def reply(self, body="answer", parent=None):
+        return await self.async_client.post(self.message_url("reply", parent or self.parent), {"body": body}, **HTMX)
+
+    async def test_reply_returns_reply_and_updated_summary(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.reply()
+        reply = await Message.objects.aget(parent=self.parent)
+        self.assertContains(response, f'id="message-{reply.pk}"')
+        self.assertContains(response, f'id="thread-summary-{self.parent.pk}" hx-swap-oob="true"')
+        self.assertContains(response, "1 reply")
+        self.assertNotContains(response, "Reply in thread")  # Replies can't be threaded further.
+
+    async def test_threads_are_one_level_deep(self):
+        reply = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="r", parent=self.parent)
+        await self.async_client.aforce_login(self.alice)
+        self.assertEqual((await self.reply(parent=reply)).status_code, 404)
+        self.assertEqual((await self.async_client.get(self.message_url("thread", reply), **HTMX)).status_code, 404)
+
+    async def test_cannot_reply_to_deleted_or_unjoined(self):
+        await self.async_client.aforce_login(self.bob)
+        side_parent = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="x")
+        response = await self.async_client.post(self.message_url("reply", side_parent, self.side), {"body": "hi"}, **HTMX)
+        self.assertEqual(response.status_code, 403)
+        self.parent.deleted_at = timezone.now()
+        await self.parent.asave()
+        self.assertEqual((await self.reply()).status_code, 403)
+
+    async def test_thread_pane_and_direct_link(self):
+        await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="first reply", parent=self.parent)
+        await self.async_client.aforce_login(self.alice)
+        pane = await self.async_client.get(self.message_url("thread", self.parent), **HTMX)
+        self.assertContains(pane, "first reply")
+        self.assertContains(pane, f'id="thread-parent-{self.parent.pk}"')
+        self.assertNotContains(pane, "<html")
+
+        page = await self.async_client.get(self.message_url("thread", self.parent))
+        self.assertContains(page, "<html")
+        self.assertContains(page, "first reply")
+        self.assertContains(page, "Message #general")  # The conversation is rendered behind it.
+
+    async def test_main_list_shows_summary_not_replies(self):
+        await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="hidden reply", parent=self.parent)
+        await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="hidden reply 2", parent=self.parent)
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("conversation", self.general))
+        self.assertNotContains(response, "hidden reply")
+        self.assertContains(response, "2 replies")
+        self.assertContains(response, 'title="Bob"')  # Repliers' avatars.
+        self.assertContains(response, 'title="Alice"')
+
+    async def test_deleting_a_reply_updates_the_summary(self):
+        reply = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="oops", parent=self.parent)
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.message_url("message_delete", reply), **HTMX)
+        self.assertFalse(await Message.objects.filter(pk=reply.pk).aexists())
+        self.assertContains(response, f'id="thread-summary-{self.parent.pk}" hx-swap-oob="true"')
+        self.assertNotContains(response, "1 reply")
+
+    async def test_edit_reply(self):
+        reply = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="typo", parent=self.parent)
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.message_url("message_edit", reply), {"body": "fixed"}, **HTMX)
+        self.assertContains(response, "fixed")
+        self.assertNotContains(response, "Reply in thread")
+
+    async def test_live_reply_updates_open_conversation_only(self):
+        stream = await LiveEventTests.open_stream(self, self.alice, self.general)
+        reply = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="live reply", parent=self.parent)
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, reply.pk, parent_id=self.parent.pk))
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertIn(f'hx-swap-oob="beforeend:#thread-replies-{self.parent.pk}"', chunk)
+        self.assertIn("live reply", chunk)
+        self.assertIn(f'id="thread-summary-{self.parent.pk}"', chunk)
+
+        other = await LiveEventTests.open_stream(self, self.alice, self.side, client="page-2")
+        reply2 = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="unseen", parent=self.parent)
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, reply2.pk, parent_id=self.parent.pk))
+        marker = await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="marker")
+        hub.publish(self.workspace.pk, Event("message.created", self.side.pk, marker.pk))
+        chunk = await LiveEventTests.next_event(self, other)
+        self.assertIn("marker", chunk)  # The reply in #general produced nothing, and no unread marker.

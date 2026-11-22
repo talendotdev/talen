@@ -3,7 +3,7 @@ import secrets
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import redirect, render
@@ -63,8 +63,11 @@ async def attach_partners(conversations: list[Conversation], member: Member) -> 
         c.partner = partners.get(c.dm_partner_id(member))
 
 
-async def get_message(conversation: Conversation, message_id: int) -> Message:
-    message = await conversation.messages.select_related("author").filter(pk=message_id, parent=None).afirst()
+async def get_message(conversation: Conversation, message_id: int, *, top_level_only: bool = False) -> Message:
+    qs = conversation.messages.select_related("author").filter(pk=message_id)
+    if top_level_only:
+        qs = qs.filter(parent=None)
+    message = await qs.afirst()
     if message is None:
         raise Http404
     message.conversation = conversation  # Already loaded; avoids a sync query from async code.
@@ -87,6 +90,7 @@ async def load_page(conversation: Conversation, before_id: int | None = None) ->
     rows = [m async for m in qs[: PAGE_SIZE + 1]]
     has_more = len(rows) > PAGE_SIZE
     page = rows[:PAGE_SIZE][::-1]
+    await attach_thread_summaries(page)
     return list(decorate(page, previous=rows[PAGE_SIZE] if has_more else None)), has_more
 
 
@@ -94,16 +98,60 @@ async def load_after(conversation: Conversation, after_id: int) -> list[Message]
     """Messages newer than `after_id`, for a page catching up after its live connection dropped."""
     messages = [m async for m in top_level(conversation).filter(id__gt=after_id).order_by("id")[:CATCH_UP_LIMIT]]
     previous = await top_level(conversation).filter(id__lte=after_id).order_by("-id").afirst()
+    await attach_thread_summaries(messages)
     return list(decorate(messages, previous=previous))
+
+
+def siblings(message: Message):
+    """The list a message appears in: its thread's replies, or the conversation's top level."""
+    if message.parent_id:
+        return Message.objects.filter(parent_id=message.parent_id).select_related("author")
+    return top_level(message.conversation)
 
 
 async def decorate_one(message: Message) -> Message:
     """Decorate a single message relative to the one before it, for rendering it on its own."""
-    previous = (
-        await top_level(message.conversation).filter(id__lt=message.id).order_by("-id").afirst()
-    )
+    previous = await siblings(message).filter(id__lt=message.id).order_by("-id").afirst()
     decorate([message], previous=previous)
+    if not message.parent_id:
+        await attach_thread_summaries([message])
     return message
+
+
+THREAD_AVATARS = 3
+
+
+async def attach_thread_summaries(messages: list[Message]) -> None:
+    """Set `reply_count`, `last_reply_at` and `reply_authors` (up to 3, newest first) on top-level messages."""
+    for m in messages:
+        m.reply_count, m.last_reply_at, m.reply_authors = 0, None, []
+    by_id = {m.pk: m for m in messages}
+    if not by_id:
+        return
+    stats = Message.objects.filter(parent_id__in=by_id).values("parent_id").annotate(n=Count("id"), last=Max("created_at"))
+    async for row in stats:
+        by_id[row["parent_id"]].reply_count, by_id[row["parent_id"]].last_reply_at = row["n"], row["last"]
+    threaded = [pk for pk, m in by_id.items() if m.reply_count]
+    if not threaded:
+        return
+    pairs = (
+        Message.objects.filter(parent_id__in=threaded)
+        .values("parent_id", "author_id")
+        .annotate(last=Max("created_at"))
+        .order_by("parent_id", "-last")
+    )
+    author_ids: dict[int, list[int]] = {}
+    async for row in pairs:
+        author_ids.setdefault(row["parent_id"], []).append(row["author_id"])
+    wanted = {a for ids in author_ids.values() for a in ids[:THREAD_AVATARS]}
+    authors = {m.pk: m async for m in Member.objects.filter(pk__in=wanted)}
+    for parent_id, ids in author_ids.items():
+        by_id[parent_id].reply_authors = [authors[a] for a in ids[:THREAD_AVATARS]]
+
+
+async def load_thread(parent: Message) -> list[Message]:
+    replies = [m async for m in parent.replies.select_related("author").order_by("id")]
+    return list(decorate(replies))
 
 
 async def mark_read(member: Member, conversation: Conversation) -> None:
@@ -156,7 +204,13 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
 def publish(request: WorkspaceRequest, kind: str, message: Message) -> None:
     hub.publish(
         request.workspace.pk,
-        Event(kind, message.conversation_id, message.pk, origin=request.headers.get(CLIENT_HEADER)),
+        Event(
+            kind,
+            message.conversation_id,
+            message.pk,
+            origin=request.headers.get(CLIENT_HEADER),
+            parent_id=message.parent_id,
+        ),
     )
 
 
@@ -188,8 +242,12 @@ async def get_general(request: WorkspaceRequest) -> Conversation:
 
 
 @workspace_view
-async def conversation_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+async def conversation_view(
+    request: WorkspaceRequest, conversation_id: str, thread_id: int | None = None
+) -> HttpResponse:
+    """The conversation page. With `thread_id`, the thread pane is open on that message."""
     conversation = await get_conversation(request, conversation_id)
+    thread = await get_message(conversation, thread_id, top_level_only=True) if thread_id else None
     await request.session.aset(last_conversation_key(request.workspace.pk), conversation.pk)
     await mark_read(request.member, conversation)
     messages, has_more = await load_page(conversation)
@@ -200,7 +258,53 @@ async def conversation_view(request: WorkspaceRequest, conversation_id: str) -> 
         has_more=has_more,
         member_count=await conversation.memberships.acount(),
     )
+    if thread:
+        context.update(await thread_context(thread))
     return render(request, "chat/conversation.html", context)
+
+
+async def thread_context(parent: Message) -> dict:
+    await decorate_one(parent)
+    parent.day_label, parent.continues = None, False  # The pane always shows the parent in full.
+    return {"parent": parent, "replies": await load_thread(parent)}
+
+
+# Threads -------------------------------------------------------------------------------------
+
+
+@workspace_view
+async def thread_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """The thread pane over htmx (the URL is pushed). A direct visit renders the whole page with it open."""
+    if not request.htmx:
+        return await conversation_view.__wrapped__(request, conversation_id, thread_id=message_id)
+    conversation = await get_conversation(request, conversation_id)
+    parent = await get_message(conversation, message_id, top_level_only=True)
+    context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
+    return render(request, "chat/thread.html#pane", {**context, **await thread_context(parent)})
+
+
+@require_POST
+@workspace_view
+async def reply_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """Post a reply. Returns the reply, plus the parent's updated summary out of band."""
+    conversation = await get_conversation(request, conversation_id)
+    parent = await get_message(conversation, message_id, top_level_only=True)
+    if not conversation.is_member:
+        return HttpResponseForbidden("Join the channel to reply.")
+    if parent.deleted_at:
+        return HttpResponseForbidden("This message was deleted.")
+    form = MessageForm(request.POST)
+    if not form.is_valid():
+        return HttpResponseBadRequest()
+    reply = await Message.objects.acreate(
+        conversation=conversation, author=request.member, body=form.cleaned_data["body"], parent=parent
+    )
+    reply.conversation = conversation
+    publish(request, "message.created", reply)
+    await decorate_one(reply)
+    await decorate_one(parent)
+    context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
+    return render(request, "chat/thread.html#reply_created", {**context, "replies": [reply], "parent": parent})
 
 
 # Messages ------------------------------------------------------------------------------------
@@ -249,7 +353,7 @@ def render_message(request, message: Message, conversation: Conversation, member
     return render(
         request,
         "chat/message.html",
-        {"message": message, "conversation": conversation, "member": member, **flags},
+        {"message": message, "conversation": conversation, "member": member, "in_thread": bool(message.parent_id), **flags},
     )
 
 
@@ -295,7 +399,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
     if message.author_id != request.member.pk:
         return HttpResponseForbidden("You can only delete your own messages.")
 
-    if await message.replies.aexists():
+    if not message.parent_id and await message.replies.aexists():
         message.body, message.deleted_at = "", timezone.now()
         await message.asave(update_fields=["body", "deleted_at"])
         publish(request, "message.updated", message)
@@ -304,6 +408,12 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
 
     publish(request, "message.deleted", message)
     await message.adelete()
+    if message.parent_id:
+        # Removing a reply changes its parent's summary in the main list.
+        parent = await get_message(conversation, message.parent_id)
+        await decorate_one(parent)
+        context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
+        return render(request, "chat/thread.html#summary", {**context, "parent": parent, "oob": True})
     return reswap(HttpResponse(), "delete")
 
 
@@ -450,17 +560,36 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
     is_open = open_conversation is not None and event.conversation_id == open_conversation.pk
 
     if event.kind == "message.deleted":
-        return f'<div id="message-{event.message_id}" hx-swap-oob="delete"></div>' if is_open else ""
+        if not is_open:
+            return ""
+        html = f'<div id="message-{event.message_id}" hx-swap-oob="delete"></div>'
+        if event.parent_id:
+            html += await render_summary(request, event.parent_id, open_conversation, viewer)
+        return html
 
     message = (
         await Message.objects.select_related("author", "conversation__workspace")
-        .filter(pk=event.message_id, parent=None)
+        .filter(pk=event.message_id)
         .afirst()
     )
     if message is None:
         return ""
     conversation = message.conversation
     context = {"workspace": conversation.workspace, "conversation": conversation, "member": viewer}
+
+    if message.parent_id:
+        # Thread replies only matter to pages with the conversation open: they update the
+        # parent's summary and, if that thread's pane is open, append to it. They never mark
+        # anything unread.
+        if not is_open:
+            return ""
+        await decorate_one(message)
+        if event.kind == "message.created":
+            replies = render_to_string("chat/thread.html#reply_list", {**context, "replies": [message]}, request)
+            html = f'<div hx-swap-oob="beforeend:#thread-replies-{message.parent_id}">{replies}</div>'
+            return html + await render_summary(request, message.parent_id, conversation, viewer)
+        message.day_label = None
+        return render_to_string("chat/message.html", {**context, "message": message, "oob": True, "in_thread": True}, request)
 
     if is_open:
         await decorate_one(message)
@@ -488,3 +617,13 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         {"channel": conversation, "current": open_conversation, "oob": True},
         request,
     )
+
+
+async def render_summary(request, parent_id: int, conversation: Conversation, viewer: Member) -> str:
+    parent = await conversation.messages.filter(pk=parent_id).afirst()
+    if parent is None:
+        return ""
+    parent.conversation = conversation
+    await attach_thread_summaries([parent])
+    context = {"workspace": conversation.workspace, "conversation": conversation, "member": viewer}
+    return render_to_string("chat/thread.html#summary", {**context, "parent": parent, "oob": True}, request)

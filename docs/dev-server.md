@@ -59,6 +59,15 @@ A template edit usually changes both the `.html` file and the compiled CSS. Uvic
 
 **Fix:** restart the dev server (the **Dev server** script in T3) after `startapp` or after adding a top-level folder with templates. To check, grep the built CSS for a class that's only used in the new app: `grep -c 'flex-col-reverse' theme/static/css/dist/styles.css`.
 
+## End-to-end checks
+
+The repo doesn't include browser tests yet. For changes to htmx or live-update behaviour, drive two logged-in browsers against the dev server with Playwright: one acting, one watching for live updates. Fail on any console error.
+
+- Playwright isn't a project dependency. Run it with `uv run --with playwright==1.64.1 python script.py`, from a script outside the repo, and pass `executable_path=` pointing at the cached `chrome-headless-shell` under `~/.cache/ms-playwright/` if its expected browser build isn't installed.
+- The debug toolbar opens expanded on a fresh browser profile and covers the page at phone widths. Its handle also covers the message toolbar on the right edge. Hide `#djDebugRoot` with `style.display = 'none'` after each navigation. Don't remove it: the toolbar's own scripts throw if it's gone.
+- Wait for `[data-live][data-connected]` (state `attached`) before acting, so the live connection is open.
+- Tests write to the dev database. Delete what they create afterwards.
+
 ## Verifying changes
 
 - Check that assets actually load, not just that tags render. Fetch the URLs from the page and expect 200:

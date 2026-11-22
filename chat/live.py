@@ -24,6 +24,8 @@ class Event:
     message_id: int
     # The page (see chat.views.CLIENT_HEADER) that made the change, which already shows it.
     origin: str | None = None
+    # Set for thread replies. Kept on the event because a deleted reply can't be looked up.
+    parent_id: int | None = None
 
 
 class Hub:

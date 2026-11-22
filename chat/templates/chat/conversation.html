@@ -2,6 +2,8 @@
 
 {% block title %}{% if conversation.is_channel %}#{{ conversation.name }}{% else %}{{ conversation.partner.display_name }}{% endif %} · {{ workspace.name }}{% endblock %}
 
+{% block thread %}{% if parent %}{% include "chat/thread.html#pane" %}{% endif %}{% endblock %}
+
 {% block main %}
 <header class="flex items-center gap-3 border-b border-gray-200 px-4 py-3 md:px-5">
     <label for="nav-toggle" class="-ml-1 cursor-pointer rounded-md p-1 text-gray-500 hover:bg-gray-100 md:hidden" aria-label="Show navigation">

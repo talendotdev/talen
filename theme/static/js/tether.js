@@ -68,3 +68,29 @@ document.addEventListener("input", (event) => {
     item.hidden = !item.dataset.filterText.includes(query);
   }
 });
+
+// Live updates arrive as out-of-band HTML (chat.views.render_event). Drop the parts whose
+// target isn't on this page (a thread that isn't open, a message outside the loaded history)
+// so htmx doesn't log oobErrorNoTarget for each, then swap the rest.
+document.addEventListener("htmx:sseBeforeMessage", (event) => {
+  if (event.detail.type !== "oob") return;
+  event.preventDefault();
+  const template = document.createElement("template");
+  template.innerHTML = event.detail.data;
+  // Iterate children directly: `:scope` doesn't match anything on a DocumentFragment.
+  for (const element of [...template.content.children]) {
+    const value = element.getAttribute("hx-swap-oob");
+    if (value === null) continue;
+    const selector = value.includes(":") ? value.slice(value.indexOf(":") + 1) : `#${element.id}`;
+    if (!document.querySelector(selector)) element.remove();
+  }
+  if (template.content.childElementCount) htmx.swap(event.target, template.innerHTML, { swapStyle: "none" });
+});
+
+// Closing the thread pane empties it (so it hides) and restores the conversation URL.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-close-thread]");
+  if (!button) return;
+  document.getElementById("thread-pane").replaceChildren();
+  history.pushState({}, "", button.dataset.closeThread);
+});

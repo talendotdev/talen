@@ -3,10 +3,12 @@ One message: <c-message :message="m" :conversation="conversation" :viewer="membe
 Needs `author` loaded, and `continues` set by chat.display.decorate. A continuation of the
 previous author's messages hides the avatar and name and shows the time on hover instead.
 `editing` swaps the body for an inline edit form. `oob` marks it for an htmx out-of-band swap
-(live updates replace the message by id).
+(live updates replace the message by id). `in_thread` is for replies in the thread pane (no
+"Reply in thread", no summary). `readonly` hides all actions and renders under a different id,
+for the copy of the parent at the top of the thread pane.
 {% endcomment %}
-<c-vars message conversation viewer editing="" oob="" />
-<article id="message-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}
+<c-vars message conversation viewer editing="" oob="" in_thread="" readonly="" />
+<article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}
     class="group relative flex gap-3 px-5 {% if editing %}bg-amber-50/60{% else %}hover:bg-gray-50{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-0.5{% endif %}">
     <div class="w-9 shrink-0">
         {% if message.continues %}
@@ -45,10 +47,22 @@ previous author's messages hides the avatar and name and shows the time on hover
         {% else %}
             <div class="text-[15px] leading-relaxed break-words text-gray-800 [&_a]:text-indigo-600 [&_a]:underline">{{ message.body|urlize|linebreaksbr }}{% if message.edited_at %} <span class="text-[11px] text-gray-400" title="{{ message.edited_at|date:'l, F j, Y g:i A' }}">(edited)</span>{% endif %}</div>
         {% endif %}
+        {% if not in_thread and not readonly and not message.parent_id %}
+            <c-thread-summary :message="message" :conversation="conversation" />
+        {% endif %}
     </div>
 
-    {% if not editing and not message.deleted_at and message.author_id == viewer.id %}
+    {% if not editing and not readonly and not message.deleted_at %}
         <div class="absolute -top-3 right-4 hidden items-center gap-0.5 rounded-md bg-white p-0.5 shadow-sm ring-1 ring-gray-200 group-focus-within:flex group-hover:flex" role="toolbar" aria-label="Message actions">
+            {% if not in_thread and not message.parent_id %}
+            <button type="button" title="Reply in thread" aria-label="Reply in thread"
+                hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"
+                hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true"
+                class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800">
+                <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M3.43 2.524A41.29 41.29 0 0 1 10 2c2.236 0 4.43.18 6.57.524 1.437.231 2.43 1.49 2.43 2.902v5.148c0 1.413-.993 2.67-2.43 2.902a41.102 41.102 0 0 1-3.55.414c-.28.02-.521.18-.643.413l-1.712 3.293a.75.75 0 0 1-1.33 0l-1.713-3.293a.783.783 0 0 0-.642-.413 41.108 41.108 0 0 1-3.55-.414C1.993 13.245 1 11.986 1 10.574V5.426c0-1.413.993-2.67 2.43-2.902Z" clip-rule="evenodd"/></svg>
+            </button>
+            {% endif %}
+            {% if message.author_id == viewer.id %}
             <button type="button" title="Edit" aria-label="Edit message"
                 hx-get="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.id %}"
                 hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
@@ -61,6 +75,7 @@ previous author's messages hides the avatar and name and shows the time on hover
                 class="rounded p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>
             </button>
+            {% endif %}
         </div>
     {% endif %}
 </article>

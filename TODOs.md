@@ -70,11 +70,11 @@ These are needed by every task below.
 
 ## 4. Threads
 
-- [ ] Reply to a message using `Message.parent`. Threads are one level deep: a reply can't have replies, enforced in validation.
-- [ ] Thread pane: opens on the right over htmx, shows the parent message, its replies and a composer. The URL can be linked to directly.
-- [ ] Thread summary under the parent message: reply count, participant avatars, time of the last reply.
-- [ ] Live updates: new replies appear in an open thread pane, and the summary in the main list updates.
-- [ ] Thread replies don't appear in the main message list and don't mark the channel unread.
+- [x] Reply to a message using `Message.parent`. Threads are one level deep: a reply can't have replies, enforced in validation.
+- [x] Thread pane: opens on the right over htmx, shows the parent message, its replies and a composer. The URL can be linked to directly.
+- [x] Thread summary under the parent message: reply count, participant avatars, time of the last reply.
+- [x] Live updates: new replies appear in an open thread pane, and the summary in the main list updates.
+- [x] Thread replies don't appear in the main message list and don't mark the channel unread.
 
 ## 5. Reactions
 

@@ -1,0 +1,20 @@
+{% comment %}
+Under a top-level message: reply count, recent repliers and the last reply time. Always rendered
+(empty when there are no replies) so a live update has an element to replace. Needs
+chat.views.attach_thread_summaries.
+{% endcomment %}
+<c-vars message conversation oob="" />
+<div id="thread-summary-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
+    {% if message.reply_count %}
+        <button type="button"
+            hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"
+            hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true"
+            class="group/thread mt-1 -ml-1 flex items-center gap-2 rounded-md px-1 py-1 text-xs hover:bg-white hover:ring-1 hover:ring-gray-200">
+            <span class="flex -space-x-1">
+                {% for author in message.reply_authors %}<c-avatar :member="author" size="xs" />{% endfor %}
+            </span>
+            <span class="font-semibold text-indigo-600 group-hover/thread:underline">{{ message.reply_count }} repl{{ message.reply_count|pluralize:"y,ies" }}</span>
+            <span class="text-gray-500">Last reply {{ message.last_reply_at|time:"g:i A" }}{% if message.last_reply_at|date:"Ymd" != message.created_at|date:"Ymd" %}, {{ message.last_reply_at|date:"M j" }}{% endif %}</span>
+        </button>
+    {% endif %}
+</div>

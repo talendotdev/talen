@@ -1,0 +1,49 @@
+{% comment %}
+Thread fragments. `pane` fills #thread-pane (chat/shell.html). The others are htmx and live
+update responses (chat.views.reply_view, render_event, message_delete).
+{% endcomment %}
+
+{% partialdef pane %}
+<div class="flex h-full flex-col" data-scroll-root>
+    <header class="flex items-center gap-3 border-b border-gray-200 px-4 py-3">
+        <div class="min-w-0 flex-1">
+            <h2 class="font-bold text-gray-900">Thread</h2>
+            <p class="truncate text-xs text-gray-500">{% if conversation.is_channel %}#{{ conversation.name }}{% else %}{{ conversation.partner.display_name }}{% endif %}</p>
+        </div>
+        <button type="button" data-close-thread="{{ conversation.get_absolute_url }}" aria-label="Close thread"
+            class="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+        </button>
+    </header>
+
+    {# Anchored to the newest reply, like the main list. #}
+    <div class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto" data-scroller>
+        <div class="pt-3 pb-4">
+            <c-message :message="parent" :conversation="conversation" :viewer="member" readonly="true" />
+            <div class="flex items-center gap-3 px-5 py-3" role="separator">
+                {% partialdef reply_count inline %}<span id="thread-count-{{ parent.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="text-xs text-gray-500">{{ parent.reply_count }} repl{{ parent.reply_count|pluralize:"y,ies" }}</span>{% endpartialdef %}
+                <div class="h-px flex-1 bg-gray-200"></div>
+            </div>
+            <div id="thread-replies-{{ parent.id }}">
+                {% partialdef reply_list inline %}
+                    {% for message in replies %}
+                        <c-message :message="message" :conversation="conversation" :viewer="member" in_thread="true" />
+                    {% endfor %}
+                {% endpartialdef %}
+            </div>
+        </div>
+    </div>
+
+    <footer class="px-4 pb-4">
+        {% if conversation.is_member and not parent.deleted_at %}
+            <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.id %}"
+                target="#thread-replies-{{ parent.id }}" placeholder="Reply…" />
+        {% endif %}
+    </footer>
+</div>
+{% endpartialdef %}
+
+{% partialdef reply_created %}{% partial reply_list %}{% partial summary %}{% endpartialdef %}
+
+{# The parent's summary in the main list, and the count in its pane if that's open. #}
+{% partialdef summary %}<c-thread-summary :message="parent" :conversation="conversation" oob="true" />{% with oob=True %}{% partial reply_count %}{% endwith %}{% endpartialdef %}

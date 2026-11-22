@@ -110,8 +110,8 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
         {% block main %}{% endblock %}
     </main>
 
-    {# Threads (section 4) open here. #}
-    <aside id="thread-pane" class="hidden"></aside>
+    {# Threads open here (chat/thread.html#pane). Hidden while empty, so no whitespace inside. #}
+    <aside id="thread-pane" aria-label="Thread" class="fixed inset-0 z-30 flex flex-col bg-white empty:hidden md:static md:z-auto md:w-[26rem] md:shrink-0 md:border-l md:border-gray-200">{% block thread %}{% endblock %}</aside>
 </div>
 <div id="modal-root"></div>
 
