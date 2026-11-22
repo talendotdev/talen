@@ -7,6 +7,7 @@ On top of CommonMark (plus strikethrough, tables and bare links):
 - Mentions, Slack-style: `<@123>` is member 123 (by database id, so renames don't break
   old messages), `<!channel>` and `<!here>` notify the conversation. See MENTION_RE.
 - `:shortcode:` becomes its emoji (`:tada:` is 🎉), outside code.
+- `- [ ] item` and `- [x] item` are checklists (read-only checkboxes).
 
 Safe by construction: raw HTML in a message is escaped (`html: False`), and markdown-it's link
 validation drops `javascript:` and similar URLs. Images are off so a message can't make every
@@ -17,6 +18,7 @@ import re
 
 from django.utils.html import escape
 from markdown_it import MarkdownIt
+from mdit_py_plugins.tasklists import tasklists_plugin
 
 from chat.emoji import shortcodes
 
@@ -27,6 +29,7 @@ _md = (
     MarkdownIt("commonmark", {"html": False, "linkify": True, "breaks": True})
     .enable(["strikethrough", "table", "linkify"])
     .disable(["image"])
+    .use(tasklists_plugin)  # "- [ ] item": checklists, mostly for canvases.
 )
 
 

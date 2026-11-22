@@ -194,3 +194,55 @@ class Activity(models.Model):
             models.Index(fields=["recipient", "-id"], name="activity_feed_idx"),
             models.Index(fields=["recipient", "conversation", "read_at"], name="activity_unread_idx"),
         ]
+
+
+class Document(models.Model):
+    """
+    What canvases and drawings share. A document either belongs to a conversation (a channel's
+    canvas, a drawing shared in a DM), so whoever can read that conversation can see it, or
+    stands alone in the workspace, visible to everyone in it. See chat.documents.
+    """
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="+")
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    title = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+    # Bumped on every saved change. Canvas saves name the version they started from, to detect
+    # someone else's change in between.
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        abstract = True
+        ordering = ["-updated_at"]
+
+
+class Canvas(Document):
+    """A rich-text document, like a Slack canvas. The body is Markdown, like messages."""
+
+    body = models.TextField(blank=True, max_length=200_000)
+    # A conversation's own canvas (the Canvas tab). Other canvases can still be shared in it.
+    is_conversation_canvas = models.BooleanField(default=False)
+
+    class Meta(Document.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation"], condition=Q(is_conversation_canvas=True), name="one_canvas_per_conversation"
+            ),
+        ]
+
+    def get_absolute_url(self) -> str:
+        return reverse("chat:canvas", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})
+
+
+class Drawing(Document):
+    """An Excalidraw drawing: its scene's elements, merged by element version (chat.documents)."""
+
+    elements = models.JSONField(default=list, blank=True)
+    # An SVG export from the last save, for previews. Only ever served with a CSP that blocks scripts.
+    preview_svg = models.TextField(blank=True)
+
+    def get_absolute_url(self) -> str:
+        return reverse("chat:drawing", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})

@@ -11,6 +11,7 @@ dependencies = [
     "django-htmx>=1.29.0",
     "django-tailwind[reload]>=4.6.0",
     "markdown-it-py[linkify]>=4.3.0",
+    "mdit-py-plugins>=0.7.0",
     "psycopg[binary]>=3.3.9",
     "uvicorn[standard]>=0.54.0",
 ]

@@ -198,6 +198,6 @@ removing people. `about_row`, `about_form` and `field_saved` edit one field in p
 {% partialdef field_saved %}
     {% partial about_row %}
     {% partial title %}
-    {% include "chat/conversation.html#channel_title" with conversation=channel %}
+    {% include "chat/conversation_header.html#channel_title" with conversation=channel %}
     {% if channel.is_member and not channel.archived_at %}{% include "chat/shell.html#sidebar_channel" with current=channel %}{% endif %}
 {% endpartialdef %}

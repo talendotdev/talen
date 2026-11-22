@@ -64,6 +64,10 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                 <c-slot name="badge">{% partialdef activity_badge inline %}<span id="activity-badge" {% if oob %}hx-swap-oob="true"{% endif %} class="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[11px] leading-[18px] font-bold text-white ring-2 ring-frame empty:hidden">{% if activity_unread %}{{ activity_unread }}{% endif %}</span>{% endpartialdef %}</c-slot>
             </c-rail-item>
 
+            <c-rail-item href="{% url 'chat:files' workspace.slug %}" label="Files" active="{% if sidebar_tab == 'files' %}true{% endif %}">
+                <path fill-rule="evenodd" d="M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.62a1.5 1.5 0 0 0-.44-1.06l-4.12-4.12A1.5 1.5 0 0 0 11.38 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h4a.75.75 0 0 0 0-1.5h-4Z" clip-rule="evenodd"/>
+            </c-rail-item>
+
             <div class="flex-1"></div>
 
             <details class="relative" data-menu>
@@ -74,6 +78,8 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                     <p class="px-4 pt-1 pb-2 text-[13px] font-bold text-muted">Create</p>
                     <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Message</button>
                     <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Channel</button>
+                    <button type="button" hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Canvas</button>
+                    <button type="button" hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Drawing</button>
                     <a href="{% url 'workspaces:new' %}" class="block px-4 py-1.5 text-[15px] hover:bg-link hover:text-white">Workspace</a>
                 </div>
             </details>
@@ -109,7 +115,37 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
         {# The inset card: sidebar, main pane and thread pane. #}
         <div class="flex min-w-0 flex-1 overflow-hidden bg-app text-fg md:mr-1 md:mb-1 md:rounded-lg md:border md:border-white/10">
             <aside aria-label="Sidebar" class="fixed inset-y-0 left-[70px] z-30 flex w-[min(18rem,calc(100vw-70px))] -translate-x-[calc(100%+70px)] flex-col bg-sidebar text-sidebar-fg transition-transform group-has-[#nav-toggle:checked]/nav:translate-x-0 md:static md:w-64 md:shrink-0 md:translate-x-0 md:border-r md:border-sidebar-line lg:w-72">
-                {% if sidebar_tab == "activity" %}
+                {% if sidebar_tab == "files" %}
+                    <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
+                        <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Files</h2>
+                        <details class="relative" data-menu>
+                            <summary class="flex h-8 cursor-pointer list-none items-center gap-1 rounded-lg bg-sidebar-hover px-2.5 text-[13px] font-bold text-sidebar-strong hover:bg-sidebar-active">+ New</summary>
+                            <div class="absolute top-full right-0 z-40 mt-1 w-56 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                                <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}"><c-doc-icon kind="canvas" />Canvas</c-menu-item>
+                                <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}"><c-doc-icon kind="drawing" />Drawing</c-menu-item>
+                            </div>
+                        </details>
+                    </div>
+                    <div class="px-3 pb-2"><input type="search" placeholder="Find a canvas or drawing" aria-label="Find a canvas or drawing" autocomplete="off" data-filter="#files-list"
+                        class="block h-8 w-full rounded-md border border-sidebar-line bg-black/20 px-3 text-sm text-sidebar-strong placeholder:text-sidebar-fg focus:border-focus focus:outline-none"></div>
+                    {% now "Ymd" as today %}
+                    <ul id="files-list" class="flex-1 overflow-y-auto pb-3">
+                        {% for f in files %}
+                            <li data-filter-text="{{ f.title|lower }}">
+                                <a href="{% if f.kind == 'canvas' and f.is_conversation_canvas %}{% url 'chat:conversation_canvas' workspace.slug f.conversation.public_id %}{% else %}{{ f.get_absolute_url }}{% endif %}"
+                                    class="flex gap-3 border-b border-sidebar-line px-4 py-2.5 hover:bg-sidebar-hover {% if f.pk == doc.pk and f.kind == doc.kind %}bg-sidebar-active text-sidebar-active-fg{% endif %}">
+                                    <c-doc-icon kind="{{ f.kind }}" class="mt-0.5 size-5 shrink-0" />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate text-[15px] font-bold text-sidebar-strong">{{ f.title }}</span>
+                                        <span class="block truncate text-xs opacity-80">{% if f.conversation %}{% if f.conversation.is_channel %}#{{ f.conversation.name }}{% else %}Direct message{% endif %}{% else %}Everyone{% endif %} · {% if f.updated_at|date:"Ymd" == today %}{{ f.updated_at|time:"g:i A" }}{% else %}{{ f.updated_at|date:"M j" }}{% endif %}</span>
+                                    </span>
+                                </a>
+                            </li>
+                        {% empty %}
+                            <li class="px-4 py-6 text-sm">No canvases or drawings yet. Create one with + New, or from a channel's Canvas and Drawings tabs.</li>
+                        {% endfor %}
+                    </ul>
+                {% elif sidebar_tab == "activity" %}
                     <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
                         <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Activity</h2>
                         <button type="button" hx-post="{% url 'chat:activity_read_all' workspace.slug %}" hx-target="#activity-list" hx-swap="outerHTML"

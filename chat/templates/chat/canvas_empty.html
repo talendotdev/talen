@@ -1,0 +1,21 @@
+{% extends "chat/shell.html" %}
+{# A conversation's Canvas tab before it has one (chat.documents.conversation_canvas). #}
+{% block title %}Canvas · {{ workspace.name }}{% endblock %}
+{% block main %}
+{% include "chat/conversation_header.html" %}
+<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+    <c-doc-icon kind="canvas" class="size-12 text-muted" />
+    <h1 class="text-[22px] font-black text-fg-strong">Add a canvas to {% if conversation.is_channel %}#{{ conversation.name }}{% else %}this conversation{% endif %}</h1>
+    <p class="max-w-md text-[15px] text-muted">Keep notes, plans, checklists and links where everyone in the conversation can find them, and edit them together. Agents can read and write it too.</p>
+    {% if conversation.is_member and not conversation.archived_at %}
+        <form method="post" action="{% url 'chat:document_new' workspace.slug 'canvas' %}">
+            {% csrf_token %}
+            <input type="hidden" name="conversation" value="{{ conversation.public_id }}">
+            <input type="hidden" name="conversation_canvas" value="1">
+            <c-button type="submit">Create canvas</c-button>
+        </form>
+    {% else %}
+        <p class="text-[13px] text-muted">Join the conversation to add one.</p>
+    {% endif %}
+</div>
+{% endblock %}

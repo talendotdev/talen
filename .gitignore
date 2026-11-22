@@ -16,3 +16,7 @@ staticfiles/
 
 # Tailwind build output (generate with `manage.py tailwind build`)
 theme/static/css/dist/
+
+# Excalidraw bundle (build with `npm ci && npm run build` in frontend/excalidraw)
+node_modules/
+theme/static/vendor/

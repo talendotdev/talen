@@ -1283,3 +1283,158 @@ class LiveRefreshTests(ChatTestCase):
         for target in ("activity-badge", "dms-badge", "sidebar-nav", "dm-panel-list", "activity-list"):
             self.assertRegex(response.content.decode(), rf'id="{target}"[^>]*hx-swap-oob="true"')
         self.assertEqual((await self.async_client.get(self.url("live_refresh"))).status_code, 404)
+
+
+class CanvasTests(ChatTestCase):
+    async def create(self, user, **data):
+        await self.async_client.aforce_login(user)
+        return await self.async_client.post(reverse("chat:document_new", kwargs={"slug": "acme", "kind": "canvas"}), data)
+
+    async def test_conversation_canvas_save_and_conflict(self):
+        from chat.models import Canvas
+
+        empty = await self.async_client.get(self.url("conversation_canvas", self.side))
+        self.assertEqual(empty.status_code, 302)  # Logged out.
+        await self.async_client.aforce_login(self.alice)
+        self.assertContains(await self.async_client.get(self.url("conversation_canvas", self.side)), "Create canvas")
+        response = await self.create(self.alice, conversation=self.side.public_id, conversation_canvas="1")
+        self.assertRedirects(response, self.url("conversation_canvas", self.side), fetch_redirect_response=False)
+        canvas = await Canvas.objects.aget(conversation=self.side)
+        self.assertEqual((canvas.title, canvas.is_conversation_canvas), ("#side", True))
+        again = await self.create(self.alice, conversation=self.side.public_id, conversation_canvas="1")
+        self.assertEqual(await Canvas.objects.filter(conversation=self.side).acount(), 1)  # One per conversation.
+        self.assertEqual(again.status_code, 302)
+
+        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.pk})
+        ok = await self.async_client.post(save, {"body": "# Plan\n\n- [ ] ship", "version": canvas.version})
+        self.assertEqual(ok.json(), {"version": 2})
+        stale = await self.async_client.post(save, {"body": "mine", "version": 1})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.json()["body"], "# Plan\n\n- [ ] ship")
+        forced = await self.async_client.post(save, {"body": "mine", "version": 1, "force": "1"})
+        self.assertEqual(forced.json(), {"version": 3})
+
+        page = await self.async_client.get(self.url("conversation_canvas", self.side))
+        self.assertContains(page, "data-editor")
+        self.assertContains(page, "data-mode=\"document\"")
+
+    async def test_access(self):
+        from chat.models import Canvas
+
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        await ConversationMember.objects.acreate(conversation=secret, member=self.alice_member)
+        private = await Canvas.objects.acreate(workspace=self.workspace, conversation=secret, title="Secret plan", created_by=self.alice_member)
+        public = await Canvas.objects.acreate(workspace=self.workspace, conversation=self.side, title="Side notes", body="hi")
+        standalone = await Canvas.objects.acreate(workspace=self.workspace, title="Everyone's")
+
+        def url(c):
+            return reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": c.pk})
+
+        await self.async_client.aforce_login(self.bob)  # In no channels.
+        self.assertEqual((await self.async_client.get(url(private))).status_code, 404)
+        view = await self.async_client.get(url(public))
+        self.assertContains(view, "View only")  # A public channel's canvas, but Bob isn't in it.
+        self.assertNotContains(view, 'data-mode="document"')
+        self.assertEqual((await self.async_client.post(url(public), {"body": "x", "version": 1})).status_code, 403)
+        self.assertEqual((await self.async_client.post(url(standalone), {"body": "x", "version": 1})).status_code, 200)
+
+        self.assertEqual((await self.create(self.bob, conversation=self.side.public_id)).status_code, 403)
+        delete = reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": standalone.pk})
+        self.assertEqual((await self.async_client.post(delete)).status_code, 403)  # Not Bob's.
+
+        files = await self.async_client.get(self.url("files"), follow=True)
+        self.assertContains(files, "Side notes")
+        self.assertContains(files, "Everyone&#x27;s")
+        self.assertNotContains(files, "Secret plan")
+
+
+class DrawingTests(ChatTestCase):
+    def element(self, id, version, nonce=1, **extra):
+        return {"id": id, "version": version, "versionNonce": nonce, "type": "rectangle", **extra}
+
+    async def test_elements_merge_by_version(self):
+        from chat.models import Drawing
+
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, title="Flow")
+        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.pk})
+        await self.async_client.aforce_login(self.alice)
+
+        async def post(elements, **extra):
+            return await self.async_client.post(url, {"elements": elements, **extra}, content_type="application/json")
+
+        self.assertEqual((await post([self.element("a", 1), self.element("b", 2)])).json(), {"version": 2})
+        # Bob's older copy of "a" loses; his new "c" and newer "b" win.
+        await self.async_client.aforce_login(self.bob)
+        await post([self.element("a", 1, nonce=5, x=99), self.element("b", 3, x=7), self.element("c", 1)])
+        scene = (await self.async_client.get(url)).json()
+        by_id = {e["id"]: e for e in scene["elements"]}
+        self.assertEqual(set(by_id), {"a", "b", "c"})
+        self.assertNotIn("x", by_id["a"])
+        self.assertEqual(by_id["b"]["x"], 7)
+        unchanged = await post([self.element("c", 1)])
+        self.assertEqual(unchanged.json()["version"], scene["version"])  # Nothing new, no new version.
+        bad = await post([{"id": "z"}])
+        self.assertEqual(bad.status_code, 400)
+
+    async def test_preview_is_served_without_scripts(self):
+        from chat.models import Drawing
+
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, title="Flow", preview_svg="<svg><script>alert(1)</script></svg>")
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(reverse("chat:drawing_preview", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
+        self.assertIn("sandbox", response["Content-Security-Policy"])
+        self.assertIn("default-src 'none'", response["Content-Security-Policy"])
+
+    async def test_page_and_live_event(self):
+        import json
+
+        from chat.models import Drawing
+
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, conversation=self.general, title="Flow")
+        stream = await LiveEventTests.open_stream(self, self.alice, self.side)
+        await ConversationMember.objects.aget_or_create(conversation=self.general, member=self.bob_member)
+        await self.async_client.aforce_login(self.bob)
+        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        self.assertContains(page, "vendor/excalidraw/excalidraw.js")
+        self.assertContains(page, 'id="drawing-scene"')
+        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.pk})
+        await self.async_client.post(url, {"elements": [self.element("a", 1)]}, content_type="application/json")
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertTrue(chunk.startswith("event: doc\n"))
+        payload = json.loads(chunk.split("data: ")[1])
+        self.assertEqual((payload["kind"], payload["id"], payload["version"], payload["by"]), ("drawing", drawing.pk, 2, "Bob"))
+
+
+class DocumentCardTests(ChatTestCase):
+    async def test_links_render_cards_without_leaking_private_titles(self):
+        from chat.models import Canvas, Drawing
+
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        hidden = await Canvas.objects.acreate(workspace=self.workspace, conversation=secret, title="Secret plan")
+        shown = await Drawing.objects.acreate(workspace=self.workspace, title="Architecture")
+        await Message.objects.acreate(
+            conversation=self.general,
+            author=self.alice_member,
+            body=f"see http://testserver/w/acme/canvases/{hidden.pk}/ and http://testserver/w/acme/drawings/{shown.pk}/",
+        )
+        await self.async_client.aforce_login(self.alice)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, "Architecture")
+        self.assertContains(page, "A canvas in a private conversation")
+        self.assertNotContains(page, "Secret plan")
+
+    async def test_share_posts_a_link(self):
+        from chat.models import Canvas
+
+        canvas = await Canvas.objects.acreate(workspace=self.workspace, title="Roadmap")
+        share = reverse("chat:document_share", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.pk})
+        await self.async_client.aforce_login(self.alice)
+        modal = await self.async_client.get(share, **HTMX)
+        self.assertContains(modal, self.general.public_id)
+        response = await self.async_client.post(share, {"conversation": self.general.public_id, "note": "Please review"}, **HTMX)
+        self.assertEqual(response["HX-Redirect"], self.url("conversation", self.general))
+        message = await Message.objects.alatest("id")
+        self.assertEqual(message.body, f"Please review\nhttp://testserver/w/acme/canvases/{canvas.pk}/")
+        refused = await self.async_client.post(share, {"conversation": "CNOTMINE000"}, **HTMX)
+        self.assertEqual(refused.status_code, 400)

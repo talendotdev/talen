@@ -73,6 +73,17 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Custom profile fields** (`ProfileField`, `ProfileValue`) are defined by admins (`MANAGE_PROFILE_FIELDS`) and filled in by each member. Values are text: Markdown for text fields (rendered inline with `markdown_inline`), ISO dates, or URLs. `ProfileForm` builds a form field per ProfileField and takes the manager choices as a list, so validating it needs no queries in async views.
 - **Sidebar sections** (`SidebarSection`) belong to one member and can hold channels and DMs. The member's `ConversationMember.section` places a conversation in one, and None means the default Channels or Direct messages. `sidebar_groups` splits the sidebar for `chat/shell.html#home_nav`. Every change answers with the whole `#sidebar-nav`.
 
+## Canvases and drawings
+
+- `chat.documents` holds both. `Canvas.body` is Markdown, like messages, so agents can read and write canvases as text. `Drawing.elements` is the Excalidraw scene's element list. Both have a `version` bumped on every saved change.
+- **Access:** a document in a conversation follows it: readers of the conversation can view, members can edit (not while archived). A standalone document (no conversation) is the whole workspace's. The creator and admins delete (`DELETE_DOCUMENT`). `load_document` returns 404 when the member can't read it. A conversation has at most one conversation canvas (its Canvas tab, `is_conversation_canvas`); other canvases and drawings can be attached too (the Drawings tab).
+- **Saving canvases** is compare-and-set on `version`: a save names the version it started from, and an `UPDATE … WHERE version = …` decides the winner. The loser gets 409 with the current state.
+- **Saving drawings** merges per element: the higher `version` wins, and on a tie the lower `versionNonce`, which is what Excalidraw's collaboration does. The write is compare-and-set too, retried a few times if another save lands in between.
+- **Previews** are client-generated SVG. They're user-controlled markup, so `drawing_preview` serves them with `Content-Security-Policy: … sandbox` and `nosniff`, and pages only use them in `<img>`.
+- **Live:** saves publish a `doc.updated` Event with `payload` (kind, id, version, by). `events_view` sends it as a `doc` SSE event to viewers who can read the document's conversation.
+- **Cards:** links to `/w/<slug>/canvases/<id>/` or `/drawings/<id>/` in a message render as cards (`attach_documents`, part of `attach_details`). The title only shows when everyone who can read the message may read the document; otherwise the card says it's in a private conversation.
+- **Sharing** (`document_share`) posts the document's link, with an optional note, as the member, in a conversation they're in.
+
 ## Live updates (SSE)
 
 - **Flow:** a view that changes a message calls `publish()` (`chat/views.py`). That puts an `Event` (kind, conversation id, message id, origin) on the in-process `chat.live.hub` for the workspace. Each open page holds one SSE connection (`events_view`, `/w/<slug>/events/?open=<cid>&client=<id>`) subscribed to that workspace. The connection renders the event **for its own viewer** (timezone, own-message actions) and sends it as an `oob` event: HTML with `hx-swap-oob` targets.

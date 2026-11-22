@@ -1,6 +1,6 @@
 from django.urls import path, register_converter
 
-from chat import views
+from chat import documents, views
 from chat.ids import ConversationIdConverter
 
 register_converter(ConversationIdConverter, "cid")
@@ -20,6 +20,16 @@ urlpatterns = [
     path("w/<slug:slug>/dm/", views.dm_start, name="dm_start"),
     path("w/<slug:slug>/dms/", views.dms_home, name="dms"),
     path("w/<slug:slug>/activity/", views.activity_home, name="activity"),
+    path("w/<slug:slug>/files/", documents.files_home, name="files"),
+    path("w/<slug:slug>/new/<str:kind>/", documents.document_new, name="document_new"),
+    path("w/<slug:slug>/canvases/<int:doc_id>/", documents.canvas_view, name="canvas"),
+    path("w/<slug:slug>/canvases/<int:doc_id>/content/", documents.canvas_content, name="canvas_content"),
+    path("w/<slug:slug>/drawings/<int:doc_id>/", documents.drawing_view, name="drawing"),
+    path("w/<slug:slug>/drawings/<int:doc_id>/scene/", documents.drawing_scene, name="drawing_scene"),
+    path("w/<slug:slug>/drawings/<int:doc_id>/preview.svg", documents.drawing_preview, name="drawing_preview"),
+    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/rename/", documents.document_rename, name="document_rename"),
+    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/delete/", documents.document_delete, name="document_delete"),
+    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/share/", documents.document_share, name="document_share"),
     path("w/<slug:slug>/activity/read/", views.activity_read_all, name="activity_read_all"),
     path("w/<slug:slug>/activity/<int:activity_id>/", views.activity_open, name="activity_open"),
     path("w/<slug:slug>/switcher/", views.switcher, name="switcher"),
@@ -34,6 +44,8 @@ urlpatterns = [
     path(conversation + "notify/", views.notify_view, name="notify"),
     path(conversation + "section/", views.move_to_section, name="move_to_section"),
     path(conversation + "menu/", views.conversation_menu, name="context_menu"),
+    path(conversation + "canvas/", documents.conversation_canvas, name="conversation_canvas"),
+    path(conversation + "drawings/", documents.conversation_drawings, name="conversation_drawings"),
     path(conversation + "details/", views.channel_details, name="channel_details"),
     path(conversation + "details/<str:field>/", views.channel_field, name="channel_field"),
     path(conversation + "archive/", views.channel_archive, name="channel_archive"),

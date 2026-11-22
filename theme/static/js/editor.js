@@ -10,6 +10,9 @@
 //   suggests people (and @channel, @here in channels). Mentions are chips serialized as <@id>.
 // - Enter sends, Shift+Enter adds a line (a new item in a list). Inside a code block, Enter
 //   adds a line; Enter on an empty last line leaves the block.
+// - data-mode="document" (canvases, chat/canvas.html): Enter starts a new paragraph instead of
+//   sending, and there are headings ("# ", "## ") and checklists ("[] "). Every change fires a
+//   bubbling `tether:change` event (documents.js autosaves on it).
 // Loaded after tether.js, which provides window.Tether.
 
 (() => {
@@ -112,8 +115,9 @@
     return [...node.children]
       .filter((li) => li.tagName === "LI")
       .map((li, i) => {
-        const marker = node.tagName === "OL" ? `${start + i}. ` : "- ";
-        const indent = " ".repeat(marker.length);
+        const checklist = node.matches("[data-checklist]");
+        const marker = node.tagName === "OL" ? `${start + i}. ` : checklist ? (li.dataset.checked === "true" ? "- [x] " : "- [ ] ") : "- ";
+        const indent = " ".repeat(checklist ? 2 : marker.length);
         const own = [...li.childNodes].filter((c) => !(c.nodeType === 1 && (c.tagName === "UL" || c.tagName === "OL")));
         const nested = [...li.children].filter((c) => c.tagName === "UL" || c.tagName === "OL");
         const text = own
@@ -194,11 +198,15 @@
 
   // Keep the hidden `body` input, the send button's state (data-empty) and the placeholder
   // (which needs a truly empty element) in step with the content.
-  function sync(editor) {
-    if (isEmpty(editor) && editor.innerHTML !== "") editor.innerHTML = "";
+  function sync(editor, silent = false) {
+    if (isEmpty(editor) && editor.innerHTML !== "" && editor.dataset.mode !== "document") editor.innerHTML = "";
     const form = formOf(editor);
     const body = form.querySelector("input[name=body]");
-    if (body) body.value = toMarkdown(editor);
+    const markdown = toMarkdown(editor);
+    if (body && body.value !== markdown) {
+      body.value = markdown;
+      if (!silent) editor.dispatchEvent(new CustomEvent("tether:change", { bubbles: true, detail: { markdown } }));
+    }
     form.toggleAttribute("data-empty", isEmpty(editor));
   }
 
@@ -215,8 +223,26 @@
       mention.removeAttribute("data-profile-card");
     }
     editor.querySelector("[data-edited]")?.remove();
-    sync(editor);
+    adoptChecklists(editor);
+    sync(editor, true); // Loading content isn't a change.
     if (editor.hasAttribute("data-autofocus")) focusEnd(editor);
+  }
+
+  // Rendered Markdown checklists have disabled checkboxes (chat/markdown.py); the editor keeps
+  // the state on the item instead (data-checked) and draws the box in CSS.
+  function adoptChecklists(root) {
+    for (const list of root.querySelectorAll("ul.contains-task-list")) {
+      list.classList.remove("contains-task-list");
+      list.dataset.checklist = "";
+    }
+    for (const item of root.querySelectorAll("li.task-list-item")) {
+      const box = item.querySelector(":scope > input[type=checkbox], :scope > p > input[type=checkbox]");
+      item.dataset.checked = String(!!box?.checked);
+      box?.remove();
+      item.classList.remove("task-list-item");
+      const first = item.firstChild;
+      if (first?.nodeType === Node.TEXT_NODE) first.data = first.data.replace(/^\s+/, "");
+    }
   }
 
   function focusEnd(editor) {
@@ -268,6 +294,54 @@
     document.execCommand("insertText", false, text);
     sync(editor);
   }
+
+  // Insert a node at the caret without execCommand: Chrome's insertHTML moves a
+  // contenteditable=false chip (a mention) out of the paragraph it belongs in.
+  function insertNode(editor, node) {
+    const selection = getSelection();
+    const range = selection.getRangeAt(0);
+    range.deleteContents();
+    const space = document.createTextNode("\u00a0");
+    range.insertNode(space);
+    range.insertNode(node);
+    range.setStartAfter(space);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    sync(editor);
+  }
+
+  // Documents always type into a block, so headings and lists have something to apply to:
+  // text typed straight into the editor (an empty canvas) is wrapped in a <p> first.
+  function ensureBlock(editor) {
+    const selection = getSelection();
+    if (!selection.rangeCount) return;
+    const { anchorNode: node, anchorOffset: offset } = selection;
+    let target = null;
+    if (node === editor && ![...editor.childNodes].some((c) => BLOCKS.has(c.nodeName))) {
+      const p = document.createElement("p");
+      while (editor.firstChild) p.append(editor.firstChild);
+      if (!p.childNodes.length) p.append(document.createElement("br"));
+      editor.append(p);
+      target = [p, 0];
+    } else if (node?.parentNode === editor && node.nodeType === Node.TEXT_NODE) {
+      const p = document.createElement("p");
+      editor.insertBefore(p, node);
+      while (p.nextSibling && p.nextSibling.nodeName !== "BR" && !BLOCKS.has(p.nextSibling.nodeName)) p.append(p.nextSibling);
+      target = [node, offset];
+    }
+    if (target) {
+      const range = document.createRange();
+      range.setStart(...target);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  }
+  document.addEventListener("beforeinput", (event) => {
+    const editor = event.target.closest?.("[data-editor][data-mode=document]");
+    if (editor) ensureBlock(editor);
+  });
 
   function insertHtml(editor, html) {
     document.execCommand("insertHTML", false, html);
@@ -330,6 +404,27 @@
         }
         break;
       }
+      case "h1":
+      case "h2":
+      case "h3": {
+        const tag = name.toUpperCase();
+        document.execCommand("formatBlock", false, closestIn(editor, tag) ? "p" : tag);
+        break;
+      }
+      case "checklist": {
+        const current = closestIn(editor, "ul[data-checklist]");
+        if (current) {
+          document.execCommand("insertUnorderedList"); // Back to paragraphs.
+        } else {
+          if (!closestIn(editor, "ul")) document.execCommand("insertUnorderedList");
+          const list = closestIn(editor, "ul");
+          if (list) {
+            list.dataset.checklist = "";
+            for (const item of list.children) item.dataset.checked ??= "false";
+          }
+        }
+        break;
+      }
       case "link":
         openLinkForm(editor);
         return;
@@ -346,7 +441,10 @@
       italic: document.queryCommandState("italic"),
       strike: document.queryCommandState("strikeThrough"),
       ordered: !!closestIn(editor, "ol"),
-      bullet: !!closestIn(editor, "ul"),
+      bullet: !!closestIn(editor, "ul:not([data-checklist])"),
+      checklist: !!closestIn(editor, "ul[data-checklist]"),
+      h1: !!closestIn(editor, "h1"),
+      h2: !!closestIn(editor, "h2"),
       quote: !!closestIn(editor, "blockquote"),
       code: !!closestIn(editor, "code"),
       codeblock: !!closestIn(editor, "pre"),
@@ -483,6 +581,18 @@
     if (!before) return;
     const { node, offset, text } = before;
 
+    const documentMode = editor.dataset.mode === "document";
+    if (documentMode && event.data === " " && atLineStart(node, editor) && !closestIn(editor, "li, blockquote")) {
+      const typed = text.replace(/\u00a0/g, " ");
+      const heading = { "# ": "H1", "## ": "H2", "### ": "H3" }[typed];
+      if (heading || typed === "[] " || typed === "[ ] ") {
+        selectBack(node, offset, text.length);
+        document.execCommand("delete");
+        if (heading) document.execCommand("formatBlock", false, heading);
+        else applyFormat(editor, "checklist");
+        return;
+      }
+    }
     if (event.data === " " && atLineStart(node, editor) && !closestIn(editor, "li, blockquote")) {
       const command = { "- ": "insertUnorderedList", "* ": "insertUnorderedList", "> ": "quote" }[text.replace(/ /g, " ")]
         ?? (/^\d+\.[  ]$/.test(text) ? "insertOrderedList" : null);
@@ -565,7 +675,12 @@
       if (!item) return;
       selectBack(trigger.node, trigger.end, trigger.end - trigger.start);
       if (item.text) document.execCommand("insertText", false, item.text);
-      else insertHtml(editor, item.insertHtml);
+      else {
+        document.execCommand("delete");
+        const template = document.createElement("template");
+        template.innerHTML = item.insertHtml.replace(/&nbsp;$/, "");
+        insertNode(editor, template.content.firstElementChild);
+      }
       if (item.emoji) window.Tether.emojiData.record(item.emoji);
       sync(editor);
     },
@@ -640,12 +755,27 @@
     return true;
   }
 
+  // Checklists: clicking an item's box (drawn left of the item, so the click lands at a
+  // negative offset) checks or unchecks it.
+  document.addEventListener("mousedown", (event) => {
+    const item = event.target.closest?.("[data-editor] ul[data-checklist] > li");
+    if (!item || event.target !== item || event.offsetX >= 0) return;
+    event.preventDefault();
+    item.dataset.checked = String(item.dataset.checked !== "true");
+    sync(editorOf(item));
+  });
+
   // Events -------------------------------------------------------------------------------------
 
   document.addEventListener("input", async (event) => {
     const editor = event.target.closest?.("[data-editor]");
     if (!editor) return;
     markdownShortcuts(editor, event);
+    // A new item in a checklist (Enter) is copied from the one before, checked state and all.
+    for (const item of editor.querySelectorAll("ul[data-checklist] > li:not([data-checked])")) item.dataset.checked = "false";
+    for (const item of editor.querySelectorAll("ul[data-checklist] > li[data-checked=true]")) {
+      if (!item.textContent.trim() && !item.querySelector(".mention")) item.dataset.checked = "false";
+    }
     if (!(await completeShortcode(editor, event))) await suggestions(editor);
     sync(editor);
   });
@@ -714,6 +844,7 @@
       sync(editor);
       return;
     }
+    if (editor.dataset.mode === "document") return; // Enter is a new paragraph (or item); Shift+Enter a line break.
     if (event.shiftKey) {
       if (closestIn(editor, "li")) {
         event.preventDefault();
@@ -759,5 +890,5 @@
     form.closest("[data-scroll-root]")?.querySelector("[data-scroller]")?.scrollTo({ top: 0 });
   });
 
-  window.TetherEditor = { toMarkdown, insertText, clear };
+  window.TetherEditor = { toMarkdown, insertText, clear, init };
 })();

@@ -1,0 +1,45 @@
+{% comment %}
+The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where it lives, its title
+(editable in place), save status, Share and a menu. Behaviour in theme/static/js/documents.js.
+{% endcomment %}
+<c-vars doc can_delete="" />
+<div class="flex shrink-0 items-center gap-3 border-b border-line px-4 py-2">
+    <c-doc-icon kind="{{ doc.kind }}" class="size-5 shrink-0 text-muted" />
+    <div class="min-w-0 flex-1">
+        {% if doc.can_edit %}
+            <label class="sr-only" for="doc-title">Title</label>
+            <input id="doc-title" value="{{ doc.title }}" maxlength="200" autocomplete="off" data-doc-title
+                data-rename-url="{% url 'chat:document_rename' workspace.slug doc.kind doc.pk %}"
+                class="w-full truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-lg font-black text-fg-strong hover:border-line focus:border-focus focus:outline-none">
+        {% else %}
+            <h1 class="truncate px-1.5 text-lg font-black text-fg-strong">{{ doc.title }}</h1>
+        {% endif %}
+        <p class="truncate px-1.5 text-xs text-muted">
+            {% if doc.conversation %}In {% if doc.conversation.is_channel %}{% if doc.conversation.is_private %}🔒{% else %}#{% endif %}{{ doc.conversation.name }}{% else %}a direct message{% endif %}{% else %}Shared with everyone in {{ workspace.name }}{% endif %}
+            · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|timesince }} ago</span>
+            {% if not doc.can_edit %}· View only{% endif %}
+        </p>
+    </div>
+    <c-button type="button" variant="secondary" class="shrink-0 px-3 py-1 text-[13px]"
+        hx-get="{% url 'chat:document_share' workspace.slug doc.kind doc.pk %}" hx-target="#modal-root">Share</c-button>
+    <details class="relative" data-menu>
+        <summary class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" aria-label="More">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-[18px]" aria-hidden="true"><path d="M10 3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM10 8.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM11.5 15.5a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0Z"/></svg>
+        </summary>
+        <div class="absolute top-full right-0 z-30 mt-1 w-52 rounded-lg border border-line bg-raised py-2 shadow-2xl">
+            <c-menu-item data-copy="{{ request.scheme }}://{{ request.get_host }}{{ doc.get_absolute_url }}">Copy link</c-menu-item>
+            {% if can_delete %}
+                <form method="post" action="{% url 'chat:document_delete' workspace.slug doc.kind doc.pk %}">
+                    {% csrf_token %}
+                    <c-menu-item danger="true" onclick="if (confirm('Delete {{ doc.title|escapejs }}? This can\'t be undone.')) this.form.requestSubmit()">Delete {% if doc.kind == "canvas" %}canvas{% else %}drawing{% endif %}</c-menu-item>
+                </form>
+            {% endif %}
+        </div>
+    </details>
+</div>
+{# Someone else saved while you were editing (documents.js). #}
+<div data-doc-conflict hidden class="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#f2c744]/40 bg-[#f2c744]/15 px-4 py-2 text-[13px] text-fg-strong">
+    <span class="flex-1"><span data-doc-conflict-by>Someone</span> changed this while you were editing.</span>
+    <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-doc-take-theirs>Use their version</c-button>
+    <c-button type="button" class="px-3 py-1 text-[13px]" data-doc-keep-mine>Keep mine</c-button>
+</div>

@@ -1,0 +1,4 @@
+{# A tab under a conversation's header (chat/conversation_header.html). #}
+<c-vars href active="" />
+<a href="{{ href }}" {% if active %}aria-current="page"{% endif %}
+    class="-mb-px flex items-center gap-1.5 border-b-2 px-2 py-2 text-[13px] font-bold transition-colors {% if active %}border-fg-strong text-fg-strong{% else %}border-transparent text-muted hover:text-fg-strong{% endif %}">{{ slot }}</a>

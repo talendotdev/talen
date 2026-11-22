@@ -19,7 +19,8 @@ Use `uv` for everything. Don't call `pip` or a bare `python`.
 | Install dependencies | `uv sync` |
 | Add a dependency | `uv add <pkg>` (`uv add --dev <pkg>` for dev-only tools) |
 | Start Postgres | `docker compose -f docker-compose.dev.yml up -d --wait` |
-| First-time setup | `uv run manage.py migrate && uv run manage.py tailwind install` (Postgres must be running) |
+| First-time setup | `uv run manage.py migrate && uv run manage.py tailwind install` (Postgres must be running), then build Excalidraw (next row) |
+| Build the Excalidraw bundle (drawings) | `npm --prefix frontend/excalidraw ci && npm --prefix frontend/excalidraw run build` (needs Node.js; output is gitignored) |
 | Dev server (uvicorn + Tailwind watcher) | `uv run honcho -f Procfile.tailwind start` |
 | Build CSS once | `uv run manage.py tailwind build` |
 | System checks | `uv run manage.py check` |
@@ -43,6 +44,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
 | `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |
 | `Procfile.tailwind` | The dev processes that honcho runs |
+| `frontend/excalidraw/` | The only npm project: bundles Excalidraw and React into `theme/static/vendor/excalidraw/` for drawings |
 | `scripts/` | One-off maintenance scripts, such as rebuilding the emoji data (`build_emoji.py`) |
 
 ## Conventions

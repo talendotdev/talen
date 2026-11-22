@@ -1,0 +1,25 @@
+{% extends "chat/shell.html" %}
+{% load static %}
+{% comment %}
+A drawing (chat.documents.drawing_view): the Excalidraw editor, from the bundle built in
+frontend/excalidraw. theme/static/js/drawing.js mounts it, saves changed elements and merges
+other people's.
+{% endcomment %}
+{% block title %}{{ doc.title }} · {{ workspace.name }}{% endblock %}
+{% block scripts %}
+    <link rel="stylesheet" href="{% static 'vendor/excalidraw/excalidraw.css' %}">
+    <script>window.EXCALIDRAW_ASSET_PATH = "{% static 'vendor/excalidraw/' %}";</script>
+    <script src="{% static 'js/documents.js' %}" defer></script>
+    <script type="module" src="{% static 'js/drawing.js' %}"></script>
+{% endblock %}
+
+{% block main %}
+{% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}
+<c-doc-toolbar :doc="doc" can_delete="{% if can_delete %}true{% endif %}" />
+{{ scene|json_script:"drawing-scene" }}
+<div class="relative min-h-0 flex-1" data-drawing data-doc-id="{{ doc.pk }}"
+    data-scene-url="{% url 'chat:drawing_scene' workspace.slug doc.pk %}" data-bundle="{% static 'vendor/excalidraw/excalidraw.js' %}"
+    data-name="{{ doc.title }}" {% if not doc.can_edit %}data-view-only{% endif %}>
+    <p class="absolute inset-0 flex items-center justify-center text-[15px] text-muted" data-drawing-loading>Loading the drawing…</p>
+</div>
+{% endblock %}

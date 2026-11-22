@@ -1,0 +1,27 @@
+{% comment %}Share a canvas or drawing: post its link in a conversation (chat.documents.document_share).{% endcomment %}
+<c-modal title="Share {{ doc.title }}">
+    <form hx-post="{% url 'chat:document_share' workspace.slug kind doc.pk %}" class="space-y-4">
+        <div class="space-y-1.5">
+            <label for="share-note" class="block text-[15px] font-bold text-fg-strong">Add a message (optional)</label>
+            <textarea id="share-note" name="note" rows="2" maxlength="2000" class="block w-full resize-none rounded-lg border border-line-strong bg-input px-3 py-2 text-[15px] text-fg-strong focus:border-focus focus:outline-none"></textarea>
+        </div>
+        <fieldset>
+            <legend class="text-[15px] font-bold text-fg-strong">Share to</legend>
+            <div class="mt-2"><c-filter-input list="#share-list" placeholder="Find a channel or person" /></div>
+            <ul id="share-list" class="mt-2 max-h-64 overflow-y-auto rounded-lg border border-line">
+                {% for c in conversations %}
+                    <li data-filter-text="{% if c.is_channel %}{{ c.name }}{% else %}{{ c.partner.display_name|lower }}{% endif %}">
+                        <label class="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-[15px] text-fg hover:bg-hover">
+                            <input type="radio" name="conversation" value="{{ c.public_id }}" required class="size-4 accent-link" {% if c.pk == doc.conversation_id %}checked{% endif %}>
+                            {% if c.is_channel %}<c-channel-icon :channel="c" class="opacity-70" /> {{ c.name }}{% else %}<c-avatar :member="c.partner" size="xs" /> {{ c.partner.display_name }}{% endif %}
+                        </label>
+                    </li>
+                {% endfor %}
+            </ul>
+        </fieldset>
+        <div class="flex justify-end gap-3">
+            <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
+            <c-button type="submit">Share</c-button>
+        </div>
+    </form>
+</c-modal>

@@ -19,7 +19,7 @@ QUEUE_SIZE = 500
 
 @dataclass(frozen=True)
 class Event:
-    kind: str  # "message.created" | "message.updated" | "message.deleted" | "reaction.changed"
+    kind: str  # "message.created" | "message.updated" | "message.deleted" | "reaction.changed" | "doc.updated"
     conversation_id: int
     message_id: int
     # The page (see chat.views.CLIENT_HEADER) that made the change, which already shows it.
@@ -28,6 +28,8 @@ class Event:
     parent_id: int | None = None
     # Members who got Activity from this change (chat.notify), to update their badges.
     activity_for: frozenset[int] = frozenset()
+    # "doc.updated" events: {"kind", "id", "version", "by"} (chat.documents). message_id is 0.
+    payload: dict | None = None
 
 
 class Hub:

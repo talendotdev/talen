@@ -71,6 +71,14 @@ class CanTests(SimpleTestCase):
         self.assertTrue(can(self.admin, Action.EDIT_PROFILE, self.agent))  # ...admins speak for agents.
         self.assertFalse(can(self.alice, Action.EDIT_PROFILE, self.agent))
 
+    def test_documents(self):
+        from chat.models import Canvas
+
+        mine, theirs = Canvas(workspace_id=1, created_by_id=3), Canvas(workspace_id=1, created_by_id=4)
+        self.assertTrue(can(self.alice, Action.DELETE_DOCUMENT, mine))
+        self.assertFalse(can(self.alice, Action.DELETE_DOCUMENT, theirs))
+        self.assertTrue(can(self.admin, Action.DELETE_DOCUMENT, theirs))
+
     def test_message_actions(self):
         mine = Message(author_id=3)
         self.assertTrue(can(self.alice, Action.EDIT_MESSAGE, mine))

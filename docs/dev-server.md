@@ -9,7 +9,7 @@
 | `django` | `uvicorn tether.asgi:application --reload …` | Serves the app over ASGI and restarts when files change |
 | `tailwind` | `python manage.py tailwind start` | Standalone Tailwind CLI in watch mode. Rebuilds `theme/static/css/dist/styles.css` |
 
-Postgres runs separately in Docker (see [configuration.md](configuration.md#database)). The T3 Code project has two scripts, and both start Postgres first with `docker compose -f docker-compose.dev.yml up -d --wait`. **Dev server** then runs the command above. **Setup** runs `uv sync`, `migrate` and `tailwind install`. Setup also runs automatically when a new worktree is created.
+Postgres runs separately in Docker (see [configuration.md](configuration.md#database)). The T3 Code project has two scripts, and both start Postgres first with `docker compose -f docker-compose.dev.yml up -d --wait`. **Dev server** then runs the command above. **Setup** runs `uv sync`, `migrate`, `tailwind install`, and builds the Excalidraw bundle (`npm ci && npm run build` in `frontend/excalidraw`; see [frontend.md](frontend.md#drawings)). Setup also runs automatically when a new worktree is created.
 
 ## How browser reload works
 

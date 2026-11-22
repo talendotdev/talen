@@ -23,6 +23,8 @@ from django_htmx.http import HttpResponseClientRedirect, reswap, trigger_client_
 
 from chat.access import can_read, is_participant
 from chat.display import decorate
+from chat.documents import attach_documents, files_list
+from chat.documents import event_payload as document_event_payload
 from chat.emoji import is_emoji
 from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
 from chat.live import Event, hub, sse_message
@@ -210,6 +212,7 @@ async def load_thread(parent: Message) -> list[Message]:
 async def attach_details(messages: list[Message]) -> None:
     """Everything a message shows besides itself: mentions, reactions, and thread summaries for top-level ones."""
     await attach_mentions(messages)
+    await attach_documents(messages)
     await attach_reactions(messages)
     await attach_thread_summaries([m for m in messages if not m.parent_id])
 
@@ -402,7 +405,7 @@ async def remember_timezone(request: WorkspaceRequest) -> None:
 
 
 SIDEBAR_TAB_KEY = "sidebar_tab"
-SIDEBAR_TABS = ("home", "dms", "activity")
+SIDEBAR_TABS = ("home", "dms", "activity", "files")
 ACTIVITY_SHOWN = 50
 
 
@@ -419,6 +422,7 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         **await sidebar_groups(request.member, channels, dms),
         "sidebar_tab": tab,
         "activity": await activity_feed(request.member) if tab == "activity" else [],
+        "files": await files_list(request.member) if tab == "files" else [],
         "activity_filters": [("all", "All"), ("mention", "Mentions"), ("reply", "Threads"), ("reaction", "Reactions")],
         "activity_unread": await unread_count(request.member),
         "dms_unread": sum(1 for d in dms if d.unread),
@@ -507,28 +511,38 @@ async def conversation_view(
         messages, has_more = await load_page_around(conversation, highlight)
     else:
         messages, has_more = await load_page(conversation)
+    context = await shell_context(request, current=conversation)
+    context.update(await header_context(request, conversation, tab="messages"))
+    context.update(messages=messages, has_more=has_more, highlight=highlight)
+    if thread:
+        context.update(await thread_context(thread))
+    return render(request, "chat/conversation.html", context)
+
+
+async def header_context(request: WorkspaceRequest, conversation: Conversation, *, tab: str) -> dict:
+    """
+    What chat/conversation_header.html needs: the member count and avatars, the viewer's
+    notification preference, and the Messages, Canvas and Drawings tabs (`tab` is the open one).
+    """
+    from chat.models import Canvas, Drawing
+
     conversation.notify = (
         await ConversationMember.objects.filter(conversation=conversation, member=request.member)
         .values_list("notify", flat=True)
         .afirst()
     )
     conversation.notify_label = ConversationMember.Notify(conversation.notify).label if conversation.notify else ""
-    context = await shell_context(request, current=conversation)
-    context.update(
-        conversation=conversation,
-        messages=messages,
-        has_more=has_more,
-        highlight=highlight,
-        notify_choices=ConversationMember.Notify.choices,
-        member_count=await conversation.memberships.acount(),
-        header_members=[
-            cm.member
-            async for cm in conversation.memberships.select_related("member").order_by("joined_at")[:3]
+    return {
+        "conversation": conversation,
+        "tab": tab,
+        "notify_choices": ConversationMember.Notify.choices,
+        "member_count": await conversation.memberships.acount(),
+        "header_members": [
+            cm.member async for cm in conversation.memberships.select_related("member").order_by("joined_at")[:3]
         ],
-    )
-    if thread:
-        context.update(await thread_context(thread))
-    return render(request, "chat/conversation.html", context)
+        "has_canvas": await Canvas.objects.filter(conversation=conversation, is_conversation_canvas=True).aexists(),
+        "drawing_count": await Drawing.objects.filter(conversation=conversation).acount(),
+    }
 
 
 async def thread_context(parent: Message) -> dict:
@@ -1114,7 +1128,7 @@ async def notify_view(request: WorkspaceRequest, conversation_id: str) -> HttpRe
     current = await current_conversation(request)
     html = ""
     if not from_menu or (current and current.pk == conversation.pk):
-        html += render_to_string("chat/conversation.html#notify_menu", {**context, "oob": from_menu}, request)
+        html += render_to_string("chat/conversation_header.html#notify_menu", {**context, "oob": from_menu}, request)
     if await request.session.aget(SIDEBAR_TAB_KEY, "home") == "home":  # Only Home lists channels.
         html += await render_sidebar_channel(request, request.member, conversation, current)
     return HttpResponse(html)
@@ -1343,6 +1357,10 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
                     yield ": ping\n\n"  # Keeps proxies from closing an idle connection.
                     continue
                 if client_id and event.origin == client_id:
+                    continue
+                if event.kind == "doc.updated":
+                    if payload := await document_event_payload(event, viewer):
+                        yield sse_message("doc", json.dumps(payload))
                     continue
                 with timezone.override(tz):
                     html = await render_event(request, event, viewer, open_conversation)

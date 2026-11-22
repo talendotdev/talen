@@ -1,0 +1,23 @@
+{% comment %}
+A canvas or drawing linked in a message (chat.documents.attach_documents). `doc.hidden`: it's in a
+conversation not everyone here can read, so its title isn't shown.
+{% endcomment %}
+<c-vars doc />
+{% if doc.hidden %}
+    <div class="mt-1.5 flex max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 text-[13px] text-muted">
+        <c-doc-icon kind="{{ doc.kind }}" class="size-5 shrink-0" />A {{ doc.kind }} in a private conversation
+    </div>
+{% else %}
+    <a href="{% if doc.kind == 'canvas' and doc.is_conversation_canvas %}{% url 'chat:conversation_canvas' doc.workspace.slug doc.conversation.public_id %}{% else %}{{ doc.get_absolute_url }}{% endif %}"
+        class="mt-1.5 flex max-w-md overflow-hidden rounded-lg border border-line hover:border-line-strong">
+        {% if doc.kind == "drawing" and doc.preview_svg %}
+            <span class="flex w-28 shrink-0 items-center justify-center bg-white p-1.5"><img src="{% url 'chat:drawing_preview' doc.workspace.slug doc.pk %}?v={{ doc.version }}" alt="" class="max-h-16 max-w-full"></span>
+        {% else %}
+            <span class="flex w-14 shrink-0 items-center justify-center bg-hover text-link"><c-doc-icon kind="{{ doc.kind }}" class="size-6" /></span>
+        {% endif %}
+        <span class="min-w-0 flex-1 px-3 py-2">
+            <span class="block truncate text-[15px] font-bold text-fg-strong">{{ doc.title }}</span>
+            <span class="block truncate text-xs text-muted">{% if doc.kind == "canvas" %}Canvas{% else %}Drawing{% endif %} · Edited {{ doc.updated_at|timesince }} ago</span>
+        </span>
+    </a>
+{% endif %}

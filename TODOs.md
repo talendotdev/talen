@@ -153,6 +153,14 @@ Second round of feedback.
 - [x] Right-click menus on messages, sidebar channels and DMs, and people.
 - [ ] Follow-ups: live updates when someone renames themselves or a channel; profile photos; a sidebar filter for unread; "Mark as unread" in the message menu; notifications for edits that add a mention; presence dots (the hub already knows who's online).
 
+## 10. Canvases and drawings
+
+- [x] Canvases, like Slack's: rich-text documents (headings, checklists, lists, quotes, code, links, mentions, emoji) in the WYSIWYG editor, stored as Markdown. Each conversation can have one in its Canvas tab; standalone ones belong to the workspace. Autosave, live updates from other people's saves, and a choice when two people's saves collide.
+- [x] Drawings: Excalidraw, bundled and self-hosted (`frontend/excalidraw`). A conversation's Drawings tab lists its drawings with previews; standalone ones belong to the workspace. Several people can draw at once: changes merge per element, live.
+- [x] The rail's Files tab lists every canvas and drawing you can see. Create from there, the rail's + menu, or a conversation's tabs.
+- [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).
+- [ ] Follow-ups: character-level co-editing for canvases (a CRDT such as Yjs), with presence; images in drawings and canvases (needs file storage); comments on canvases; Activity for mentions in canvases; private standalone documents; an agent API for documents.
+
 ## Later
 
 Not in scope yet. Listed so current work doesn't block them.

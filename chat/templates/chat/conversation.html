@@ -6,47 +6,7 @@
 {% block thread %}{% if parent %}{% include "chat/thread.html#pane" %}{% endif %}{% endblock %}
 
 {% block main %}
-<header class="flex h-[49px] shrink-0 items-center gap-2 border-b border-line px-3 md:px-4">
-    {% if conversation.is_channel %}
-        {# Also re-rendered out of band after a rename or a privacy change (chat.views.channel_field). #}
-        {% partialdef channel_title inline %}
-            <div id="channel-title" {% if oob %}hx-swap-oob="true"{% endif %} class="flex min-w-0 flex-1 items-center gap-2">
-                <button type="button" hx-get="{% url 'chat:channel_details' workspace.slug conversation.public_id %}" hx-target="#modal-root"
-                    class="flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-lg font-black text-fg-strong hover:bg-hover" title="Channel details">
-                    <c-channel-icon :channel="conversation" class="shrink-0 text-base" />
-                    <span class="truncate">{{ conversation.name }}</span>
-                    <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0 text-muted" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
-                </button>
-                {% if conversation.archived_at %}<span class="shrink-0 rounded-sm bg-badge px-1.5 py-0.5 text-[11px] font-bold text-muted uppercase">Archived</span>{% endif %}
-                {% if conversation.topic %}<p class="hidden min-w-0 truncate text-[13px] text-muted lg:block">{{ conversation.topic }}</p>{% endif %}
-            </div>
-        {% endpartialdef %}
-        {% if conversation.is_member %}
-            {% partialdef notify_menu inline %}
-                <details id="notify-menu" class="relative" data-menu {% if oob %}hx-swap-oob="true"{% endif %}>
-                    <summary class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Notifications: {{ conversation.notify_label }}" aria-label="Notification preferences">
-                        {% if conversation.notify == "mute" %}<c-bell muted="true" />{% else %}<c-bell />{% endif %}
-                    </summary>
-                    <div class="absolute top-full right-0 z-30 mt-1 w-72 rounded-lg border border-line bg-raised py-2 shadow-2xl">
-                        <p class="px-4 pt-1 pb-2 text-[13px] text-muted">Notify you about…</p>
-                        <c-notify-options :conversation="conversation" />
-                    </div>
-                </details>
-            {% endpartialdef %}
-        {% endif %}
-        <button type="button" hx-get="{% url 'chat:channel_details' workspace.slug conversation.public_id %}?tab=members" hx-target="#modal-root"
-            class="flex shrink-0 items-center gap-1.5 rounded-lg border border-line py-0.5 pr-2 pl-1 text-[13px] font-bold text-muted hover:bg-hover" title="View all {{ member_count }} member{{ member_count|pluralize }}">
-            <span class="flex -space-x-1">{% for m in header_members %}<c-avatar :member="m" size="xs" class="rounded ring-2 ring-app" />{% endfor %}</span>
-            {{ member_count }}
-        </button>
-    {% else %}
-        <div class="flex min-w-0 flex-1 items-center gap-2 px-1">
-            <c-avatar :member="conversation.partner" size="sm" />
-            <h1 class="truncate text-lg font-black text-fg-strong">{{ conversation.partner.display_name }}{% if conversation.partner.pk == member.pk %} <span class="font-normal text-muted">(you)</span>{% endif %}</h1>
-            {% if conversation.partner.is_agent %}<c-agent-badge />{% endif %}
-        </div>
-    {% endif %}
-</header>
+{% include "chat/conversation_header.html" %}
 
 {# column-reverse keeps the view anchored to the newest message: it opens at the bottom, #}
 {# stays there as messages are appended, and doesn't jump when older pages load above. #}

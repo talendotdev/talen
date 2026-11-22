@@ -800,6 +800,10 @@ const live = {
     });
     this.source.addEventListener("oob", (event) => swapLive(this.el, event.data));
     this.source.addEventListener("notify", (event) => showNotification(JSON.parse(event.data)));
+    // A canvas or drawing was saved by someone else (documents.js and drawing.js listen).
+    this.source.addEventListener("doc", (event) => {
+      document.dispatchEvent(new CustomEvent("tether:doc", { detail: JSON.parse(event.data) }));
+    });
   },
 
   disconnect() {
@@ -833,6 +837,7 @@ const live = {
   // After a gap (a reconnect, or a hidden tab coming back): fetch the messages posted since,
   // and refresh the sidebar and badges. Edits and deletes made in the gap show on reload.
   catchUp() {
+    document.dispatchEvent(new CustomEvent("tether:reconnected"));
     const list = document.getElementById("messages");
     if (list?.dataset.messagesUrl) {
       const articles = list.querySelectorAll("article[id^='message-']");

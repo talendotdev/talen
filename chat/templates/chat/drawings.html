@@ -1,0 +1,37 @@
+{% extends "chat/shell.html" %}
+{# A conversation's Drawings tab (chat.documents.conversation_drawings). #}
+{% block title %}Drawings · {{ workspace.name }}{% endblock %}
+{% block main %}
+{% include "chat/conversation_header.html" %}
+<div class="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+    <div class="flex items-center gap-3">
+        <h1 class="flex-1 text-lg font-black text-fg-strong">Drawings</h1>
+        {% if conversation.is_member and not conversation.archived_at %}
+            <form method="post" action="{% url 'chat:document_new' workspace.slug 'drawing' %}">
+                {% csrf_token %}
+                <input type="hidden" name="conversation" value="{{ conversation.public_id }}">
+                <c-button type="submit" class="px-3 py-1.5 text-[13px]">New drawing</c-button>
+            </form>
+        {% endif %}
+    </div>
+    {% if drawings %}
+        <ul class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
+            {% for d in drawings %}
+                <li>
+                    <a href="{{ d.get_absolute_url }}" class="block overflow-hidden rounded-lg border border-line hover:border-line-strong">
+                        <span class="flex h-36 items-center justify-center bg-white p-3">
+                            {% if d.preview_svg %}<img src="{% url 'chat:drawing_preview' workspace.slug d.pk %}?v={{ d.version }}" alt="" class="max-h-full max-w-full">{% else %}<c-doc-icon kind="drawing" class="size-10 text-[#868686]" />{% endif %}
+                        </span>
+                        <span class="block border-t border-line px-3 py-2">
+                            <span class="block truncate text-[15px] font-bold text-fg-strong">{{ d.title }}</span>
+                            <span class="block truncate text-xs text-muted">Edited {{ d.updated_at|timesince }} ago{% if d.updated_by %} by {{ d.updated_by.display_name }}{% endif %}</span>
+                        </span>
+                    </a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="mt-10 text-center text-[15px] text-muted">No drawings here yet. Sketch a diagram, a flow or a mockup with Excalidraw, together.</p>
+    {% endif %}
+</div>
+{% endblock %}

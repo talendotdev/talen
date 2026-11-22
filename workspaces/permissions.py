@@ -35,6 +35,7 @@ class Action(StrEnum):
     DELETE_CHANNEL = "channel.delete"  # obj: the channel.
     CHANGE_PRIVACY = "channel.change_privacy"  # obj: the channel. Public to private and back.
     REMOVE_FROM_CHANNEL = "channel.remove_member"  # obj: the channel. Removing yourself is leaving.
+    DELETE_DOCUMENT = "document.delete"  # obj: a Canvas or Drawing. Its creator, or admins.
     EDIT_MESSAGE = "message.edit"  # obj: the Message.
     DELETE_MESSAGE = "message.delete"  # obj: the Message.
 
@@ -70,6 +71,8 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
 
             if not obj.is_channel or obj.name == GENERAL_CHANNEL:
                 return False
+            return member.is_admin or obj.created_by_id == member.pk
+        case Action.DELETE_DOCUMENT:
             return member.is_admin or obj.created_by_id == member.pk
         case Action.EDIT_MESSAGE:
             return obj.author_id == member.pk and not obj.deleted_at

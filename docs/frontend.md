@@ -11,7 +11,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 
 ## Tailwind CSS v4
 
-- Uses django-tailwind's **standalone** template: the Tailwind CLI binary, with no Node.js or `package.json`. It's pinned by `TAILWIND_STANDALONE_BINARY_VERSION` in settings and downloaded into `.venv` by `manage.py tailwind install`.
+- Uses django-tailwind's **standalone** template: the Tailwind CLI binary, with no Node.js or `package.json` (the only npm project is the Excalidraw bundle, below). It's pinned by `TAILWIND_STANDALONE_BINARY_VERSION` in settings and downloaded into `.venv` by `manage.py tailwind install`.
 - The source is `theme/static_src/src/styles.css`. Its `@source "../../../**/*.{html,py,js}"` scans the whole repo. Files ignored by `.gitignore` (including `.venv`) are skipped, so third-party templates don't add classes.
 - Tailwind generates only the classes it finds as literal strings in scanned files. Build class names in full: write `bg-red-500` and `bg-green-500`, not `bg-{{ color }}-500`.
 - The output, `theme/static/css/dist/styles.css`, is gitignored. Run `manage.py tailwind build` in fresh checkouts and deploys. The dev watcher rebuilds it automatically.
@@ -98,6 +98,21 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - **Sidebar sections** collapse and remember it like the defaults. Drag a `[draggable][data-move-url]` item onto a `[data-section-drop]` section, or use Move to in its right-click menu. A modal that finishes its job can answer with `HX-Trigger: tether:close-modal`.
 - **Menus near the bottom** of the message list open upwards (a `toggle` listener in tether.js flips `details[data-menu]` panels that would be cut off).
 - **Emoji picker.** One `#emoji-picker` popover per page (`popover` attribute: light dismiss and Escape for free), built by `tether.js` the first time it opens, from `chat/static/chat/emoji.json`. Any `[data-emoji-picker]` button opens it next to itself. `"react"` buttons carry `data-react-url` and `data-react-target`, and picking posts the reaction with `htmx.ajax` (with the button as `source`, so the body's `hx-headers` with CSRF and the client id apply). `"insert"` buttons insert into their form's textarea. Search ranks exact shortcodes first (`fire` is 🔥, not ❤️‍🔥). "Frequently used" counts picks in localStorage.
+
+## Canvases
+
+- A canvas page (`chat/canvas.html`) is the WYSIWYG editor in `data-mode="document"`: Enter makes a new paragraph rather than sending, `# `/`## `/`### ` make headings, `[] ` makes a checklist, and the toolbar has headings and checklists. Text typed into an empty canvas is wrapped in a `<p>` first (`ensureBlock`), since headings and lists need a block to apply to.
+- Checklists are `- [ ]` / `- [x]` in Markdown and render with disabled checkboxes (mdit-py-plugins' tasklists). In the editor they're `ul[data-checklist] > li[data-checked]` with the box drawn in CSS, so a click left of the item toggles it. `adoptChecklists` converts rendered ones when the editor loads.
+- `theme/static/js/documents.js` autosaves: every `tether:change` from the editor (fired by `sync`, not for loading content) debounces a save of the Markdown with the version it started from. A 409 means someone else saved first; the banner offers their version or yours (`force`). A `doc` live event from someone else's save fetches the new content and replaces it if nothing is unsaved here, or raises the banner. It's whole-document last-writer-asks, not character-level co-editing.
+- Mention chips are inserted with DOM ranges (`insertNode`), not `execCommand("insertHTML")`: Chrome moves a `contenteditable=false` element out of the paragraph it was inserted into.
+
+## Drawings
+
+- Excalidraw is a React component published only as ES modules. Rather than load it from a CDN at runtime, `frontend/excalidraw/` (the repo's only npm project, with exact versions) bundles it with React using esbuild into `theme/static/vendor/excalidraw/`: `excalidraw.js` and its lazy chunks (about 9 MB, fetched as needed), `excalidraw.css`, and the fonts (13 MB, fetched as needed). The output is gitignored, like the Tailwind CSS; Setup builds it. To upgrade, change the versions in `package.json`, run `npm install` there, rebuild, and check a drawing page.
+- `entry.js` exports `mount(element, props)` (props are Excalidraw's own) plus `reconcileElements`, `restoreElements`, `exportToSvg` and `CaptureUpdateAction`. `window.EXCALIDRAW_ASSET_PATH` (set in `chat/drawing.html`) points Excalidraw at the vendored fonts. The image tool is off: there's no file storage yet.
+- `theme/static/js/drawing.js` (a module) imports the bundle, follows Tether's theme, and saves only elements whose `version` is newer than what the server has, with an SVG preview at most every 5 seconds. Someone else's save arrives as a `doc` event; the page fetches the scene and merges it with Excalidraw's `reconcileElements`, so two people drawing at once both keep their work.
+- Excalidraw registers an `unload` listener, so Chrome logs "Permissions policy violation: unload is not allowed" in some contexts. It's harmless and comes from the library.
+- In Playwright, click a tool's `label:has([data-testid=toolbar-rectangle])` (the radio input is covered by its icon), and draw away from the left edge: the style panel covers it while a shape is selected.
 
 ## Debug toolbar and htmx
 
