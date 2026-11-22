@@ -286,12 +286,9 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 {# One emoji picker per page, opened by any [data-emoji-picker] button (tether.js). #}
 <div id="emoji-picker" popover class="m-0 h-[26rem] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl" data-src="{% static 'chat/emoji.json' %}"></div>
 
-{# Live updates: each event is HTML with hx-swap-oob targets, so the sink itself swaps nothing. #}
-<div hx-ext="sse" sse-connect="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}" data-live>
-    <div sse-swap="oob" hx-swap="none"></div>
-    {# Desktop notifications: handled by tether.js, never swapped. #}
-    <div sse-swap="notify" hx-swap="none"></div>
-</div>
+{# Live updates (tether.js: `live`). Events are HTML with hx-swap-oob targets, swapped with this as the source. #}
+<div data-live data-live-url="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}"
+    data-refresh-url="{% url 'chat:live_refresh' workspace.slug %}"></div>
 {% endblock %}
 
 {# Both rail badges, out of band (chat.views.render_extras). #}

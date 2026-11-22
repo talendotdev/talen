@@ -1272,3 +1272,14 @@ class ContextMenuTests(ChatTestCase):
     async def test_menus_need_htmx(self):
         await self.async_client.aforce_login(self.alice)
         self.assertEqual((await self.async_client.get(self.url("context_menu", self.side))).status_code, 404)
+
+
+class LiveRefreshTests(ChatTestCase):
+    async def test_refresh_returns_everything_out_of_band(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(
+            self.url("live_refresh"), headers={"HX-Request": "true", "HX-Current-URL": f"http://testserver{self.url('conversation', self.general)}"}
+        )
+        for target in ("activity-badge", "dms-badge", "sidebar-nav", "dm-panel-list", "activity-list"):
+            self.assertRegex(response.content.decode(), rf'id="{target}"[^>]*hx-swap-oob="true"')
+        self.assertEqual((await self.async_client.get(self.url("live_refresh"))).status_code, 404)

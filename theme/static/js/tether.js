@@ -631,19 +631,16 @@ htmx.onLoad((root) => {
 // The live stream sends `notify` events (chat.notify.notification_for) as JSON. Show them when
 // the page isn't in front, if the browser allows it and Preferences hasn't turned them off.
 
-document.addEventListener("htmx:sseBeforeMessage", (event) => {
-  if (event.detail.type !== "notify") return;
-  event.preventDefault();
+function showNotification(note) {
   if (!("Notification" in window) || Notification.permission !== "granted" || !store.get("notifications", true)) return;
   if (document.visibilityState === "visible" && document.hasFocus()) return;
-  const note = JSON.parse(event.detail.data);
   const notification = new Notification(note.title, { body: note.body, tag: note.tag });
   notification.onclick = () => {
     window.focus();
     location.href = note.url;
     notification.close();
   };
-});
+}
 
 // Preferences: show the state that matches the browser's permission ([data-notify-state]).
 function syncNotificationSettings(root = document) {
@@ -667,31 +664,95 @@ document.addEventListener("change", (event) => {
 
 // Live updates ---------------------------------------------------------------------------------
 
-// After the event stream reconnects, fetch messages posted while it was down. Edits and
-// deletes made in that window show up on the next page load.
-document.addEventListener("htmx:sseOpen", (event) => {
-  const live = event.target.closest?.("[data-live]");
-  if (!live) return;
-  if (!live.dataset.connected) {
-    live.dataset.connected = "true";
-    return;
-  }
-  const list = document.getElementById("messages");
-  if (!list?.dataset.messagesUrl) return;
-  const articles = list.querySelectorAll("article[id^='message-']");
-  const lastId = articles.length ? articles[articles.length - 1].id.replace("message-", "") : "0";
-  htmx.ajax("GET", `${list.dataset.messagesUrl}?after=${lastId}`, { target: list, swap: "beforeend" });
-});
+// One EventSource per page ([data-live] in chat/shell.html: chat.views.events_view). Its events
+// are `oob` (HTML with hx-swap-oob targets) and `notify` (JSON for a desktop notification).
+//
+// Browsers open at most 6 HTTP/1.1 connections per host, and a page load waits for a free one,
+// so a stream per tab stalls page loads once a few tabs are open. Instead, only visible tabs
+// and one hidden tab per browser stay connected (the hidden one keeps desktop notifications
+// and badges coming). The Web Locks API picks that tab: whoever holds LIVE_LOCK. Other hidden
+// tabs disconnect and queue for the lock; a tab coming back into view reconnects and catches up.
+
+const LIVE_LOCK = "tether-background-live";
+
+const live = {
+  el: null,
+  source: null,
+  connectedBefore: false,
+  releaseLock: null,
+  waitForLock: null,
+
+  init() {
+    this.el = document.querySelector("[data-live]");
+    if (!this.el) return;
+    document.addEventListener("visibilitychange", () => this.onVisibility());
+    this.onVisibility();
+  },
+
+  connect() {
+    if (this.source) return;
+    this.source = new EventSource(this.el.dataset.liveUrl);
+    this.source.addEventListener("open", () => {
+      if (this.connectedBefore) this.catchUp();
+      this.connectedBefore = true;
+      this.el.dataset.connected = "true";
+    });
+    this.source.addEventListener("oob", (event) => swapLive(this.el, event.data));
+    this.source.addEventListener("notify", (event) => showNotification(JSON.parse(event.data)));
+  },
+
+  disconnect() {
+    this.source?.close();
+    this.source = null;
+    delete this.el.dataset.connected;
+  },
+
+  onVisibility() {
+    if (document.visibilityState === "visible" || !navigator.locks) {
+      this.waitForLock?.abort();
+      this.waitForLock = null;
+      this.releaseLock?.();
+      this.releaseLock = null;
+      this.connect();
+      return;
+    }
+    // Hidden: stay connected only as the browser's one hidden listener.
+    const hold = () => {
+      this.connect();
+      return new Promise((resolve) => (this.releaseLock = resolve));
+    };
+    navigator.locks.request(LIVE_LOCK, { ifAvailable: true }, (lock) => {
+      if (lock) return hold();
+      this.disconnect();
+      this.waitForLock = new AbortController();
+      navigator.locks.request(LIVE_LOCK, { signal: this.waitForLock.signal }, hold).catch(() => {});
+    });
+  },
+
+  // After a gap (a reconnect, or a hidden tab coming back): fetch the messages posted since,
+  // and refresh the sidebar and badges. Edits and deletes made in the gap show on reload.
+  catchUp() {
+    const list = document.getElementById("messages");
+    if (list?.dataset.messagesUrl) {
+      const articles = list.querySelectorAll("article[id^='message-']");
+      const lastId = articles.length ? articles[articles.length - 1].id.replace("message-", "") : "0";
+      htmx.ajax("GET", `${list.dataset.messagesUrl}?after=${lastId}`, { target: list, swap: "beforeend" });
+    }
+    if (this.el.dataset.refreshUrl) {
+      fetch(this.el.dataset.refreshUrl, { headers: { "HX-Request": "true", "HX-Current-URL": location.href } })
+        .then((response) => (response.ok ? response.text() : ""))
+        .then((html) => html && swapLive(this.el, html));
+    }
+  },
+};
 
 // Live updates arrive as out-of-band HTML (chat.views.render_event). Drop the parts whose
 // target isn't on this page (a thread that isn't open, a message outside the loaded history,
 // the DM list of the sidebar tab that isn't showing) so htmx doesn't log oobErrorNoTarget for
 // each, then swap the rest.
-document.addEventListener("htmx:sseBeforeMessage", (event) => {
-  if (event.detail.type !== "oob") return;
-  event.preventDefault();
+function swapLive(sink, html) {
   const template = document.createElement("template");
-  template.innerHTML = event.detail.data;
+  template.innerHTML = html;
   // Iterate children directly: `:scope` doesn't match anything on a DocumentFragment.
   for (const element of [...template.content.children]) {
     const value = element.getAttribute("hx-swap-oob");
@@ -699,5 +760,8 @@ document.addEventListener("htmx:sseBeforeMessage", (event) => {
     const selector = value.includes(":") ? value.slice(value.indexOf(":") + 1) : `#${element.id}`;
     if (!document.querySelector(selector)) element.remove();
   }
-  if (template.content.childElementCount) htmx.swap(event.target, template.innerHTML, { swapStyle: "none" });
-});
+  if (template.content.childElementCount) htmx.swap(sink, template.innerHTML, { swapStyle: "none" });
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => live.init());
+else live.init();

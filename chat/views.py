@@ -1120,6 +1120,25 @@ async def notify_view(request: WorkspaceRequest, conversation_id: str) -> HttpRe
     return HttpResponse(html)
 
 
+@workspace_view
+async def live_refresh(request: WorkspaceRequest) -> HttpResponse:
+    """
+    Everything outside the open conversation that live events keep current, out of band: the
+    rail's badges, the Home sidebar, the DMs tab and the Activity tab. A tab that was
+    disconnected while hidden fetches this when it reconnects (tether.js, `live.catchUp`).
+    """
+    if not request.htmx:
+        raise Http404
+    member, current = request.member, await current_conversation(request)
+    dms = await sidebar_conversations(member, Conversation.Kind.DM)
+    context = {"workspace": request.workspace, "member": member, "current": current, "dms": dms, "oob": True}
+    html = render_to_string("chat/shell.html#rail_badges", {**context, **await rail_counts(member)}, request)
+    html += await render_home_nav(request, member, current, dms=dms, oob=True)
+    html += render_to_string("chat/shell.html#dm_panel", context, request)
+    html += render_to_string("chat/shell.html#activity_list", {**context, "activity": await activity_feed(member)}, request)
+    return HttpResponse(html)
+
+
 # Sidebar sections ----------------------------------------------------------------------------
 
 

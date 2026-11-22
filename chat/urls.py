@@ -13,6 +13,7 @@ message = conversation + "messages/<int:message_id>/"
 urlpatterns = [
     path("w/<slug:slug>/", views.workspace_home, name="workspace_home"),
     path("w/<slug:slug>/events/", views.events_view, name="events"),
+    path("w/<slug:slug>/events/refresh/", views.live_refresh, name="live_refresh"),
     path("w/<slug:slug>/channels/", views.channel_browse, name="channel_browse"),
     path("w/<slug:slug>/channels/new/", views.channel_new, name="channel_new"),
     path("w/<slug:slug>/members/", views.member_picker, name="member_picker"),

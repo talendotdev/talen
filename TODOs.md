@@ -6,7 +6,7 @@ Tick items off (`[x]`) as they land. Split an item into subtasks if it turns out
 
 ## Decisions
 
-- [x] **Real-time updates: server-sent events** from async views, consumed with htmx's SSE extension. A single process with an in-memory broadcaster is enough to start. Postgres `LISTEN/NOTIFY` is the planned path to multiple processes.
+- [x] **Real-time updates: server-sent events** from async views, consumed by a small `EventSource` wrapper in `tether.js` (htmx's SSE extension at first; replaced so hidden tabs can disconnect, see docs/frontend.md). A single process with an in-memory broadcaster is enough to start. Postgres `LISTEN/NOTIFY` is the planned path to multiple processes.
 - [x] **Human auth: Django's built-in username/password** login and signup. Social login and magic links can come later.
 - [x] **Database: PostgreSQL**, run locally with `docker-compose.dev.yml`.
 
@@ -54,7 +54,7 @@ These are needed by every task below.
 - [x] Send a message.
 - [x] Live updates over SSE: an open channel receives new, edited and deleted messages without a reload.
   - [x] In-process broadcaster (`chat.live.hub`, one `asyncio.Queue` per connected page, keyed by workspace) and an async SSE view per workspace. The server renders each event for its viewer and drops events for conversations they can't read.
-  - [x] Wire up htmx's SSE extension in `base.html` (`{% htmx_script extensions="hx-sse" %}`, bundled with django-htmx) and swap rendered message partials in.
+  - [x] Consume the stream in the browser and swap rendered message partials in (now `live` in `tether.js`).
   - [x] Reconnect handling: when the stream reconnects, fetch the messages missed since the last seen ID. Edits and deletes missed while disconnected show on reload.
   - [ ] Check scrolled-up behaviour: the `flex-col-reverse` scroller anchors to the bottom, so a message arriving while you read history shifts the view by its height. Decide whether to compensate in JS and show a "New messages" pill.
   - [ ] Later: swap the broadcaster for Postgres `LISTEN/NOTIFY` so multiple processes work.

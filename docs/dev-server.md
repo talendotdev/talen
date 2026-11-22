@@ -51,6 +51,14 @@ A template edit usually changes both the `.html` file and the compiled CSS. Uvic
 
 **Fix:** scripts and automation run `uv run honcho -f Procfile.tailwind start` directly. That shuts down cleanly on SIGTERM or SIGINT, whether the signal goes to the process or its group.
 
+### Pages take forever to load with several tabs open
+
+**Symptom:** a page load hangs, then completes the moment you close another Tether tab. The server is idle and `curl` answers at once.
+
+**Cause:** browsers open at most 6 HTTP/1.1 connections per host and queue new requests behind them. Every open live-update stream holds one. Uvicorn has no HTTP/2, which would multiplex them.
+
+**Fix:** only visible tabs and one hidden tab keep a stream (see [frontend.md](frontend.md#chat-ui-behaviour)). To check, count connections from the browser: `ss -tnp state established '( dport = :8000 )'`. `127.0.0.1:8000` and `localhost:8000` have separate budgets.
+
 ### Styles missing for templates in a new app
 
 **Symptom:** a page in a newly created app (or any new top-level folder) renders with its Tailwind classes missing. Classes it shares with older templates still work, so the layout looks half-styled rather than unstyled.
