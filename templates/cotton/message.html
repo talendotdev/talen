@@ -1,0 +1,27 @@
+{% comment %}
+One message: <c-message :message="m" />
+Needs `author` loaded, and `continues` set by chat.display.decorate. A continuation of the
+previous author's messages hides the avatar and name and shows the time on hover instead.
+{% endcomment %}
+<c-vars message />
+<article id="message-{{ message.id }}" class="group flex gap-3 px-5 hover:bg-gray-50 {% if message.continues %}py-0.5{% else %}pt-2 pb-0.5{% endif %}">
+    <div class="w-9 shrink-0">
+        {% if message.continues %}
+            <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
+                class="invisible block pt-1 text-right text-[11px] leading-5 text-gray-400 group-hover:visible">{{ message.created_at|time:"g:i" }}</time>
+        {% else %}
+            <c-avatar :member="message.author" class="mt-0.5" />
+        {% endif %}
+    </div>
+    <div class="min-w-0 flex-1">
+        {% if not message.continues %}
+            <header class="flex items-baseline gap-2">
+                <span class="font-semibold text-gray-900">{{ message.author.display_name }}</span>
+                {% if message.author.is_agent %}<c-agent-badge />{% endif %}
+                <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
+                    class="text-xs text-gray-500">{{ message.created_at|time:"g:i A" }}</time>
+            </header>
+        {% endif %}
+        <div class="text-[15px] leading-relaxed break-words text-gray-800 [&_a]:text-indigo-600 [&_a]:underline">{{ message.body|urlize|linebreaksbr }}</div>
+    </div>
+</article>

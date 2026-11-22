@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'theme',
     'accounts',
     'workspaces',
+    'chat',
 ]
 
 MIDDLEWARE = [
@@ -61,6 +62,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django_htmx.middleware.HtmxMiddleware',
+    'tether.middleware.timezone_middleware',
 ]
 
 TESTING = 'test' in sys.argv or 'PYTEST_VERSION' in os.environ

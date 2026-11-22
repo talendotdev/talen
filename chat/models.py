@@ -1,0 +1,96 @@
+from django.db import models
+from django.db.models import Q
+from django.urls import reverse
+
+from chat.ids import LENGTH as PUBLIC_ID_LENGTH
+from chat.ids import new_conversation_id
+
+from workspaces.models import Member, Workspace
+
+GENERAL_CHANNEL = "general"
+
+
+class Conversation(models.Model):
+    """
+    A channel or a DM. Both share this model so messages, threads and live
+    updates are built once.
+    """
+
+    class Kind(models.TextChoices):
+        CHANNEL = "channel", "Channel"
+        DM = "dm", "Direct message"
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="conversations")
+    # Used in URLs instead of the database id. Set on first save (see chat.ids).
+    public_id = models.CharField(max_length=PUBLIC_ID_LENGTH, unique=True, editable=False)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    # Channels only. Lowercase, no spaces (see chat.forms.ChannelForm). Empty for DMs.
+    name = models.CharField(max_length=80, blank=True)
+    topic = models.CharField(max_length=250, blank=True)
+    created_by = models.ForeignKey(
+        Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    members = models.ManyToManyField(Member, through="ConversationMember", related_name="conversations")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "name"],
+                condition=Q(kind="channel"),
+                name="unique_channel_name_per_workspace",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="dm", name="") | (Q(kind="channel") & ~Q(name="")),
+                name="channels_have_names_dms_do_not",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.name}" if self.kind == self.Kind.CHANNEL else f"DM {self.public_id}"
+
+    def save(self, *args, **kwargs):
+        if not self.public_id:
+            self.public_id = new_conversation_id(self.kind)
+        super().save(*args, **kwargs)
+
+    @property
+    def is_channel(self) -> bool:
+        return self.kind == self.Kind.CHANNEL
+
+    def get_absolute_url(self) -> str:
+        # Needs `workspace` loaded (select_related) when called from async code.
+        return reverse("chat:conversation", kwargs={"slug": self.workspace.slug, "conversation_id": self.public_id})
+
+
+class ConversationMember(models.Model):
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="memberships")
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="conversation_memberships")
+    joined_at = models.DateTimeField(auto_now_add=True)
+    last_read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "member"], name="one_membership_per_conversation"),
+        ]
+
+
+class Message(models.Model):
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="messages")
+    body = models.TextField()
+    # Thread replies point at their top-level message. Threads are one level deep.
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            # Paging a conversation's top-level messages by id (see chat.views.load_page).
+            models.Index(fields=["conversation", "parent", "-id"], name="message_page_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.author_id}: {self.body[:40]}"

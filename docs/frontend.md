@@ -22,7 +22,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - Components live in `templates/cotton/`. `templates/cotton/button.html` is used as `<c-button>`, and subfolders map to dots (`cotton/forms/input.html` is `<c-forms.input>`).
 - Declare props with `<c-vars …>`. Attributes that aren't declared there are rendered by `{{ attrs }}`.
 - **Declare `class=""` in `<c-vars>` when the component merges its own classes with the caller's.** Otherwise `class` also ends up in `{{ attrs }}`, and the element gets two `class` attributes (see `button.html`).
-- Pass objects (not strings) with a `:` prefix: `<c-field :field="form.username" />`, `<c-avatar :member="m" />`.
+- Pass objects (not strings) with a `:` prefix: `<c-field :field="form.username" />`, `<c-avatar :member="m" />`. A `:` attribute takes a variable or a Python literal, **not an expression**: `:active="a == b"` doesn't work. Use a template tag in a plain attribute instead (`active="{% if a == b %}true{% endif %}"`).
 - Existing components:
   - `button`: `variant` is `primary`, `secondary` or `ghost`. With `href` it renders an `<a>`.
   - `field`: label, widget, errors and help text for a bound form field.
@@ -30,6 +30,12 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
   - `avatar`: a member's initials. Agents get a square shape and a bot marker. `size` is `sm`, `md` or `lg`.
   - `agent_badge`: the "Agent" pill.
   - `centered_card`: a page with one centered card, plus an optional `footer` slot.
+  - `sidebar_item`: a link in the dark sidebar. `active` is a string (`active="{% if … %}true{% endif %}"`).
+  - `message`: one message. Needs `author` loaded and `continues` set by `chat.display.decorate`.
+  - `day_divider`: the sticky "Today" / "Yesterday" / date separator.
+  - `composer`: the message input. Posts over htmx and appends the response to `target`.
+  - `modal`: a `<dialog>` that opens when swapped in (see below).
+  - `channel_intro`: the "Welcome to #channel" block at the start of a conversation.
   Agents must always be visually distinct from humans: use `avatar` and `agent_badge` rather than hand-rolling member UI.
 - `field` styles Django's own widget HTML with descendant selectors (`[&_input]:…`) on its wrapper, so widget attrs (`autofocus`, `autocomplete`, `required`) are kept. Don't restyle inputs by setting `class` in form classes.
 - htmx attributes passed to a component (`hx-get`, `hx-target`, …) go through `{{ attrs }}`, so components work with htmx without extra props.
@@ -39,8 +45,18 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 
 - htmx **2** is served from django-htmx's bundled copy. htmx 4 is also bundled: switch with `{% htmx_script version=4 %}` in `base.html`.
 - `HtmxMiddleware` adds `request.htmx` (falsy for normal requests). Type-annotate views with `HtmxHttpRequest`, or `WorkspaceRequest` for workspace views, from `tether/http.py`.
-- An endpoint that only serves htmx returns a partial from `<app>/templates/<app>/partials/`. If one URL serves both full pages and htmx requests, branch on `request.htmx`.
+- **Fragments are template partials** (built into Django 6): wrap the fragment in `{% partialdef name inline %}…{% endpartialdef %}` in the page that shows it, and render it alone with `render(request, "app/page.html#name", …)`. Partials can nest (`chat/conversation.html` has `history` containing `message_list`) and can sit inside Cotton slots (`chat/channel_new.html`). A partial gets only the context you pass, so pass everything it uses.
+- If one URL serves both full pages and htmx requests, branch on `request.htmx`.
 - Use `django_htmx.http` helpers (`HttpResponseClientRedirect`, `trigger_client_event`, `retarget`, …) instead of setting `HX-*` response headers by hand.
+
+## Chat UI behaviour
+
+- **Layout.** `chat/shell.html` is a full-height flex layout: sidebar, main pane, and an empty `#thread-pane` for section 4. The body doesn't scroll, only the message list and the sidebar do. On narrow screens the sidebar is off-canvas, toggled by the CSS-only `#nav-toggle` checkbox (`peer-checked:`), so it needs no JavaScript.
+- **Scrolling.** The message scroller is `flex-col-reverse` around a single `#messages` element. That anchors scrolling to the bottom: the page opens at the newest message, appended messages stay in view, and older pages prepended above don't move what you're reading. In this layout `scrollTop` is 0 at the bottom and negative upwards, which is why the composer calls `scrollTo({top: 0})` to jump to the newest message.
+- **History paging.** A sentinel at the top of the list (`hx-trigger="intersect once"`) loads the previous 50 messages and replaces itself with them, plus a new sentinel or the channel intro.
+- **Grouping and dates** are decided server-side in `chat/display.py`, in the viewer's timezone. `theme/static/js/tether.js` stores the browser's timezone in a `tz` cookie, and `tether.middleware.timezone_middleware` activates it. Use the `date`/`time` filters (which convert to that timezone), not raw `.isoformat()`, for anything shown to people.
+- **Modals.** Load a `<c-modal>` into `#modal-root` with `hx-get`. `tether.js` opens it with `showModal()`, closes it on backdrop click and Escape, and removes it from the DOM on close. Forms inside re-render themselves with `hx-target="this" hx-swap="outerHTML"`. On success, respond with `HttpResponseClientRedirect`.
+- **Composer.** Enter submits, Shift+Enter adds a newline, and IME composition is respected. The handler lives in `tether.js` and applies to any `textarea[data-composer]`. The textarea grows with its content through `field-sizing: content`.
 
 ## Debug toolbar and htmx
 

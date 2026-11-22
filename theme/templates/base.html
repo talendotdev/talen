@@ -8,8 +8,9 @@
     {% tailwind_css %}
     {% htmx_script %}
     {% django_htmx_script %}
+    <script src="{% static 'js/tether.js' %}" defer></script>
 </head>
-<body class="min-h-screen bg-gray-50 text-gray-900 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% block body_class %}min-h-screen bg-gray-50{% endblock %} text-gray-900 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
     {% block content %}{% endblock %}
 </body>
 </html>

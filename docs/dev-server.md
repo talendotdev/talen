@@ -51,10 +51,19 @@ A template edit usually changes both the `.html` file and the compiled CSS. Uvic
 
 **Fix:** scripts and automation run `uv run honcho -f Procfile.tailwind start` directly. That shuts down cleanly on SIGTERM or SIGINT, whether the signal goes to the process or its group.
 
+### Styles missing for templates in a new app
+
+**Symptom:** a page in a newly created app (or any new top-level folder) renders with its Tailwind classes missing. Classes it shares with older templates still work, so the layout looks half-styled rather than unstyled.
+
+**Cause:** Tailwind v4's watcher only watches the folders that existed when it started. It ignores new files *and edits* under a folder created later, and every rebuild it does writes CSS without those classes. A one-off `manage.py tailwind build` includes them, but the watcher's next rebuild drops them again.
+
+**Fix:** restart the dev server (the **Dev server** script in T3) after `startapp` or after adding a top-level folder with templates. To check, grep the built CSS for a class that's only used in the new app: `grep -c 'flex-col-reverse' theme/static/css/dist/styles.css`.
+
 ## Verifying changes
 
 - Check that assets actually load, not just that tags render. Fetch the URLs from the page and expect 200:
   `curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/static/css/dist/styles.css`
+- Check a few class names that only appear in the templates you changed against the built CSS. A missing class won't produce any error.
 - Use timeouts with curl (`-m 5`) so a stuck server fails fast instead of hanging your command.
 - If you start your own server for a test, run it on another port (for example 8001) from a copy of the repo. Uvicorn watches the working directory, so test edits in the repo would also restart the user's server.
 - When cleaning up processes with `pkill -f`, use a pattern that can't match your own shell command (for example `'bin/uvi[c]orn'`). Otherwise you kill your own shell.

@@ -20,7 +20,7 @@ class Workspace(models.Model):
     def get_absolute_url(self) -> str:
         from django.urls import reverse
 
-        return reverse("workspaces:home", kwargs={"slug": self.slug})
+        return reverse("chat:workspace_home", kwargs={"slug": self.slug})
 
     @classmethod
     def unique_slug(cls, name: str) -> str:

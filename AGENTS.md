@@ -29,6 +29,8 @@ Use `uv` for everything. Don't call `pip` or a bare `python`.
 
 The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`: it's WSGI-only and bypasses the async setup.
 
+**After creating a new app or top-level folder, restart the dev server.** The Tailwind watcher only sees folders that existed when it started, so classes in new folders silently go missing from the CSS (see [`docs/dev-server.md`](docs/dev-server.md)).
+
 ## Layout
 
 | Path | Contents |
@@ -36,9 +38,10 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | `tether/` | Project package: settings, root URLconf, ASGI entry point, request types (`http.py`) |
 | `accounts/` | Login, signup and logout for humans. No models: it uses Django's `User` |
 | `workspaces/` | `Workspace` and `Member` models, workspace access (`access.py`), multi-row writes (`services.py`), the `seed` command |
+| `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping |
 | `theme/` | django-tailwind app: `base.html` and the Tailwind source in `static_src/src/styles.css` |
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
-| `<app>/templates/<app>/` | An app's page templates. htmx fragments go in `<app>/templates/<app>/partials/` |
+| `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |
 | `Procfile.tailwind` | The dev processes that honcho runs |
 
 ## Conventions
@@ -46,7 +49,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 - Write views as `async def`. Use the ORM's async API (`aget`, `acreate`, `async for`), `await request.auser()` and `request.session.aget/aset`. See [`docs/backend.md`](docs/backend.md) for when `sync_to_async` is needed.
 - Every view requires login (`LoginRequiredMiddleware`). Mark public views with `@login_not_required`.
 - Views under `/w/<slug>/` use `@workspace_view`, which sets `request.workspace` and `request.member` and returns 404 to non-members.
-- Pages extend `base.html`. Responses to htmx requests render a partial and don't extend the base template.
+- Pages extend `base.html`; workspace pages extend `chat/shell.html`. Responses to htmx requests render a template partial (`render(request, "page.html#partial")`) and don't extend anything.
 - Reusable markup goes in a Cotton component, not `{% include %}`.
 - Style with Tailwind utility classes in templates. Only add custom CSS to `theme/static_src/src/styles.css` when utilities can't express it.
 - Read settings that vary between environments from `DJANGO_*` environment variables in `tether/settings.py`.

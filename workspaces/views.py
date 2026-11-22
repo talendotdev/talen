@@ -2,8 +2,8 @@ from asgiref.sync import sync_to_async
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
-from tether.http import HtmxHttpRequest, WorkspaceRequest
-from workspaces.access import LAST_WORKSPACE_SESSION_KEY, workspace_view
+from tether.http import HtmxHttpRequest
+from workspaces.access import LAST_WORKSPACE_SESSION_KEY
 from workspaces.forms import WorkspaceForm
 from workspaces.models import Workspace
 from workspaces.services import create_workspace
@@ -38,20 +38,3 @@ async def workspace_new(request: HtmxHttpRequest) -> HttpResponse:
         return redirect(workspace)
     has_workspaces = await Workspace.objects.filter(members__user=user).aexists()
     return render(request, "workspaces/new.html", {"form": form, "has_workspaces": has_workspaces})
-
-
-@workspace_view
-async def home(request: WorkspaceRequest) -> HttpResponse:
-    # "-kind" sorts humans before agents.
-    members = [m async for m in request.workspace.members.order_by("-kind", "display_name")]
-    user = await request.auser()
-    return render(
-        request,
-        "workspaces/home.html",
-        {
-            "workspace": request.workspace,
-            "member": request.member,
-            "members": members,
-            "workspaces": await user_workspaces(user),
-        },
-    )

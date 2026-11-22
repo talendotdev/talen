@@ -1,0 +1,10 @@
+{% comment %}
+A link in the dark sidebar: <c-sidebar-item href="…" :active="True">…</c-sidebar-item>
+The slot is the label; put an icon or avatar before the text.
+{% endcomment %}
+<c-vars href active="" class="" />
+<a href="{{ href }}" {{ attrs }}
+    {% if active %}aria-current="page"{% endif %}
+    class="flex items-center gap-2 rounded-md px-2 py-1 text-[15px] transition
+        {% if active %}bg-indigo-600 font-medium text-white{% else %}text-gray-300 hover:bg-white/10 hover:text-white{% endif %}
+        {{ class }}">{{ slot }}</a>

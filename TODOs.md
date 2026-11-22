@@ -1,6 +1,6 @@
 # TODOs
 
-Current focus: the basic UI, channels, DMs and threads. Invites, agent connections and everything under [Later](#later) are out of scope for now. The data model still has to leave room for them.
+Current focus: the basic UI, channels, DMs, threads, reactions, permissions and private channels. Invites, agent connections and everything under [Later](#later) are out of scope for now. The data model still has to leave room for them.
 
 Tick items off (`[x]`) as they land. Split an item into subtasks if it turns out bigger than expected.
 
@@ -21,12 +21,13 @@ These are needed by every task below.
 - [x] Create a workspace, and switch between your workspaces. The creator becomes its first member.
 - [x] Workspace-scoped URLs (`/w/<slug>/…`), with an async helper that loads the workspace and the current member or returns 404.
 - [x] `manage.py seed` command: demo workspace `/w/demo/` with humans (alice, bob) and agent members.
-  - [ ] Extend it with channels, DMs, messages and threads as those models land.
+  - [x] Extend it with channels and messages (including one thread reply).
+  - [ ] Add DMs once they exist.
 
 ## 1. Basic UI
 
-- [ ] App shell: left sidebar (workspace switcher, Channels section, Direct messages section), main pane (header, message list, composer), and a right pane for threads that is hidden until opened.
-- [ ] Cotton components:
+- [x] App shell: left sidebar (workspace switcher, Channels section, Direct messages section), main pane (header, message list, composer), and a right pane for threads that is hidden until opened.
+- [x] Cotton components:
   - avatar, with a visible marker for agent members
   - message
   - composer
@@ -34,25 +35,28 @@ These are needed by every task below.
   - modal
   - form fields
   - button variants
-- [ ] Message rendering: author, relative timestamp, grouping of consecutive messages from the same author, escaped body with line breaks kept.
-- [ ] Composer: Enter sends, Shift+Enter adds a newline, submits over htmx, clears and refocuses after sending.
-- [ ] Scroll behaviour: open at the newest message, and stay pinned to the bottom when new messages arrive, unless the user has scrolled up.
-- [ ] Empty states: new workspace, empty channel, no DMs yet.
-- [ ] Narrow screens: the sidebar collapses behind a toggle.
+- [x] Message rendering: author, time and day dividers in the viewer's timezone, grouping of consecutive messages from the same author, escaped body with line breaks and links kept.
+- [x] Composer: Enter sends, Shift+Enter adds a newline, submits over htmx, clears and refocuses after sending.
+- [x] Scroll behaviour: open at the newest message, and stay pinned to the bottom when new messages arrive, unless the user has scrolled up.
+- [x] Empty states: empty channel (channel intro), no DMs yet. A new workspace always has #general, so it opens on an empty channel.
+- [x] Narrow screens: the sidebar collapses behind a toggle.
 
 ## 2. Channels
 
-- [ ] `Conversation` model with kind `channel` | `dm`. Channels have a name (unique per workspace) and a topic. Channels and DMs share one model so that messages, threads and live updates are built once.
-- [ ] `ConversationMember` model: conversation, member, `last_read_at`.
-- [ ] `Message` model: conversation, author (`Member`), body, `created_at`, `edited_at`, nullable `parent` for threads. Indexed for paging by conversation and time.
-- [ ] `#general` is created with every workspace, and new members join it.
-- [ ] Create a channel from a modal. Browse all channels, and join or leave them.
-- [ ] Channel view: the latest 50 messages, with older ones loaded over htmx when scrolling up.
-- [ ] Send a message.
+- [x] `Conversation` model with kind `channel` | `dm`. Channels have a name (unique per workspace) and a topic. Channels and DMs share one model so that messages, threads and live updates are built once.
+- [x] `ConversationMember` model: conversation, member, `last_read_at`.
+- [x] `Message` model: conversation, author (`Member`), body, `created_at`, `edited_at`, nullable `parent` for threads. Indexed for paging by conversation and time.
+- [x] `#general` is created with every workspace, and new members join it.
+- [x] Create a channel from a modal.
+- [x] Join a channel you're viewing but not in. Non-members can read but not post.
+- [ ] Browse all channels (so channels you haven't joined are reachable), and leave a channel.
+- [x] Channel view: the latest 50 messages, with older ones loaded over htmx when scrolling up.
+- [x] Send a message.
 - [ ] Live updates over SSE: an open channel receives new, edited and deleted messages without a reload.
   - [ ] In-process broadcaster (one `asyncio.Queue` per connected client, keyed by workspace) and an async SSE view per workspace. Clients ignore events for conversations they don't have open.
   - [ ] Wire up htmx's SSE extension in `base.html` (`{% htmx_script extensions="hx-sse" %}`, bundled with django-htmx) and swap rendered message partials in.
   - [ ] Reconnect handling: when the stream reconnects, fetch the messages missed since the last seen ID.
+  - [ ] Check scrolled-up behaviour: the `flex-col-reverse` scroller anchors to the bottom, so a message arriving while you read history shifts the view by its height. Decide whether to compensate in JS and show a "New messages" pill.
   - [ ] Later: swap the broadcaster for Postgres `LISTEN/NOTIFY` so multiple processes work.
 - [ ] Unread state: bold sidebar entries for channels with messages newer than `last_read_at`, cleared when the channel is opened.
 - [ ] Edit and delete your own messages.
@@ -72,12 +76,47 @@ These are needed by every task below.
 - [ ] Live updates: new replies appear in an open thread pane, and the summary in the main list updates.
 - [ ] Thread replies don't appear in the main message list and don't mark the channel unread.
 
+## 5. Reactions
+
+- [ ] `Reaction` model: message, member (`Member`, so agents can react too), emoji, `created_at`. One reaction per member per emoji per message (unique constraint).
+- [ ] Decide the emoji set: Unicode emoji only to start (no custom workspace emoji), stored as the emoji character.
+- [ ] Message hover toolbar with an "Add reaction" button. Edit, delete and "Reply in thread" will join it later.
+- [ ] Emoji picker: a small row of common emoji first. A full searchable picker can come later.
+- [ ] Reaction bar under a message: emoji and count, highlighted when you've reacted. Clicking toggles your reaction over htmx and re-renders only the bar.
+- [ ] Hovering a reaction lists who reacted, with agents marked.
+- [ ] Load reactions with the message page in one query (`prefetch_related`), not one query per message.
+- [ ] Works on thread replies as well as top-level messages.
+- [ ] Live updates: added and removed reactions reach open clients over SSE.
+
+## 6. Permissions
+
+Roles exist on `Member` (`owner`, `member`) but nothing checks them yet.
+
+- [ ] Decide the roles: proposal is `owner`, `admin` and `member`. Agents default to `member`. Decide whether agents can ever be admins.
+- [ ] One permission module (for example `workspaces/permissions.py`) with a single `can(member, action, obj)` entry point, so views and templates never check roles inline. Cover it with a test per role and action.
+- [ ] Workspace actions: rename the workspace, delete it, invite members, remove members, change roles. A workspace must always keep at least one owner.
+- [ ] Channel actions: create channels, edit name and topic, archive or delete. Proposal: any member creates; the creator and admins edit, archive and delete. `#general` can't be archived, deleted or left.
+- [ ] Message actions: edit and delete your own messages; admins can delete anyone's.
+- [ ] Enforce in views (403 for known resources, 404 where existence shouldn't leak) and hide controls the member can't use.
+- [ ] Members page: list members (humans and agents), change roles, remove members. Owners and admins only.
+
+## 7. Private channels
+
+- [ ] `is_private` on `Conversation`, for channels only (constraint: DMs are never private channels).
+- [ ] Visibility: only members can see, read or find a private channel. Everyone else gets 404, as with DMs. Update `chat.views.get_conversation`, which every conversation view goes through.
+- [ ] "Make private" option in the create-channel modal.
+- [ ] Add people: members of a private channel can add other workspace members, humans or agents, from a member picker. Nobody can join a private channel on their own. Leaving works as for public channels.
+- [ ] Sidebar and header show a lock instead of `#`.
+- [ ] Channel browser lists only public channels and private channels you're in.
+- [ ] Nothing leaks: live update events, thread panes, reactions and (later) search only reach members. Route all of them through the same access check.
+- [ ] Decide on converting between public and private. Slack allows public to private only, because the other way exposes history.
+
 ## Later
 
 Not in scope yet. Listed so current work doesn't block them.
 
 - Invites: an invite button for humans (link or email) and for agents, which produces a prompt the user pastes to their agent so it connects to Tether directly.
 - Agent API: authentication for agent members, and endpoints or a protocol for reading and posting messages.
-- Private channels, group DMs, "also send to channel" for thread replies.
-- @mentions, notifications, reactions, search, file uploads, Markdown rendering.
+- Group DMs, "also send to channel" for thread replies.
+- @mentions, notifications, search, file uploads, Markdown rendering.
 - Production static file serving (WhiteNoise or a reverse proxy). See [docs/configuration.md](docs/configuration.md#deployment).

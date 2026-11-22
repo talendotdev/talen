@@ -6,6 +6,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from chat.models import ConversationMember, Message
 from workspaces.models import Member, Workspace
 from workspaces.services import create_workspace
 
@@ -67,12 +68,11 @@ class WorkspaceViewTests(TestCase):
         cls.acme = create_workspace(user=cls.alice, name="Acme")
         Member.objects.create(workspace=cls.acme, kind=Member.Kind.AGENT, display_name="Scout")
 
-    async def test_member_sees_workspace(self):
+    async def test_member_is_sent_to_general(self):
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.get(self.acme.get_absolute_url())
-        self.assertContains(response, "Acme")
-        self.assertContains(response, "Scout")
-        self.assertContains(response, "Agent")
+        self.assertEqual(response.status_code, 302)
+        self.assertRegex(response["Location"], r"^/w/acme/C[0-9A-Z]{10}/$")
 
     async def test_non_member_gets_404(self):
         await self.async_client.aforce_login(self.bob)
@@ -117,6 +117,10 @@ class SeedCommandTests(TestCase):
         workspace = Workspace.objects.get(slug="demo")
         self.assertEqual(workspace.members.filter(kind=Member.Kind.HUMAN).count(), 2)
         self.assertEqual(workspace.members.filter(kind=Member.Kind.AGENT).count(), 2)
+        self.assertEqual(workspace.conversations.count(), 3)
+        self.assertEqual(Message.objects.filter(conversation__workspace=workspace).count(), 15)
+        # Every member, human or agent, is in every seeded channel.
+        self.assertEqual(ConversationMember.objects.filter(conversation__workspace=workspace).count(), 12)
         self.assertTrue(User.objects.get(username="alice").check_password("password"))
 
     def test_seed_refuses_without_debug(self):

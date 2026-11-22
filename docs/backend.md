@@ -26,9 +26,20 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **`@workspace_view`** (`workspaces/access.py`) is for views routed as `/w/<slug:slug>/…`. It swallows the `slug` argument and sets `request.workspace` and `request.member`. It raises 404 for non-members, so workspace slugs don't leak, and it remembers the workspace in the session so `/` can reopen it.
 - Workspace slugs are derived from the name and made unique with `-2`, `-3`, … suffixes (`Workspace.unique_slug`).
 
+## Conversations and messages
+
+- **URLs use `Conversation.public_id`, never the database id.** It's Slack-style: `C` for channels or `D` for DMs, then 10 random characters from `0-9A-Z` (`chat/ids.py`), set on first `save()`. Routes take it as `<cid:conversation_id>`. That converter only matches IDs, so `/w/<slug>/<cid>/` doesn't shadow other workspace paths like `channels/new/`. `bulk_create` skips `save()`, so set `public_id` yourself when bulk-creating conversations. Session state and foreign keys still use the integer id.
+- `Conversation` is a channel or a DM. Channel names are unique per workspace (database constraint) and normalised by `chat.forms.ChannelForm`: lowercase, spaces become hyphens.
+- **Access:** any workspace member can read any channel, but only channel members can post. Non-members see a "Join channel" bar. DMs return 404 to everyone except their participants. `chat.views.get_conversation` enforces this and sets `conversation.is_member`.
+- **#general:** every workspace has one, and every member must be in it. Call `chat.services.join_default_channels(member)` whenever a member is added (`create_workspace` and `seed` do). Invites must call it too.
+- **Paging** is by message id, not time: `id < before` and `-id` ordering, served by the `message_page_idx` index. `load_page` fetches one extra row, so it knows whether older messages exist and can decorate the first message on the page relative to the one before it.
+- **Thread replies** (`parent` set) never appear in a conversation's main list. Always filter `parent=None` for it.
+- `Message.created_at` is `auto_now_add`, so set a different timestamp with `.update()` after creating (`seed` does this).
+
 ## Tests
 
 - Tests live in each app's `tests.py`. Use `TestCase` with `async def test_…` methods and `self.async_client`. `await self.async_client.aforce_login(user)` logs in.
 - `setUpTestData` is sync: create fixtures with the sync ORM there.
+- `AsyncClient` takes request headers as `headers={"HX-Request": "true"}`. Unlike the sync client, `HTTP_*` keyword arguments are **not** turned into headers, so they're silently ignored.
 - The debug toolbar is off in tests. django-browser-reload stays installed, because `DEBUG` is read from the environment before the test runner forces it off.
 - `seed` refuses to run unless `DEBUG` is on, because it creates users with a known password. Tests use `@override_settings(DEBUG=True)`.
