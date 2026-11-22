@@ -1,0 +1,14 @@
+{% comment %}
+A message's reaction bar: one pill per emoji, highlighted when the viewer reacted. Clicking
+toggles the viewer's reaction and re-renders just this bar. Always rendered (empty when there
+are none) so a live update has an element to replace. Needs chat.views.attach_reactions.
+{% endcomment %}
+<c-vars message conversation viewer oob="" />
+<div id="reactions-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="flex flex-wrap gap-1 empty:hidden {% if message.reaction_groups %}mt-1{% endif %}">{% for group in message.reaction_groups %}<button type="button"
+        hx-post="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id %}"
+        hx-vals='{"emoji": "{{ group.emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
+        title="{{ group.label }}" aria-label="{{ group.label }}"
+        aria-pressed="{% if viewer.pk in group.member_ids %}true{% else %}false{% endif %}"
+        {% if not conversation.is_member %}disabled{% endif %}
+        class="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs ring-1 transition ring-inset disabled:cursor-default
+            {% if viewer.pk in group.member_ids %}bg-indigo-50 font-semibold text-indigo-700 ring-indigo-300 hover:bg-indigo-100{% else %}bg-gray-50 text-gray-700 ring-gray-200 hover:bg-white hover:ring-gray-300{% endif %}"><span class="text-sm leading-none">{{ group.emoji }}</span>{{ group.count }}</button>{% endfor %}</div>

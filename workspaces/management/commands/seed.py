@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from chat.models import Conversation, ConversationMember, Message
+from chat.models import Conversation, ConversationMember, Message, Reaction
 from chat.services import ensure_general, get_or_create_dm, join_default_channels
 from workspaces.models import Member, Workspace
 
@@ -40,6 +40,13 @@ MESSAGES = [
     ("dm:Alice Nguyen+Bob Okafor", "Alice Nguyen", 45, "Sure, send them over.", None),
     ("dm:Alice Nguyen+Scout", "Alice Nguyen", 20, "Scout, can you summarise yesterday's issues for me?", None),
     ("dm:Alice Nguyen+Scout", "Scout", 19, "Yesterday: 5 new issues, 2 closed. The flaky login test is the only one marked urgent.", None),
+]
+# (index in MESSAGES, member display name, emoji)
+REACTIONS = [
+    (0, "Bob Okafor", "🎉"), (0, "Scout", "🎉"), (0, "Builder Bot", "👍"),
+    (4, "Alice Nguyen", "🚀"), (4, "Bob Okafor", "🚀"),
+    (7, "Bob Okafor", "🙏"), (7, "Alice Nguyen", "🙏"),
+    (13, "Alice Nguyen", "👀"),
 ]
 # DMs referenced above as "dm:<member>+<member>".
 DMS = [("Alice Nguyen", "Bob Okafor"), ("Alice Nguyen", "Scout")]
@@ -112,6 +119,8 @@ class Command(BaseCommand):
                 # created_at is auto_now_add, so backdate it with an update.
                 Message.objects.filter(pk=message.pk).update(created_at=now - timedelta(minutes=minutes_ago))
                 created.append(message)
+            for index, member_name, emoji in REACTIONS:
+                Reaction.objects.create(message=created[index], member=members[member_name], emoji=emoji)
 
         self.stdout.write(
             self.style.SUCCESS(

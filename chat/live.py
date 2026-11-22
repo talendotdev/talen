@@ -19,7 +19,7 @@ QUEUE_SIZE = 500
 
 @dataclass(frozen=True)
 class Event:
-    kind: str  # "message.created" | "message.updated" | "message.deleted"
+    kind: str  # "message.created" | "message.updated" | "message.deleted" | "reaction.changed"
     conversation_id: int
     message_id: int
     # The page (see chat.views.CLIENT_HEADER) that made the change, which already shows it.

@@ -78,15 +78,16 @@ These are needed by every task below.
 
 ## 5. Reactions
 
-- [ ] `Reaction` model: message, member (`Member`, so agents can react too), emoji, `created_at`. One reaction per member per emoji per message (unique constraint).
-- [ ] Decide the emoji set: Unicode emoji only to start (no custom workspace emoji), stored as the emoji character.
-- [ ] Message hover toolbar with an "Add reaction" button. Edit, delete and "Reply in thread" will join it later.
-- [ ] Emoji picker: a small row of common emoji first. A full searchable picker can come later.
-- [ ] Reaction bar under a message: emoji and count, highlighted when you've reacted. Clicking toggles your reaction over htmx and re-renders only the bar.
-- [ ] Hovering a reaction lists who reacted, with agents marked.
-- [ ] Load reactions with the message page in one query (`prefetch_related`), not one query per message.
-- [ ] Works on thread replies as well as top-level messages.
-- [ ] Live updates: added and removed reactions reach open clients over SSE.
+- [x] `Reaction` model: message, member (`Member`, so agents can react too), emoji, `created_at`. One reaction per member per emoji per message (unique constraint).
+- [x] Decide the emoji set: Unicode emoji only, stored as the character. The server accepts the picker's 8 emoji (`chat.models.REACTION_EMOJI`) until a full picker exists.
+- [ ] Full searchable emoji picker (then widen `REACTION_EMOJI` or validate any single emoji).
+- [x] Message hover toolbar with an "Add reaction" button. Edit, delete and "Reply in thread" will join it later.
+- [x] Emoji picker: a small row of common emoji first. A full searchable picker can come later.
+- [x] Reaction bar under a message: emoji and count, highlighted when you've reacted. Clicking toggles your reaction over htmx and re-renders only the bar.
+- [x] Hovering a reaction lists who reacted, with agents marked.
+- [x] Load reactions with the message page in one query, not one query per message (`attach_reactions`).
+- [x] Works on thread replies as well as top-level messages.
+- [x] Live updates: added and removed reactions reach open clients over SSE.
 
 ## 6. Permissions
 

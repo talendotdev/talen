@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from chat.display import decorate
-from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
+from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
 from chat.live import Event, hub, sse_message
 from chat.services import get_or_create_dm
 from chat.views import PAGE_SIZE
@@ -599,3 +599,76 @@ class ThreadTests(ChatTestCase):
         hub.publish(self.workspace.pk, Event("message.created", self.side.pk, marker.pk))
         chunk = await LiveEventTests.next_event(self, other)
         self.assertIn("marker", chunk)  # The reply in #general produced nothing, and no unread marker.
+
+
+class ReactionTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.message = Message.objects.create(conversation=cls.general, author=cls.bob_member, body="ship it?")
+        cls.agent = Member.objects.create(workspace=cls.workspace, kind=Member.Kind.AGENT, display_name="Scout")
+
+    def react_url(self, message=None, conversation=None) -> str:
+        message, conversation = message or self.message, conversation or self.general
+        return reverse(
+            "chat:react",
+            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_id": message.pk},
+        )
+
+    async def test_toggle_on_and_off(self):
+        await self.async_client.aforce_login(self.alice)
+        on = await self.async_client.post(self.react_url(), {"emoji": "🚀"}, **HTMX)
+        self.assertContains(on, f'id="reactions-{self.message.pk}"')
+        self.assertContains(on, 'aria-pressed="true"')
+        self.assertContains(on, "Alice reacted with 🚀")
+        self.assertEqual(await Reaction.objects.acount(), 1)
+
+        off = await self.async_client.post(self.react_url(), {"emoji": "🚀"}, **HTMX)
+        self.assertNotContains(off, "🚀")
+        self.assertEqual(await Reaction.objects.acount(), 0)
+
+    async def test_groups_counts_and_agent_labels(self):
+        await Reaction.objects.acreate(message=self.message, member=self.agent, emoji="👍")
+        await Reaction.objects.acreate(message=self.message, member=self.bob_member, emoji="👍")
+        await Reaction.objects.acreate(message=self.message, member=self.bob_member, emoji="🎉")
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(response, "Scout (agent), Bob reacted with 👍")
+        self.assertContains(response, 'aria-pressed="false"', count=2)  # Alice reacted to neither.
+        html = response.content.decode()
+        self.assertLess(html.index("reacted with 👍"), html.index("reacted with 🎉"))  # Order of first use.
+
+    async def test_rejects_unknown_emoji_deleted_messages_and_non_members(self):
+        await self.async_client.aforce_login(self.alice)
+        self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "💩"}, **HTMX)).status_code, 400)
+        self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "<b>"}, **HTMX)).status_code, 400)
+
+        side_message = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="x")
+        await self.async_client.aforce_login(self.bob)  # Not in #side.
+        response = await self.async_client.post(self.react_url(side_message, self.side), {"emoji": "👍"}, **HTMX)
+        self.assertEqual(response.status_code, 403)
+
+        self.message.deleted_at = timezone.now()
+        await self.message.asave()
+        self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "👍"}, **HTMX)).status_code, 403)
+
+    async def test_works_on_thread_replies(self):
+        reply = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="r", parent=self.message)
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.react_url(reply), {"emoji": "👀"}, **HTMX)
+        pane = await self.async_client.get(
+            reverse("chat:thread", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": self.message.pk}),
+            **HTMX,
+        )
+        self.assertContains(pane, f'id="reactions-{reply.pk}"')
+        self.assertContains(pane, "Alice reacted with 👀")
+        self.assertNotContains(pane, f'id="reactions-{self.message.pk}"')  # The read-only parent has no bar.
+
+    async def test_live_reaction_update(self):
+        stream = await LiveEventTests.open_stream(self, self.alice, self.general)
+        await Reaction.objects.acreate(message=self.message, member=self.bob_member, emoji="🙏")
+        hub.publish(self.workspace.pk, Event("reaction.changed", self.general.pk, self.message.pk))
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertIn(f'id="reactions-{self.message.pk}" hx-swap-oob="true"', chunk)
+        self.assertIn("Bob reacted with 🙏", chunk)
+        self.assertIn('aria-pressed="false"', chunk)  # Rendered for Alice, who didn't react.

@@ -35,6 +35,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
   - `day_divider`: the sticky "Today" / "Yesterday" / date separator.
   - `composer`: the message input. Posts over htmx and appends the response to `target`.
   - `modal`: a `<dialog>` that opens when swapped in (see below).
+  - `reactions`: a message's reaction bar (pills that toggle your reaction). Always rendered, even empty (`empty:hidden`), so live updates have a target. The "Add reaction" picker lives in the `message` toolbar and gets its emoji from `{% reaction_emoji as choices %}` (`{% load chat %}`).
   - `thread_summary`: "N replies" with recent repliers under a top-level message. It's always rendered, even empty, so live updates have a target.
   - `channel_intro` and `dm_intro`: the block at the start of a channel or DM, once there's no older history.
 - `avatar` sizes are `xs` (sidebar DMs), `sm`, `md` and `lg`. On a dark background, pass `ring="ring-gray-950"` so the agent marker's ring blends in. At `xs` the marker is a plain dot.

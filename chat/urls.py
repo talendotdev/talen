@@ -26,4 +26,5 @@ urlpatterns = [
     path(message + "delete/", views.message_delete, name="message_delete"),
     path(message + "thread/", views.thread_view, name="thread"),
     path(message + "replies/", views.reply_view, name="reply"),
+    path(message + "reactions/", views.react_view, name="react"),
 ]

@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from chat.models import ConversationMember, Message
+from chat.models import ConversationMember, Message, Reaction
 from workspaces.models import Member, Workspace
 from workspaces.services import create_workspace
 
@@ -120,6 +120,7 @@ class SeedCommandTests(TestCase):
         self.assertEqual(workspace.conversations.filter(kind="channel").count(), 3)
         self.assertEqual(workspace.conversations.filter(kind="dm").count(), 2)
         self.assertEqual(Message.objects.filter(conversation__workspace=workspace).count(), 19)
+        self.assertEqual(Reaction.objects.filter(message__conversation__workspace=workspace).count(), 8)
         # Every member, human or agent, is in every seeded channel, plus two members per DM.
         self.assertEqual(ConversationMember.objects.filter(conversation__workspace=workspace).count(), 12 + 4)
         self.assertTrue(User.objects.get(username="alice").check_password("password"))

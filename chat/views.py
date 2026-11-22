@@ -16,7 +16,7 @@ from chat.access import can_read, is_participant
 from chat.display import decorate
 from chat.forms import ChannelForm, MessageForm
 from chat.live import Event, hub, sse_message
-from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
+from chat.models import GENERAL_CHANNEL, REACTION_EMOJI, Conversation, ConversationMember, Message, Reaction
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
@@ -90,7 +90,7 @@ async def load_page(conversation: Conversation, before_id: int | None = None) ->
     rows = [m async for m in qs[: PAGE_SIZE + 1]]
     has_more = len(rows) > PAGE_SIZE
     page = rows[:PAGE_SIZE][::-1]
-    await attach_thread_summaries(page)
+    await attach_details(page)
     return list(decorate(page, previous=rows[PAGE_SIZE] if has_more else None)), has_more
 
 
@@ -98,7 +98,7 @@ async def load_after(conversation: Conversation, after_id: int) -> list[Message]
     """Messages newer than `after_id`, for a page catching up after its live connection dropped."""
     messages = [m async for m in top_level(conversation).filter(id__gt=after_id).order_by("id")[:CATCH_UP_LIMIT]]
     previous = await top_level(conversation).filter(id__lte=after_id).order_by("-id").afirst()
-    await attach_thread_summaries(messages)
+    await attach_details(messages)
     return list(decorate(messages, previous=previous))
 
 
@@ -113,8 +113,7 @@ async def decorate_one(message: Message) -> Message:
     """Decorate a single message relative to the one before it, for rendering it on its own."""
     previous = await siblings(message).filter(id__lt=message.id).order_by("-id").afirst()
     decorate([message], previous=previous)
-    if not message.parent_id:
-        await attach_thread_summaries([message])
+    await attach_details([message])
     return message
 
 
@@ -151,7 +150,38 @@ async def attach_thread_summaries(messages: list[Message]) -> None:
 
 async def load_thread(parent: Message) -> list[Message]:
     replies = [m async for m in parent.replies.select_related("author").order_by("id")]
+    await attach_details(replies)
     return list(decorate(replies))
+
+
+async def attach_details(messages: list[Message]) -> None:
+    """Everything a message shows besides itself: reactions, and thread summaries for top-level ones."""
+    await attach_reactions(messages)
+    await attach_thread_summaries([m for m in messages if not m.parent_id])
+
+
+async def attach_reactions(messages: list[Message]) -> None:
+    """
+    Set `reaction_groups` on each message: one dict per emoji, in the order first used, with
+    `emoji`, `count`, `member_ids` (templates check `viewer.pk in group.member_ids`) and `label`.
+    One query for any number of messages.
+    """
+    by_id = {m.pk: m for m in messages}
+    groups: dict[tuple[int, str], dict] = {}
+    for m in messages:
+        m.reaction_groups = []
+    if not by_id:
+        return
+    async for r in Reaction.objects.filter(message_id__in=by_id).select_related("member").order_by("id"):
+        group = groups.get((r.message_id, r.emoji))
+        if group is None:
+            group = groups[(r.message_id, r.emoji)] = {"emoji": r.emoji, "names": [], "member_ids": set()}
+            by_id[r.message_id].reaction_groups.append(group)
+        group["member_ids"].add(r.member_id)
+        group["names"].append(f"{r.member.display_name} (agent)" if r.member.is_agent else r.member.display_name)
+    for group in groups.values():
+        group["count"] = len(group["member_ids"])
+        group["label"] = f"{', '.join(group['names'])} reacted with {group['emoji']}"
 
 
 async def mark_read(member: Member, conversation: Conversation) -> None:
@@ -480,6 +510,37 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     return render(request, template, {"form": form, "workspace": request.workspace})
 
 
+# Reactions -----------------------------------------------------------------------------------
+
+
+@require_POST
+@workspace_view
+async def react_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """Toggle the member's `emoji` reaction on a message. Returns the message's reaction bar."""
+    conversation = await get_conversation(request, conversation_id)
+    message = await get_message(conversation, message_id)
+    if not conversation.is_member:
+        return HttpResponseForbidden("Join the channel to react.")
+    if message.deleted_at:
+        return HttpResponseForbidden("This message was deleted.")
+    emoji = request.POST.get("emoji", "")
+    if emoji not in REACTION_EMOJI:
+        return HttpResponseBadRequest("Unsupported emoji.")
+    removed, _ = await Reaction.objects.filter(message=message, member=request.member, emoji=emoji).adelete()
+    if not removed:
+        try:
+            await Reaction.objects.acreate(message=message, member=request.member, emoji=emoji)
+        except IntegrityError:
+            pass  # A double click raced with itself; the reaction exists either way.
+    publish(request, "reaction.changed", message)
+    await attach_reactions([message])
+    return render(
+        request,
+        "chat/reactions.html",
+        {"message": message, "conversation": conversation, "member": request.member},
+    )
+
+
 # DMs -----------------------------------------------------------------------------------------
 
 
@@ -531,6 +592,9 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
         )
         if open_conversation and not await can_read(viewer, open_conversation):
             open_conversation = None
+        if open_conversation:
+            # Rendered messages show reaction buttons only to members (re-checked on reload).
+            open_conversation.is_member = await is_participant(viewer, open_conversation)
     # The middleware's timezone isn't guaranteed to be active while the stream is iterated.
     tz = timezone.get_current_timezone()
 
@@ -574,8 +638,15 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
     )
     if message is None:
         return ""
-    conversation = message.conversation
+    conversation = open_conversation if is_open else message.conversation
+    message.conversation = conversation
     context = {"workspace": conversation.workspace, "conversation": conversation, "member": viewer}
+
+    if event.kind == "reaction.changed":
+        if not is_open:
+            return ""
+        await attach_reactions([message])
+        return render_to_string("chat/reactions.html", {**context, "message": message, "oob": True}, request)
 
     if message.parent_id:
         # Thread replies only matter to pages with the conversation open: they update the

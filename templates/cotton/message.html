@@ -1,3 +1,4 @@
+{% load chat %}
 {% comment %}
 One message: <c-message :message="m" :conversation="conversation" :viewer="member" />
 Needs `author` loaded, and `continues` set by chat.display.decorate. A continuation of the
@@ -47,6 +48,9 @@ for the copy of the parent at the top of the thread pane.
         {% else %}
             <div class="text-[15px] leading-relaxed break-words text-gray-800 [&_a]:text-indigo-600 [&_a]:underline">{{ message.body|urlize|linebreaksbr }}{% if message.edited_at %} <span class="text-[11px] text-gray-400" title="{{ message.edited_at|date:'l, F j, Y g:i A' }}">(edited)</span>{% endif %}</div>
         {% endif %}
+        {% if not readonly and not editing and not message.deleted_at %}
+            <c-reactions :message="message" :conversation="conversation" :viewer="viewer" />
+        {% endif %}
         {% if not in_thread and not readonly and not message.parent_id %}
             <c-thread-summary :message="message" :conversation="conversation" />
         {% endif %}
@@ -54,6 +58,23 @@ for the copy of the parent at the top of the thread pane.
 
     {% if not editing and not readonly and not message.deleted_at %}
         <div class="absolute -top-3 right-4 hidden items-center gap-0.5 rounded-md bg-white p-0.5 shadow-sm ring-1 ring-gray-200 group-focus-within:flex group-hover:flex" role="toolbar" aria-label="Message actions">
+            {% if conversation.is_member %}
+                {% reaction_emoji as choices %}
+                <details class="relative" data-reaction-picker>
+                    <summary class="cursor-pointer list-none rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Add reaction" aria-label="Add reaction">
+                        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.536-4.464a.75.75 0 1 0-1.061-1.061 3.5 3.5 0 0 1-4.95 0 .75.75 0 0 0-1.06 1.06 5 5 0 0 0 7.07 0ZM9 8.5c0 .828-.448 1.5-1 1.5s-1-.672-1-1.5S7.448 7 8 7s1 .672 1 1.5Zm3 1.5c.552 0 1-.672 1-1.5S12.552 7 12 7s-1 .672-1 1.5.448 1.5 1 1.5Z" clip-rule="evenodd"/></svg>
+                    </summary>
+                    <div class="absolute top-full right-0 z-20 mt-1 flex gap-0.5 rounded-lg bg-white p-1 shadow-lg ring-1 ring-gray-200" role="menu" aria-label="Pick a reaction">
+                        {% for emoji in choices %}
+                            <button type="button" role="menuitem" aria-label="React with {{ emoji }}"
+                                hx-post="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id %}"
+                                hx-vals='{"emoji": "{{ emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
+                                hx-on::after-request="this.closest('details').open = false"
+                                class="rounded-md px-1.5 py-1 text-lg leading-none hover:bg-gray-100">{{ emoji }}</button>
+                        {% endfor %}
+                    </div>
+                </details>
+            {% endif %}
             {% if not in_thread and not message.parent_id %}
             <button type="button" title="Reply in thread" aria-label="Reply in thread"
                 hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"

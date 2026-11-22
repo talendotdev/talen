@@ -119,3 +119,21 @@ class Message(models.Model):
 
     def __str__(self) -> str:
         return f"{self.author_id}: {self.body[:40]}"
+
+
+# The emoji offered in the reaction picker, and the only ones accepted for now. A full,
+# searchable picker can widen this later; stored values are plain Unicode emoji.
+REACTION_EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "✅", "🚀"]
+
+
+class Reaction(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="reactions")
+    # A Member, so agents react the same way humans do.
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="reactions")
+    emoji = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["message", "member", "emoji"], name="one_reaction_per_emoji_per_member"),
+        ]
