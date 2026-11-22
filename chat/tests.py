@@ -286,17 +286,31 @@ class EditDeleteTests(ChatTestCase):
         await self.mine.arefresh_from_db()
         self.assertIsNone(self.mine.edited_at)
 
-    async def test_cannot_edit_or_delete_others(self):
-        await self.async_client.aforce_login(self.alice)
+    async def test_members_cannot_edit_or_delete_others(self):
+        await self.async_client.aforce_login(self.bob)  # A plain member.
         for name in ("message_edit", "message_delete"):
-            response = await self.async_client.post(self.message_url(name, self.theirs), {"body": "x"}, **HTMX)
+            response = await self.async_client.post(self.message_url(name, self.mine), {"body": "x"}, **HTMX)
             self.assertEqual(response.status_code, 403, name)
-        self.assertTrue(await Message.objects.filter(pk=self.theirs.pk, body="bob's").aexists())
+        self.assertTrue(await Message.objects.filter(pk=self.mine.pk, body="original").aexists())
 
-    async def test_only_own_messages_get_actions(self):
-        await self.async_client.aforce_login(self.alice)
+    async def test_admins_delete_but_cannot_edit_others(self):
+        await self.async_client.aforce_login(self.alice)  # The workspace owner.
+        edit = await self.async_client.post(self.message_url("message_edit", self.theirs), {"body": "x"}, **HTMX)
+        self.assertEqual(edit.status_code, 403)
+        delete = await self.async_client.post(self.message_url("message_delete", self.theirs), **HTMX)
+        self.assertEqual(delete.status_code, 200)
+        self.assertFalse(await Message.objects.filter(pk=self.theirs.pk).aexists())
+
+    async def test_actions_follow_permissions(self):
+        await self.async_client.aforce_login(self.bob)
         response = await self.async_client.get(self.url("conversation", self.general))
-        self.assertContains(response, self.message_url("message_edit", self.mine))
+        self.assertContains(response, self.message_url("message_edit", self.theirs))
+        self.assertNotContains(response, self.message_url("message_edit", self.mine))
+        self.assertNotContains(response, self.message_url("message_delete", self.mine))
+
+        await self.async_client.aforce_login(self.alice)  # Owner: deletes anything, edits only her own.
+        response = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(response, self.message_url("message_delete", self.theirs))
         self.assertNotContains(response, self.message_url("message_edit", self.theirs))
 
     async def test_delete_removes_message(self):
@@ -672,3 +686,65 @@ class ReactionTests(ChatTestCase):
         self.assertIn(f'id="reactions-{self.message.pk}" hx-swap-oob="true"', chunk)
         self.assertIn("Bob reacted with 🙏", chunk)
         self.assertIn('aria-pressed="false"', chunk)  # Rendered for Alice, who didn't react.
+
+
+class ChannelSettingsTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.bobs = Conversation.objects.create(
+            workspace=cls.workspace, kind=Conversation.Kind.CHANNEL, name="bobs", created_by=cls.bob_member
+        )
+        ConversationMember.objects.create(conversation=cls.bobs, member=cls.bob_member)
+
+    async def test_creator_renames_and_others_cannot(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.post(self.url("channel_settings", self.bobs), {"name": "Bob Stuff", "topic": "t"}, **HTMX)
+        await self.bobs.arefresh_from_db()
+        self.assertEqual((self.bobs.name, self.bobs.topic), ("bob-stuff", "t"))
+        self.assertEqual(response["HX-Redirect"], self.url("conversation", self.bobs))
+        self.assertEqual((await self.async_client.get(self.url("channel_settings", self.side), **HTMX)).status_code, 403)
+
+    async def test_general_keeps_its_name_but_topic_changes(self):
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.url("channel_settings", self.general), {"name": "renamed", "topic": "Hi"}, **HTMX)
+        await self.general.arefresh_from_db()
+        self.assertEqual((self.general.name, self.general.topic), ("general", "Hi"))
+        self.assertEqual((await self.async_client.post(self.url("channel_archive", self.general))).status_code, 403)
+
+    async def test_rename_to_taken_name(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.post(self.url("channel_settings", self.bobs), {"name": "side"}, **HTMX)
+        self.assertContains(response, "#side already exists.")
+
+    async def test_archived_channels_are_read_only_and_leave_the_sidebar(self):
+        message = await Message.objects.acreate(conversation=self.bobs, author=self.bob_member, body="old news")
+        await self.async_client.aforce_login(self.bob)
+        await self.async_client.post(self.url("channel_archive", self.bobs))
+
+        page = await self.async_client.get(self.url("conversation", self.bobs))
+        self.assertContains(page, "It's read-only.")
+        self.assertContains(page, "Unarchive channel")
+        self.assertNotContains(page, "data-composer")
+        self.assertNotContains(page, f'id="sidebar-{self.bobs.public_id}"')
+
+        post = await self.async_client.post(self.url("messages", self.bobs), {"body": "hi"}, **HTMX)
+        self.assertEqual(post.status_code, 403)
+        react = await self.async_client.post(
+            reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.bobs.public_id, "message_id": message.pk}),
+            {"emoji": "👍"}, **HTMX,
+        )
+        self.assertEqual(react.status_code, 403)
+
+        await self.async_client.post(self.url("channel_archive", self.bobs))  # Unarchive.
+        post = await self.async_client.post(self.url("messages", self.bobs), {"body": "back"}, **HTMX)
+        self.assertEqual(post.status_code, 200)
+
+    async def test_delete_needs_the_name(self):
+        await Message.objects.acreate(conversation=self.bobs, author=self.bob_member, body="x")
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.async_client.post(self.url("channel_delete", self.bobs), {"confirm": "nope"})).status_code, 400)
+        response = await self.async_client.post(self.url("channel_delete", self.bobs), {"confirm": "#bobs"})
+        self.assertRedirects(response, self.url("conversation", self.general), fetch_redirect_response=False)
+        self.assertFalse(await Conversation.objects.filter(pk=self.bobs.pk).aexists())
+        self.assertFalse(await Message.objects.filter(body="x").aexists())

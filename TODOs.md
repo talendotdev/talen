@@ -91,15 +91,14 @@ These are needed by every task below.
 
 ## 6. Permissions
 
-Roles exist on `Member` (`owner`, `member`) but nothing checks them yet.
 
-- [ ] Decide the roles: proposal is `owner`, `admin` and `member`. Agents default to `member`. Decide whether agents can ever be admins.
-- [ ] One permission module (for example `workspaces/permissions.py`) with a single `can(member, action, obj)` entry point, so views and templates never check roles inline. Cover it with a test per role and action.
-- [ ] Workspace actions: rename the workspace, delete it, invite members, remove members, change roles. A workspace must always keep at least one owner.
-- [ ] Channel actions: create channels, edit name and topic, archive or delete. Proposal: any member creates; the creator and admins edit, archive and delete. `#general` can't be archived, deleted or left.
-- [ ] Message actions: edit and delete your own messages; admins can delete anyone's.
-- [ ] Enforce in views (403 for known resources, 404 where existence shouldn't leak) and hide controls the member can't use.
-- [ ] Members page: list members (humans and agents), change roles, remove members. Owners and admins only.
+- [x] Decide the roles: `owner`, `admin` and `member`. Agents are always `member` (database constraint). Change this if agents should ever administer workspaces.
+- [x] One permission module (for example `workspaces/permissions.py`) with a single `can(member, action, obj)` entry point, so views and templates never check roles inline. Cover it with a test per role and action.
+- [x] Workspace actions: rename the workspace, delete it, remove (deactivate) members, change roles. A workspace always keeps at least one owner. Invite permission (`MANAGE_MEMBERS`) is ready for when invites exist.
+- [x] Channel actions: any member creates; the creator and admins edit (name, topic), archive and delete. `#general` can't be renamed, archived, deleted or left.
+- [x] Message actions: edit and delete your own messages; admins can delete anyone's.
+- [x] Enforce in views (403 for known resources, 404 where existence shouldn't leak) and hide controls the member can't use.
+- [x] Members page: list members (humans and agents), change roles, remove members. Owners and admins only.
 
 ## 7. Private channels
 

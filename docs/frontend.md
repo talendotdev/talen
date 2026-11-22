@@ -64,6 +64,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - **Message actions.** The toolbar shows on hover and on focus-within. In development, the debug toolbar's handle on the right edge can cover it, so hide the debug toolbar if it gets in the way.
 - **Inline edit.** Enter saves, Escape cancels (the textarea's `data-cancel` button refetches the message), and the caret starts at the end.
 - **Thread pane.** `#thread-pane` in `chat/shell.html` is hidden while empty (`empty:hidden`), so keep the element free of whitespace when nothing is open. It's a full-screen overlay on narrow screens and a 26rem column from `md` up. `[data-close-thread="<url>"]` empties it and pushes the conversation URL. The copy of the parent at the top of the pane is rendered `readonly` (id `thread-parent-<id>`), so ids stay unique with the main list.
+- **Menus** are `<details data-menu>`. `tether.js` closes them when you click outside or pick a link or button inside, for example one that opens a modal.
 - **Composer.** Enter submits, Shift+Enter adds a newline, and IME composition is respected. The handler lives in `tether.js` and applies to any `textarea[data-composer]`. The textarea grows with its content through `field-sizing: content`.
 
 ## Debug toolbar and htmx

@@ -7,4 +7,9 @@ app_name = "workspaces"
 urlpatterns = [
     path("workspaces/", views.workspace_list, name="list"),
     path("workspaces/new/", views.workspace_new, name="new"),
+    path("w/<slug:slug>/settings/", views.workspace_settings, name="settings"),
+    path("w/<slug:slug>/settings/delete/", views.workspace_delete, name="delete"),
+    path("w/<slug:slug>/settings/members/", views.members_manage, name="members"),
+    path("w/<slug:slug>/settings/members/<int:member_id>/role/", views.member_role, name="member_role"),
+    path("w/<slug:slug>/settings/members/<int:member_id>/active/", views.member_active, name="member_active"),
 ]

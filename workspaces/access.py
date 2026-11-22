@@ -16,7 +16,7 @@ def workspace_view(
     For async views under `/w/<slug>/`. Loads the workspace and the current user's
     Member and sets `request.workspace` and `request.member`.
 
-    Raises 404 (not 403) for non-members, so workspace slugs don't leak.
+    Raises 404 (not 403) for non-members and deactivated members, so workspace slugs don't leak.
     """
 
     @wraps(view)
@@ -26,7 +26,7 @@ def workspace_view(
             raise Http404
         member = (
             await Member.objects.select_related("workspace")
-            .filter(workspace__slug=slug, user=user)
+            .filter(workspace__slug=slug, user=user, deactivated_at=None)
             .afirst()
         )
         if member is None:

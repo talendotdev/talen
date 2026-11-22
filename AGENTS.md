@@ -49,6 +49,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 - Write views as `async def`. Use the ORM's async API (`aget`, `acreate`, `async for`), `await request.auser()` and `request.session.aget/aset`. See [`docs/backend.md`](docs/backend.md) for when `sync_to_async` is needed.
 - Every view requires login (`LoginRequiredMiddleware`). Mark public views with `@login_not_required`.
 - Views under `/w/<slug>/` use `@workspace_view`, which sets `request.workspace` and `request.member` and returns 404 to non-members.
+- Permission checks go through `workspaces.permissions.can()`, in views and in templates (`{% can %}`). Never compare roles inline.
 - Pages extend `base.html`; workspace pages extend `chat/shell.html`. Responses to htmx requests render a template partial (`render(request, "page.html#partial")`) and don't extend anything.
 - Reusable markup goes in a Cotton component, not `{% include %}`.
 - Style with Tailwind utility classes in templates. Only add custom CSS to `theme/static_src/src/styles.css` when utilities can't express it.

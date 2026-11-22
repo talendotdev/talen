@@ -22,7 +22,16 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 ## Workspaces and members
 
 - A **`Member`** is a human or an agent in one workspace. Database constraints enforce that humans have a `user` and agents don't, and that a user has at most one member per workspace. Anything a person or agent *does* (messages, memberships, read state) points at `Member`.
-- `role` is `owner` or `member`. The creator of a workspace is its owner. Nothing checks roles yet. Invites will be the first feature to check them.
+- `role` is `owner`, `admin` or `member`. The creator of a workspace is its owner. Agents are always `member` (database constraint).
+- **Removing a member deactivates them** (`deactivated_at`) instead of deleting the row, so their messages keep an author. `@workspace_view`, `active_workspaces()` and the DM picker only see active members. A deactivated member's open live connection runs until it reconnects, and is then refused.
+
+## Permissions
+
+- **Every check goes through `workspaces.permissions.can(member, action, obj)`**, in views (refuse with 403) and in templates (`{% load permissions %}{% can member "message.delete" message as allowed %}` to hide controls). Don't compare roles inline. Add a new `Action` and a rule instead, plus a row in `workspaces/tests/test_permissions.py`.
+- `can` is pure, with no database queries, so templates can call it in loops. It also refuses objects from another workspace, using only loaded data (`_workspace_id`).
+- **Rules that need a count** (a workspace keeps at least one active owner) live in `workspaces.services` (`change_role`, `set_active`). They check `can` first (`PermissionDenied`), then the rule (`RuleError`, whose message is shown to the user).
+- Summary: owners do everything. Admins do everything except deleting the workspace and making or unmaking owners. Members create channels, manage the channels they created, and edit and delete their own messages. Nobody edits someone else's message, but admins can delete it. `#general` can't be renamed, archived, deleted or left.
+- **Archived channels** (`Conversation.archived_at`) stay readable but refuse posting, replies, reactions and edits (`write_refusal` in `chat.views`), drop out of the sidebar, and are listed last in the channel browser.
 - **`@workspace_view`** (`workspaces/access.py`) is for views routed as `/w/<slug:slug>/…`. It swallows the `slug` argument and sets `request.workspace` and `request.member`. It raises 404 for non-members, so workspace slugs don't leak, and it remembers the workspace in the session so `/` can reopen it.
 - Workspace slugs are derived from the name and made unique with `-2`, `-3`, … suffixes (`Workspace.unique_slug`).
 

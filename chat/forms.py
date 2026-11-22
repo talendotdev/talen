@@ -24,3 +24,21 @@ class ChannelForm(forms.Form):
 
 class MessageForm(forms.Form):
     body = forms.CharField(max_length=8000, strip=True)
+
+
+class ChannelSettingsForm(ChannelForm):
+    """Rename a channel and change its topic. #general keeps its name."""
+
+    def __init__(self, *args, channel, **kwargs):
+        kwargs.setdefault("initial", {"name": channel.name, "topic": channel.topic})
+        super().__init__(*args, **kwargs)
+        self.channel = channel
+        self.fields["name"].widget.attrs.pop("autofocus", None)
+        if channel.name == "general":
+            self.fields["name"].disabled = True
+            self.fields["name"].help_text = "#general can't be renamed."
+
+    def clean_name(self) -> str:
+        if self.fields["name"].disabled:
+            return self.channel.name
+        return super().clean_name()

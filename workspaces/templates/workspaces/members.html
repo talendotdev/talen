@@ -1,0 +1,52 @@
+{% load permissions %}
+{% can member "workspace.manage_members" as is_admin %}
+<c-modal title="Members of {{ workspace.name }}">
+    <ul class="-mx-2 max-h-[28rem] divide-y divide-gray-100 overflow-y-auto">
+        {% for m in members %}
+            {% partialdef row inline %}
+                <li id="member-row-{{ m.pk }}" class="px-2 py-3">
+                    <div class="flex items-center gap-3 {% if not m.is_active %}opacity-60{% endif %}">
+                        <c-avatar :member="m" size="sm" />
+                        <div class="min-w-0 flex-1">
+                            <p class="flex items-center gap-2 truncate text-sm font-medium text-gray-900">
+                                {{ m.display_name }}
+                                {% if m.is_agent %}<c-agent-badge />{% endif %}
+                                {% if m.pk == member.pk %}<span class="text-xs font-normal text-gray-500">(you)</span>{% endif %}
+                            </p>
+                            {% if not m.is_active %}<p class="text-xs text-gray-500">Deactivated</p>{% endif %}
+                        </div>
+
+                        {% if m.role_choices|length > 1 and m.is_active %}
+                            <label class="sr-only" for="role-{{ m.pk }}">Role for {{ m.display_name }}</label>
+                            <select id="role-{{ m.pk }}" name="role"
+                                hx-post="{% url 'workspaces:member_role' workspace.slug m.pk %}" hx-trigger="change"
+                                hx-target="#member-row-{{ m.pk }}" hx-swap="outerHTML"
+                                class="rounded-md border-0 py-1 pr-7 pl-2 text-xs ring-1 ring-gray-300 ring-inset focus:ring-2 focus:ring-indigo-600">
+                                {% for value, label in m.role_choices %}
+                                    <option value="{{ value }}" {% if value == m.role %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        {% else %}
+                            <span class="text-xs text-gray-500">{{ m.get_role_display }}</span>
+                        {% endif %}
+
+                        {% if m.can_toggle_active %}
+                            <button type="button"
+                                hx-post="{% url 'workspaces:member_active' workspace.slug m.pk %}"
+                                hx-vals='{"active": "{% if m.is_active %}0{% else %}1{% endif %}"}'
+                                hx-target="#member-row-{{ m.pk }}" hx-swap="outerHTML"
+                                {% if m.is_active %}hx-confirm="Remove {{ m.display_name }} from {{ workspace.name }}? Their messages stay."{% endif %}
+                                class="rounded-md px-2 py-1 text-xs font-medium {% if m.is_active %}text-red-600 hover:bg-red-50{% else %}text-indigo-600 hover:bg-indigo-50{% endif %}">
+                                {% if m.is_active %}Remove{% else %}Reactivate{% endif %}
+                            </button>
+                        {% endif %}
+                    </div>
+                    {% if error %}<p class="mt-2 text-xs text-red-600" role="alert">{{ error }}</p>{% endif %}
+                </li>
+            {% endpartialdef %}
+        {% endfor %}
+    </ul>
+    {% if not is_admin %}
+        <p class="mt-4 text-xs text-gray-500">Only owners and admins can change roles or remove members.</p>
+    {% endif %}
+</c-modal>

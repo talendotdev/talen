@@ -1,4 +1,5 @@
 {% extends "chat/shell.html" %}
+{% load permissions %}
 
 {% block title %}{% if conversation.is_channel %}#{{ conversation.name }}{% else %}{{ conversation.partner.display_name }}{% endif %} · {{ workspace.name }}{% endblock %}
 
@@ -11,7 +12,7 @@
     </label>
     {% if conversation.is_channel %}
         <div class="min-w-0 flex-1">
-            <h1 class="truncate font-bold text-gray-900"><span class="text-gray-400">#</span> {{ conversation.name }}</h1>
+            <h1 class="flex items-center gap-2 truncate font-bold text-gray-900"><span><span class="text-gray-400">#</span> {{ conversation.name }}</span>{% if conversation.archived_at %}<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Archived</span>{% endif %}</h1>
             {% if conversation.topic %}<p class="truncate text-xs text-gray-500">{{ conversation.topic }}</p>{% endif %}
         </div>
         <span class="hidden text-xs text-gray-500 sm:inline">{{ member_count }} member{{ member_count|pluralize }}</span>
@@ -22,16 +23,23 @@
             {% if conversation.partner.is_agent %}<c-agent-badge />{% endif %}
         </div>
     {% endif %}
-    {% if conversation.is_channel and conversation.is_member and conversation.name != "general" %}
-        <details class="relative">
+    {% can member "channel.edit" conversation as can_edit_channel %}
+    {% if conversation.is_channel and conversation.is_member and conversation.name != "general" or can_edit_channel %}
+        <details class="relative" data-menu>
             <summary class="cursor-pointer list-none rounded-md p-1 text-gray-500 hover:bg-gray-100" aria-label="Channel options">
                 <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
             </summary>
-            <div class="absolute right-0 z-20 mt-1 w-48 rounded-lg bg-white p-1 shadow-lg ring-1 ring-gray-200">
-                <form method="post" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
-                    {% csrf_token %}
-                    <button type="submit" class="w-full rounded-md px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50">Leave #{{ conversation.name }}</button>
-                </form>
+            <div class="absolute right-0 z-20 mt-1 w-52 rounded-lg bg-white p-1 shadow-lg ring-1 ring-gray-200">
+                {% if can_edit_channel %}
+                    <button type="button" hx-get="{% url 'chat:channel_settings' workspace.slug conversation.public_id %}" hx-target="#modal-root"
+                        class="w-full rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50">Channel settings</button>
+                {% endif %}
+                {% if conversation.is_member and conversation.name != "general" %}
+                    <form method="post" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
+                        {% csrf_token %}
+                        <button type="submit" class="w-full rounded-md px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50">Leave #{{ conversation.name }}</button>
+                    </form>
+                {% endif %}
             </div>
         </details>
     {% endif %}
@@ -62,7 +70,18 @@
 </div>
 
 <footer class="px-4 pb-4 md:px-5">
-    {% if conversation.is_member %}
+    {% if conversation.archived_at %}
+        {% can member "channel.archive" conversation as can_archive %}
+        <div class="flex flex-col items-center gap-3 rounded-lg bg-amber-50 px-4 py-5 text-center ring-1 ring-amber-200">
+            <p class="text-sm text-amber-900">This channel was archived on {{ conversation.archived_at|date:"F j, Y" }}. It's read-only.</p>
+            {% if can_archive %}
+                <form method="post" action="{% url 'chat:channel_archive' workspace.slug conversation.public_id %}">
+                    {% csrf_token %}
+                    <c-button type="submit" variant="secondary">Unarchive channel</c-button>
+                </form>
+            {% endif %}
+        </div>
+    {% elif conversation.is_member %}
         <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" target="#messages"
             placeholder="{% if conversation.is_channel %}Message #{{ conversation.name }}{% else %}Message {{ conversation.partner.display_name }}{% endif %}" />
     {% else %}

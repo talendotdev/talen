@@ -94,3 +94,12 @@ document.addEventListener("click", (event) => {
   document.getElementById("thread-pane").replaceChildren();
   history.pushState({}, "", button.dataset.closeThread);
 });
+
+// Menus are <details data-menu>: picking an item or clicking anywhere outside closes them.
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll("details[data-menu][open]")) {
+    const inside = menu.contains(event.target);
+    const onToggle = inside && event.target.closest("summary")?.parentElement === menu;
+    if (!inside || (!onToggle && event.target.closest("a, button"))) menu.open = false;
+  }
+});

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load permissions %}
 {% comment %}
 The workspace layout: sidebar, main pane (block `main`) and a thread pane slot.
 Context comes from chat.views.shell_context.
@@ -15,7 +16,7 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
     <input type="checkbox" id="nav-toggle" class="peer sr-only" aria-label="Show navigation">
 
     <aside class="fixed inset-y-0 left-0 z-30 flex w-72 -translate-x-full flex-col bg-gray-950 text-gray-300 transition-transform peer-checked:translate-x-0 md:static md:w-64 md:translate-x-0">
-        <details class="group relative border-b border-white/10">
+        <details class="group relative border-b border-white/10" data-menu>
             <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-white/5">
                 <span class="inline-flex size-8 items-center justify-center rounded-md bg-white text-sm font-bold text-gray-950">{{ workspace.name|first|upper }}</span>
                 <span class="min-w-0 flex-1 truncate font-semibold text-white">{{ workspace.name }}</span>
@@ -30,6 +31,13 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
                     </a>
                 {% endfor %}
                 <div class="my-1 border-t border-gray-100"></div>
+                <button type="button" hx-get="{% url 'workspaces:members' workspace.slug %}" hx-target="#modal-root"
+                    class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-gray-50">Members</button>
+                {% can member "workspace.rename" as can_settings %}
+                {% if can_settings %}
+                    <button type="button" hx-get="{% url 'workspaces:settings' workspace.slug %}" hx-target="#modal-root"
+                        class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-gray-50">Workspace settings</button>
+                {% endif %}
                 <a href="{% url 'workspaces:new' %}" class="block rounded-md px-3 py-2 text-sm hover:bg-gray-50">Create a workspace</a>
             </div>
         </details>

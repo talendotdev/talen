@@ -45,6 +45,7 @@ class Member(models.Model):
 
     class Role(models.TextChoices):
         OWNER = "owner", "Owner"
+        ADMIN = "admin", "Admin"
         MEMBER = "member", "Member"
 
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="members")
@@ -59,6 +60,9 @@ class Member(models.Model):
     )
     display_name = models.CharField(max_length=80)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Removing someone from a workspace deactivates them rather than deleting the row, so
+    # their messages keep an author. Deactivated members can't open the workspace.
+    deactivated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["display_name"]
@@ -67,6 +71,11 @@ class Member(models.Model):
                 fields=["workspace", "user"],
                 condition=Q(user__isnull=False),
                 name="one_member_per_user_per_workspace",
+            ),
+            # Agents are always plain members (see workspaces.permissions).
+            models.CheckConstraint(
+                condition=Q(kind="human") | Q(role="member"),
+                name="agents_are_members",
             ),
             # Humans are backed by a Django user; agents never are.
             models.CheckConstraint(
@@ -81,6 +90,15 @@ class Member(models.Model):
     @property
     def is_agent(self) -> bool:
         return self.kind == self.Kind.AGENT
+
+    @property
+    def is_active(self) -> bool:
+        return self.deactivated_at is None
+
+    @property
+    def is_admin(self) -> bool:
+        """Owners and admins."""
+        return self.role in (self.Role.OWNER, self.Role.ADMIN)
 
     @property
     def initials(self) -> str:

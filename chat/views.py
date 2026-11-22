@@ -3,7 +3,7 @@ import secrets
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
-from django.db.models import Count, Max, OuterRef, Subquery
+from django.db.models import Count, F, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import redirect, render
@@ -14,13 +14,14 @@ from django_htmx.http import HttpResponseClientRedirect, reswap
 
 from chat.access import can_read, is_participant
 from chat.display import decorate
-from chat.forms import ChannelForm, MessageForm
+from chat.forms import ChannelForm, ChannelSettingsForm, MessageForm
 from chat.live import Event, hub, sse_message
 from chat.models import GENERAL_CHANNEL, REACTION_EMOJI, Conversation, ConversationMember, Message, Reaction
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
+from workspaces.permissions import Action, can
 from workspaces.views import user_workspaces
 
 PAGE_SIZE = 50
@@ -61,6 +62,18 @@ async def attach_partners(conversations: list[Conversation], member: Member) -> 
     partners = {m.pk: m async for m in Member.objects.filter(pk__in=ids)} if ids else {}
     for c in dms:
         c.partner = partners.get(c.dm_partner_id(member))
+
+
+ARCHIVED = "This channel is archived."
+
+
+def write_refusal(conversation: Conversation) -> HttpResponse | None:
+    """A 403 if the member can't add to this conversation (post, reply, react), else None."""
+    if conversation.archived_at:
+        return HttpResponseForbidden(ARCHIVED)
+    if not conversation.is_member:
+        return HttpResponseForbidden("Join the channel first.")
+    return None
 
 
 async def get_message(conversation: Conversation, message_id: int, *, top_level_only: bool = False) -> Message:
@@ -199,7 +212,7 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
     last_read = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("last_read_at")[:1]
     qs = (
         Conversation.objects.select_related("workspace")
-        .filter(workspace_id=member.workspace_id, kind=kind, memberships__member=member)
+        .filter(workspace_id=member.workspace_id, kind=kind, memberships__member=member, archived_at=None)
         .annotate(
             latest_from_others=Subquery(messages.exclude(author=member).values("created_at")[:1]),
             latest=Subquery(messages.values("created_at")[:1]),
@@ -319,8 +332,8 @@ async def reply_view(request: WorkspaceRequest, conversation_id: str, message_id
     """Post a reply. Returns the reply, plus the parent's updated summary out of band."""
     conversation = await get_conversation(request, conversation_id)
     parent = await get_message(conversation, message_id, top_level_only=True)
-    if not conversation.is_member:
-        return HttpResponseForbidden("Join the channel to reply.")
+    if refusal := write_refusal(conversation):
+        return refusal
     if parent.deleted_at:
         return HttpResponseForbidden("This message was deleted.")
     form = MessageForm(request.POST)
@@ -362,8 +375,8 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
         messages, has_more = await load_page(conversation, before_id=before_id)
         return render(request, "chat/conversation.html#history", {**context, "messages": messages, "has_more": has_more})
 
-    if not conversation.is_member:
-        return HttpResponseForbidden("Join the channel to post.")
+    if refusal := write_refusal(conversation):
+        return refusal
     form = MessageForm(request.POST)
     if not form.is_valid():
         return HttpResponseBadRequest()
@@ -401,7 +414,7 @@ async def message_edit(request: WorkspaceRequest, conversation_id: str, message_
     """GET: the message with an inline edit form. POST: save the new body."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_id)
-    if message.author_id != request.member.pk or message.deleted_at:
+    if not can(request.member, Action.EDIT_MESSAGE, message) or conversation.archived_at:
         return HttpResponseForbidden("You can only edit your own messages.")
 
     if request.method == "POST":
@@ -426,8 +439,8 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
     """Delete outright, or leave a placeholder if the message has thread replies."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_id)
-    if message.author_id != request.member.pk:
-        return HttpResponseForbidden("You can only delete your own messages.")
+    if not can(request.member, Action.DELETE_MESSAGE, message) or conversation.archived_at:
+        return HttpResponseForbidden("You can't delete this message.")
 
     if not message.parent_id and await message.replies.aexists():
         message.body, message.deleted_at = "", timezone.now()
@@ -454,7 +467,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
 @workspace_view
 async def join_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
-    if conversation.is_channel:
+    if conversation.is_channel and not conversation.archived_at:
         await ConversationMember.objects.aget_or_create(conversation=conversation, member=request.member)
     return redirect(conversation)
 
@@ -480,7 +493,7 @@ async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
         async for c in Conversation.objects.select_related("workspace")
         .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL)
         .annotate(member_count=Count("memberships"), joined=Subquery(joined.values("pk")[:1]))
-        .order_by("name")
+        .order_by(F("archived_at").asc(nulls_first=True), "name")
     ]
     return render(request, "chat/channel_browse.html", {"workspace": request.workspace, "channels": channels})
 
@@ -510,6 +523,60 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     return render(request, template, {"form": form, "workspace": request.workspace})
 
 
+@workspace_view
+async def channel_settings(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Modal (htmx only): rename, change the topic, archive or delete a channel."""
+    if not request.htmx:
+        return redirect("chat:workspace_home", slug=request.workspace.slug)
+    channel = await get_conversation(request, conversation_id)
+    if not can(request.member, Action.EDIT_CHANNEL, channel):
+        return HttpResponseForbidden("Only the channel's creator and admins can change it.")
+    form = ChannelSettingsForm(request.POST or None, channel=channel)
+    if request.method == "POST" and form.is_valid():
+        name = form.cleaned_data["name"]
+        taken = (
+            Conversation.objects.filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=name)
+            .exclude(pk=channel.pk)
+        )
+        if await taken.aexists():
+            form.add_error("name", f"#{name} already exists.")
+        else:
+            channel.name, channel.topic = name, form.cleaned_data["topic"]
+            await channel.asave(update_fields=["name", "topic"])
+            return HttpResponseClientRedirect(channel.get_absolute_url())
+    template = "chat/channel_settings.html#form" if request.method == "POST" else "chat/channel_settings.html"
+    return render(
+        request,
+        template,
+        {"form": form, "workspace": request.workspace, "channel": channel, "member": request.member},
+    )
+
+
+@require_POST
+@workspace_view
+async def channel_archive(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Toggle archived. Archived channels are read-only and leave everyone's sidebar."""
+    channel = await get_conversation(request, conversation_id)
+    if not can(request.member, Action.ARCHIVE_CHANNEL, channel):
+        return HttpResponseForbidden("You can't archive this channel.")
+    channel.archived_at = None if channel.archived_at else timezone.now()
+    await channel.asave(update_fields=["archived_at"])
+    return redirect(channel)
+
+
+@require_POST
+@workspace_view
+async def channel_delete(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Delete a channel with all its messages. The form asks for the channel name to confirm."""
+    channel = await get_conversation(request, conversation_id)
+    if not can(request.member, Action.DELETE_CHANNEL, channel):
+        return HttpResponseForbidden("You can't delete this channel.")
+    if request.POST.get("confirm", "").strip().lstrip("#") != channel.name:
+        return HttpResponseBadRequest("Type the channel name to confirm.")
+    await channel.adelete()
+    return redirect(await get_general(request))
+
+
 # Reactions -----------------------------------------------------------------------------------
 
 
@@ -519,8 +586,8 @@ async def react_view(request: WorkspaceRequest, conversation_id: str, message_id
     """Toggle the member's `emoji` reaction on a message. Returns the message's reaction bar."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_id)
-    if not conversation.is_member:
-        return HttpResponseForbidden("Join the channel to react.")
+    if refusal := write_refusal(conversation):
+        return refusal
     if message.deleted_at:
         return HttpResponseForbidden("This message was deleted.")
     emoji = request.POST.get("emoji", "")
@@ -549,7 +616,7 @@ async def member_picker(request: WorkspaceRequest) -> HttpResponse:
     """A modal listing everyone in the workspace, humans and agents, to start a DM (htmx only)."""
     if not request.htmx:
         return redirect("chat:workspace_home", slug=request.workspace.slug)
-    members = [m async for m in request.workspace.members.order_by("-kind", "display_name")]
+    members = [m async for m in request.workspace.members.filter(deactivated_at=None).order_by("-kind", "display_name")]
     return render(
         request,
         "chat/member_picker.html",
@@ -562,7 +629,7 @@ async def member_picker(request: WorkspaceRequest) -> HttpResponse:
 async def dm_start(request: WorkspaceRequest) -> HttpResponse:
     """Open (creating if needed) the DM with `member` from the POST data."""
     try:
-        other = await request.workspace.members.aget(pk=int(request.POST.get("member", "")))
+        other = await request.workspace.members.aget(pk=int(request.POST.get("member", "")), deactivated_at=None)
     except (ValueError, Member.DoesNotExist):
         return HttpResponseBadRequest("Unknown member.")
     dm = await sync_to_async(get_or_create_dm)(request.member, other)

@@ -8,7 +8,9 @@
                         {{ channel.member_count }} member{{ channel.member_count|pluralize }}{% if channel.topic %} · {{ channel.topic }}{% endif %}
                     </p>
                 </a>
-                {% if channel.joined %}
+                {% if channel.archived_at %}
+                    <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Archived</span>
+                {% elif channel.joined %}
                     <span class="text-xs font-medium text-gray-500">Joined</span>
                 {% else %}
                     <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}">
