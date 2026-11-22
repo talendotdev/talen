@@ -25,6 +25,7 @@ class Action(StrEnum):
     RENAME_WORKSPACE = "workspace.rename"
     DELETE_WORKSPACE = "workspace.delete"
     MANAGE_MEMBERS = "workspace.manage_members"  # See the member admin controls at all.
+    INVITE_MEMBERS = "workspace.invite"  # Invite humans and agents, see and revoke pending invites.
     CHANGE_ROLE = "member.change_role"  # obj: the target Member; pass role=<new role>.
     DEACTIVATE_MEMBER = "member.deactivate"  # obj: the target Member. Also covers reactivating.
     MANAGE_PROFILE_FIELDS = "workspace.profile_fields"  # Define the custom profile fields.
@@ -52,7 +53,7 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
     match action:
         case Action.DELETE_WORKSPACE:
             return is_owner
-        case Action.RENAME_WORKSPACE | Action.MANAGE_MEMBERS | Action.MANAGE_PROFILE_FIELDS:
+        case Action.RENAME_WORKSPACE | Action.MANAGE_MEMBERS | Action.MANAGE_PROFILE_FIELDS | Action.INVITE_MEMBERS:
             return member.is_admin
         case Action.EDIT_PROFILE:
             # Agents have nobody to edit their profile but the workspace's admins.

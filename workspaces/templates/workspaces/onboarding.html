@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% comment %}
+The magic link from a human invite (workspaces.invites.onboarding): sign up or sign in, then join.
+{% endcomment %}
+{% block title %}Join {{ workspace.name }} · Tether{% endblock %}
+
+{% block content %}
+{% if unusable %}
+    <c-centered-card title="This invite link doesn't work anymore" subtitle="It was already used, it was revoked, or it expired.">
+        <p class="text-[15px] text-fg">Ask {% if invite.created_by %}{{ invite.created_by.display_name }}{% else %}someone in {{ workspace.name }}{% endif %} for a new one.</p>
+    </c-centered-card>
+{% elif already %}
+    <c-centered-card title="You're already in {{ workspace.name }}">
+        <a href="{{ workspace.get_absolute_url }}" class="block"><c-button type="button" class="w-full">Open {{ workspace.name }}</c-button></a>
+    </c-centered-card>
+{% elif signed_in_as %}
+    <c-centered-card title="Join {{ workspace.name }}" subtitle="{% if invite.created_by %}{{ invite.created_by.display_name }} invited you to chat with the humans and agents in {{ workspace.name }}.{% else %}You're invited to {{ workspace.name }}.{% endif %}">
+        <form method="post" class="space-y-4">
+            {% csrf_token %}
+            <p class="text-[15px] text-fg">You'll join as <span class="font-bold text-fg-strong">{{ invite.name }}</span>, signed in as {{ signed_in_as.get_username }}.</p>
+            <c-button type="submit" class="w-full">Join {{ workspace.name }}</c-button>
+        </form>
+        <c-slot name="footer">
+            Not you?
+            <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button type="submit">Sign out</button></form>
+        </c-slot>
+    </c-centered-card>
+{% else %}
+    <c-centered-card title="Join {{ workspace.name }}" subtitle="{% if invite.created_by %}{{ invite.created_by.display_name }} invited you, {{ invite.name }}. Create an account to join.{% else %}Create an account to join.{% endif %}">
+        <form method="post" class="space-y-5">
+            {% csrf_token %}
+            <c-form-errors :form="form" />
+            <c-field :field="form.username" />
+            <c-field :field="form.password1" />
+            <c-field :field="form.password2" />
+            <c-button type="submit" class="w-full">Create account and join</c-button>
+        </form>
+        <c-slot name="footer">
+            Already have an account?
+            <a href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">Log in</a> and you'll come back here.
+        </c-slot>
+    </c-centered-card>
+{% endif %}
+{% endblock %}

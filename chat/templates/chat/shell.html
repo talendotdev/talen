@@ -240,6 +240,11 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                     <span class="min-w-0 truncate text-[15px] font-black text-fg-strong">{{ workspace.name }}</span>
                                 </div>
                                 <div class="border-t border-line pt-2"></div>
+                                {% can member "workspace.invite" as can_invite %}
+                                {% if can_invite %}
+                                    <button type="button" hx-get="{% url 'workspaces:invite' workspace.slug %}" hx-target="#modal-root"
+                                        class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Invite people to {{ workspace.name }}</button>
+                                {% endif %}
                                 <button type="button" hx-get="{% url 'workspaces:members' workspace.slug %}" hx-target="#modal-root"
                                     class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Members</button>
                                 {% can member "workspace.rename" as can_settings %}

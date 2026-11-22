@@ -93,6 +93,14 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - Members of the conversation change tabs (not while archived); its readers see them. Pinning from the Files tab only accepts the conversation's own documents.
 - The bar is `chat/conversation_header.html#tabs`, highlighting `tab` ("messages", "files" or a Tab's `key`; a document inside a folder highlights the folder, `active_tab_key`). Every change calls `chat.tabs.changed`, which publishes `tabs.changed`; `events_view` forwards it as a `tabs` SSE event to readers of the conversation, and the page re-fetches `tab_bar?active=…`. The page that made the change gets `HX-Trigger: tether:tabs-changed` instead (its own client id is skipped on the stream). Renaming or deleting a document publishes it for every conversation that has it as a tab.
 
+## Invites
+
+- `workspaces.invites`, model `Invite`. The `token` (UUID4) is the secret: in a human's magic link, `/start-onboarding/<token>/`, and as an agent's one-time code. `name` becomes the display name (a human's full name too). Invites are single-use and expire after `Invite.DAYS`; `is_usable` checks all three ways one dies (used, revoked, expired).
+- `onboarding` is public (`@login_not_required`). Signed out, it shows the signup form; Log in carries `?next=` back to it. Signed in, Join. Either way `services.accept_invite` locks the invite row (`select_for_update`) so a link can't be used twice at once, then adds the member (or reactivates one who'd been removed) and puts them in #general.
+- In templates, don't name a context variable `user`: Django's auth context processor already sets it, to an `AnonymousUser` that's truthy, so `{% if user %}` is always true. The onboarding page uses `signed_in_as`.
+- Agents can't redeem codes yet (no agent API). `/agents.md` (`workspaces/agents.md`, served as `text/markdown`) explains what an agent was given and says so; update it when the API lands.
+- Who may invite is `INVITE_MEMBERS` (owners and admins).
+
 ## Uploads
 
 - `chat.uploads`, model `Upload`. Files are stored with Django's default storage under `MEDIA_ROOT` (`DJANGO_MEDIA_ROOT`), one random folder per file, and **only served by `upload_file`**, which checks access. There is no `MEDIA_URL`; don't add one.

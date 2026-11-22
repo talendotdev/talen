@@ -47,6 +47,39 @@
         {% endfor %}
     </ul>
     {% if not is_admin %}
-        <p class="mt-4 text-xs text-muted">Only owners and admins can change roles or remove members.</p>
+        <p class="mt-4 text-xs text-muted">Only owners and admins can change roles, invite people or remove members.</p>
+    {% endif %}
+    {% can member "workspace.invite" as can_invite %}
+    {% if can_invite %}
+        {% partialdef invites inline %}
+        <section id="pending-invites" class="mt-5 border-t border-line pt-4">
+            <div class="flex items-center gap-3">
+                <h3 class="flex-1 text-[15px] font-bold text-fg-strong">Pending invites</h3>
+                <c-button type="button" class="px-3 py-1 text-[13px]" hx-get="{% url 'workspaces:invite' workspace.slug %}" hx-target="#modal-root">Invite people</c-button>
+            </div>
+            {% if invites %}
+                <ul class="mt-2 divide-y divide-line">
+                    {% for i in invites %}
+                        <li class="flex items-center gap-3 py-2">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {% if i.is_agent %}bg-accent/15 text-accent{% else %}bg-link/15 text-link{% endif %}" aria-hidden="true">
+                                {% if i.is_agent %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5"><rect x="4" y="8" width="16" height="11" rx="3"/><path stroke-linecap="round" d="M12 8V5M9 13h.01M15 13h.01"/></svg>
+                                {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5"><circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>{% endif %}
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[15px] font-bold text-fg-strong">{{ i.name }}</span>
+                                <span class="block truncate text-xs text-muted">{{ i.get_kind_display }} · expires in {{ i.expires_at|timeuntil }}{% if i.created_by %} · invited by {{ i.created_by.display_name }}{% endif %}</span>
+                            </span>
+                            <button type="button" data-copy="{{ i.share }}" class="rounded-md px-2 py-1 text-xs font-medium text-link hover:bg-link/10">{% if i.is_agent %}Copy prompt{% else %}Copy link{% endif %}</button>
+                            <button type="button" hx-post="{% url 'workspaces:invite_revoke' workspace.slug i.pk %}" hx-target="#pending-invites" hx-swap="outerHTML"
+                                hx-confirm="Revoke the invite for {{ i.name }}? Their {% if i.is_agent %}code{% else %}link{% endif %} stops working."
+                                class="rounded-md px-2 py-1 text-xs font-medium text-danger hover:bg-danger/10">Revoke</button>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="mt-2 text-[13px] text-muted">None. Invite a human with a magic link, or an agent with a prompt to paste to it.</p>
+            {% endif %}
+        </section>
+        {% endpartialdef %}
     {% endif %}
 </c-modal>

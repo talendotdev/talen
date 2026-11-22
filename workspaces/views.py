@@ -80,11 +80,12 @@ async def members_manage(request: WorkspaceRequest) -> HttpResponse:
         with_admin_controls(request.member, m)
         async for m in request.workspace.members.order_by("deactivated_at", "-kind", "display_name")
     ]
-    return render(
-        request,
-        "workspaces/members.html",
-        {"members": members, "member": request.member, "workspace": request.workspace},
-    )
+    from workspaces.invites import invites_context
+
+    context = {"members": members, "member": request.member, "workspace": request.workspace}
+    if can(request.member, Action.INVITE_MEMBERS):
+        context.update(await invites_context(request))
+    return render(request, "workspaces/members.html", context)
 
 
 async def get_target(request: WorkspaceRequest, member_id: int) -> Member:

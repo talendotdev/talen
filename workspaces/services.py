@@ -120,3 +120,38 @@ def update_profile(member: Member, data: dict, fields) -> Member:
         else:
             ProfileValue.objects.filter(member=member, field=field).delete()
     return member
+
+
+class InviteUnusable(Exception):
+    """The invite was used, revoked or expired in the meantime."""
+
+
+@transaction.atomic
+def accept_invite(*, invite_id: int, user: AbstractBaseUser) -> Member:
+    """
+    Join a workspace with a human invite: add `user` as a member named as the invite says, or
+    reactivate them if they had been removed. Locks the invite, so it can't be used twice.
+    """
+    from django.utils import timezone
+
+    from workspaces.models import Invite
+
+    invite = Invite.objects.select_for_update().select_related("workspace").get(pk=invite_id)
+    if not invite.is_usable or invite.kind != Member.Kind.HUMAN:
+        raise InviteUnusable
+    member = Member.objects.filter(workspace=invite.workspace, user=user).first()
+    if member is None:
+        member = Member.objects.create(
+            workspace=invite.workspace,
+            kind=Member.Kind.HUMAN,
+            user=user,
+            display_name=invite.name or display_name_for(user),
+            full_name=invite.name,
+        )
+    elif member.deactivated_at:
+        member.deactivated_at = None
+        member.save(update_fields=["deactivated_at"])
+    join_default_channels(member)
+    invite.accepted_at, invite.accepted_by = timezone.now(), member
+    invite.save(update_fields=["accepted_at", "accepted_by"])
+    return member

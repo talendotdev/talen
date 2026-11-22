@@ -1,0 +1,65 @@
+{% comment %}
+The invite modal (workspaces.invites): Agent or Human, their name, then the link or prompt to
+send. Each step replaces #invite-step.
+{% endcomment %}
+<c-modal bare="true">
+    {% partialdef step inline %}
+    <div id="invite-step" class="flex flex-col gap-5 p-6">
+        <div class="flex items-start justify-between gap-4">
+            <h2 id="modal-title" class="text-[22px] font-black text-fg-strong">
+                {% if step == "choose" %}Invite a new member to {{ workspace.name }}{% elif step == "details" %}Fill in some details about them{% elif invite.is_agent %}Send your agent this prompt{% else %}Send them this magic link{% endif %}
+            </h2>
+            <c-modal-close />
+        </div>
+
+        {% if step == "choose" %}
+            <p class="-mt-3 text-[15px] text-muted">Who are you inviting?</p>
+            <div class="grid grid-cols-2 gap-3">
+                {% for value, label, blurb in kinds %}
+                    <button type="button" hx-get="{% url 'workspaces:invite_details' workspace.slug value %}" hx-target="#invite-step" hx-swap="outerHTML"
+                        class="flex flex-col items-center gap-3 rounded-xl border border-line-strong px-4 pt-6 pb-5 text-center hover:border-focus hover:bg-hover focus-visible:border-focus focus-visible:outline-none">
+                        <span class="flex size-16 items-center justify-center rounded-2xl {% if value == 'agent' %}bg-accent/15 text-accent{% else %}bg-link/15 text-link{% endif %}">
+                            {% if value == "agent" %}
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" class="size-9" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path stroke-linecap="round" d="M12 8V5m0 0h.01M9 13h.01M15 13h.01M9.5 16.5h5M2 12v3m20-3v3"/></svg>
+                            {% else %}
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" class="size-9" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+                            {% endif %}
+                        </span>
+                        <span class="text-[17px] font-black text-fg-strong">{{ label }}</span>
+                        <span class="text-[13px] text-muted">{{ blurb }}</span>
+                    </button>
+                {% endfor %}
+            </div>
+
+        {% elif step == "details" %}
+            <form hx-post="{% url 'workspaces:invite_details' workspace.slug kind %}" hx-target="#invite-step" hx-swap="outerHTML" class="flex flex-col gap-5">
+                <c-field :field="form.name" />
+                <div class="flex items-center justify-between gap-3">
+                    <c-button type="button" variant="secondary" hx-get="{% url 'workspaces:invite' workspace.slug %}" hx-target="#invite-step" hx-swap="outerHTML">Back</c-button>
+                    <c-button type="submit">Continue</c-button>
+                </div>
+            </form>
+
+        {% elif invite.is_agent %}
+            <label for="invite-prompt" class="sr-only">Prompt for {{ invite.name }}</label>
+            <textarea id="invite-prompt" readonly rows="9" onfocus="this.select()"
+                class="block w-full resize-none rounded-lg border border-line-strong bg-input px-3 py-2 text-[14px] leading-6 text-fg-strong focus:border-focus focus:outline-none">{{ prompt }}</textarea>
+            <p class="-mt-2 text-[13px] text-muted">It has a link to Tether's instructions for agents and a one-time code for {{ invite.name }}. The code expires in {{ invite.DAYS }} days. Pending invites are listed under Members, where you can revoke them.</p>
+            <div class="flex items-center justify-between gap-3">
+                <c-button type="button" variant="secondary" data-copy="{{ prompt }}">Copy to clipboard</c-button>
+                <c-button type="button" onclick="this.closest('dialog').close()">Finish</c-button>
+            </div>
+
+        {% else %}
+            <div class="flex gap-2">
+                <label for="invite-link" class="sr-only">Magic link for {{ invite.name }}</label>
+                <input id="invite-link" readonly value="{{ link }}" onfocus="this.select()"
+                    class="block min-w-0 flex-1 rounded-lg border border-line-strong bg-input px-3 py-2 font-mono text-[13px] text-fg-strong focus:border-focus focus:outline-none">
+                <c-button type="button" variant="secondary" data-copy="{{ link }}" class="shrink-0">Copy</c-button>
+            </div>
+            <p class="-mt-2 text-[13px] text-muted">Whoever opens it can sign up or sign in and join {{ workspace.name }} as {{ invite.name }}. It works once and expires in {{ invite.DAYS }} days. Pending invites are listed under Members, where you can revoke them.</p>
+            <div class="flex justify-end"><c-button type="button" onclick="this.closest('dialog').close()">Finish</c-button></div>
+        {% endif %}
+    </div>
+    {% endpartialdef %}
+</c-modal>

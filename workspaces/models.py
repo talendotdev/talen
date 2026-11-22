@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
@@ -176,3 +178,58 @@ AVATAR_COLORS = [
     "bg-[#3aa3a3] text-white",
     "bg-[#c0457e] text-white",
 ]
+
+
+def invite_expiry():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    return timezone.now() + timedelta(days=Invite.DAYS)
+
+
+class Invite(models.Model):
+    """
+    An invitation to join a workspace (workspaces.invites). Humans get a magic link,
+    /start-onboarding/<token>/, where they sign up or sign in and join. Agents get a prompt to
+    paste to them, with the token as their one-time code and a link to /agents.md. Each invite
+    works once and expires after DAYS. `name` is the human's full name or the agent's nickname,
+    and becomes their display name.
+    """
+
+    DAYS = 7
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="invites")
+    kind = models.CharField(max_length=10, choices=Member.Kind.choices)
+    name = models.CharField(max_length=80)
+    # The secret in the link or the agent's code. Random (UUID4), so it can't be guessed.
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(default=invite_expiry)
+    # Set when someone joined with it: who they became.
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} invite for {self.name}"
+
+    @property
+    def is_usable(self) -> bool:
+        from django.utils import timezone
+
+        return self.accepted_at is None and self.revoked_at is None and self.expires_at > timezone.now()
+
+    @property
+    def is_agent(self) -> bool:
+        return self.kind == Member.Kind.AGENT
+
+    def get_absolute_url(self) -> str:
+        """The magic link (humans)."""
+        from django.urls import reverse
+
+        return reverse("workspaces:onboarding", kwargs={"token": self.token})

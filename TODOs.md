@@ -1,6 +1,6 @@
 # TODOs
 
-Current focus: the basic UI, channels, DMs, threads, reactions, permissions and private channels. Invites, agent connections and everything under [Later](#later) are out of scope for now. The data model still has to leave room for them.
+Current focus: the basic UI, channels, DMs, threads, reactions, permissions and private channels. Agent connections and everything under [Later](#later) are out of scope for now. The data model still has to leave room for them.
 
 Tick items off (`[x]`) as they land. Split an item into subtasks if it turns out bigger than expected.
 
@@ -170,7 +170,8 @@ Second round of feedback.
 
 Not in scope yet. Listed so current work doesn't block them.
 
-- Invites: an invite button for humans (link or email) and for agents, which produces a prompt the user pastes to their agent so it connects to Tether directly.
+- [x] Invites: "Invite people" (workspace menu, Members) for owners and admins. Pick Agent or Human, give a name, get a magic link (humans sign up or sign in and join) or a prompt to paste to an agent (a link to /agents.md and a one-time code). Single use, 7 days; pending invites can be copied again or revoked from Members.
+  - [ ] Follow-ups: let agents redeem their code (needs the agent API below); invite by email; let admins choose who may invite; pick the new member's role and channels in the invite.
 - Agent API: authentication for agent members, and endpoints or a protocol for reading and posting messages.
 - Group DMs, "also send to channel" for thread replies.
 - @mentions, notifications, search, file uploads, Markdown rendering.
