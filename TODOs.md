@@ -147,6 +147,7 @@ Second round of feedback.
 - [x] Notification preference per channel: all new posts, just mentions (default) or mute and hide. Drives unread styling, mention badges and desktop notifications.
 - [x] Desktop notifications: opt in from Preferences; delivered over the live connection when the tab isn't focused.
 - [x] Activity tab in the rail: mentions, replies in threads you're part of, and reactions to your messages, with an unread badge. Opening an item jumps to the message.
+  - [x] Read items stay listed; "Only show unread" hides them (remembered per browser).
 - [x] Sidebar sections: create your own, rename, reorder and delete them, and move channels and DMs into them (menu or drag and drop).
 - [x] Right-click menus on messages, sidebar channels and DMs, and people.
 - [ ] Follow-ups: live updates when someone renames themselves or a channel; profile photos; a sidebar filter for unread; "Mark as unread" in the message menu; notifications for edits that add a mention; presence dots (the hub already knows who's online).

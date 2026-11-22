@@ -586,7 +586,8 @@ document.addEventListener("click", (event) => {
   history.pushState({}, "", button.dataset.closeThread);
 });
 
-// Activity tab: the filter chips (All, Mentions, Threads, Reactions) hide other kinds.
+// Activity tab: the filter chips (All, Mentions, Threads, Reactions) hide other kinds, and
+// "Only show unread" hides read items. Read items are always listed otherwise.
 document.addEventListener("click", (event) => {
   const chip = event.target.closest?.("[data-activity-filter]");
   if (!chip) return;
@@ -595,11 +596,26 @@ document.addEventListener("click", (event) => {
 });
 function applyActivityFilter() {
   const kind = document.querySelector("[data-activity-filter][aria-pressed=true]")?.dataset.activityFilter ?? "all";
+  const unreadOnly = !!document.querySelector("input[data-activity-unread-only]")?.checked;
+  let shown = 0;
   for (const item of document.querySelectorAll("#activity-list [data-activity-kind]")) {
-    item.hidden = kind !== "all" && item.dataset.activityKind !== kind;
+    item.hidden = (kind !== "all" && item.dataset.activityKind !== kind) || (unreadOnly && !item.hasAttribute("data-activity-unread"));
+    if (!item.hidden) shown++;
   }
+  const none = document.querySelector("#activity-list [data-activity-none]");
+  if (none) none.hidden = shown > 0;
 }
-htmx.onLoad((root) => root.querySelector?.("#activity-list") && applyActivityFilter());
+htmx.onLoad((root) => {
+  const toggle = root.querySelector?.("input[data-activity-unread-only]");
+  if (toggle) toggle.checked = store.get("activity-unread-only", false);
+  if (root.querySelector?.("#activity-list")) applyActivityFilter();
+});
+document.addEventListener("change", (event) => {
+  const toggle = event.target.closest?.("input[data-activity-unread-only]");
+  if (!toggle) return;
+  store.set("activity-unread-only", toggle.checked);
+  applyActivityFilter();
+});
 document.addEventListener("htmx:oobAfterSwap", (event) => event.detail.target?.id === "activity-list" && applyActivityFilter());
 
 // Jumping to a message (from Activity or a notification): ?message=<id> or ?reply=<id> marks

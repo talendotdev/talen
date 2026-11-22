@@ -1119,11 +1119,16 @@ class ActivityTests(ChatTestCase):
         page = await self.async_client.get(self.url("conversation", self.general))
         self.assertContains(page, 'id="activity-list"')
         self.assertContains(page, "look @Bob")
+        self.assertContains(page, "data-activity-unread")
         activity = await Activity.objects.aget(message=message)
         opened = await self.async_client.get(reverse("chat:activity_open", kwargs={"slug": "acme", "activity_id": activity.pk}))
         self.assertRedirects(opened, f"{self.url('conversation', self.general)}?message={message.pk}", fetch_redirect_response=False)
         await activity.arefresh_from_db()
         self.assertIsNotNone(activity.read_at)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, "look @Bob")  # Read items stay in the list...
+        self.assertNotContains(page, "<li data-activity-kind=\"mention\" data-activity-unread")  # ...marked read.
+        self.assertContains(page, "Only show unread")
         # Someone else's activity is a 404.
         await self.async_client.aforce_login(self.carol)
         missing = await self.async_client.get(reverse("chat:activity_open", kwargs={"slug": "acme", "activity_id": activity.pk}))

@@ -121,11 +121,18 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                 class="rounded-full border border-sidebar-line px-2 py-0.5 text-[13px] text-sidebar-fg hover:bg-sidebar-hover aria-pressed:border-transparent aria-pressed:bg-sidebar-active aria-pressed:text-sidebar-active-fg">{{ label }}</button>
                         {% endfor %}
                     </div>
+                    {# Read items stay listed; this hides them (remembered per browser, tether.js). #}
+                    <label class="flex cursor-pointer items-center gap-2 px-4 pb-2 text-[13px] text-sidebar-fg">
+                        <input type="checkbox" data-activity-unread-only class="peer sr-only">
+                        <span class="relative inline-flex h-4 w-7 shrink-0 rounded-full bg-sidebar-hover ring-1 ring-sidebar-line transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-focus
+                            after:absolute after:top-0.5 after:left-0.5 after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-3" aria-hidden="true"></span>
+                        Only show unread
+                    </label>
                     {% partialdef activity_list inline %}
                         {% now "Ymd" as today %}
                         <ul id="activity-list" class="flex-1 overflow-y-auto pb-3" {% if oob %}hx-swap-oob="true"{% endif %}>
                             {% for a in activity %}
-                                <li data-activity-kind="{{ a.kind }}">
+                                <li data-activity-kind="{{ a.kind }}" {% if not a.read_at %}data-activity-unread{% endif %}>
                                     <a href="{% url 'chat:activity_open' workspace.slug a.pk %}"
                                         class="block border-b border-sidebar-line px-4 py-3 hover:bg-sidebar-hover {% if not a.read_at %}bg-sidebar-hover{% endif %}">
                                         <span class="flex items-center gap-1.5 text-[13px] opacity-80">
@@ -148,6 +155,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                             {% empty %}
                                 <li class="px-4 py-6 text-sm">Nothing yet. Mentions, replies to your threads and reactions to your messages show up here.</li>
                             {% endfor %}
+                            {% if activity %}<li data-activity-none hidden class="px-4 py-6 text-sm">Nothing here. Turn off "Only show unread" or pick another filter to see more.</li>{% endif %}
                         </ul>
                     {% endpartialdef %}
                 {% elif sidebar_tab == "dms" %}
