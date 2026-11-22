@@ -773,7 +773,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
 @workspace_view
 async def join_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
-    if conversation.is_private:
+    if conversation.is_private and not can(request.member, Action.VIEW_PRIVATE_CHANNEL, conversation):
         return HttpResponseForbidden("Private channels are join-by-invitation: ask a member to add you.")
     if conversation.is_channel and not conversation.archived_at:
         await ConversationMember.objects.aget_or_create(conversation=conversation, member=request.member)
@@ -793,6 +793,11 @@ async def leave_view(request: WorkspaceRequest, conversation_id: str) -> HttpRes
     return redirect(await get_general(request))
 
 
+def visible_channels(member: Member) -> Q:
+    """Which channels a member sees listed (with a `joined` annotation): public ones and their own private ones, or every one for admins."""
+    return Q() if can(member, Action.VIEW_PRIVATE_CHANNEL) else Q(is_private=False) | Q(joined__isnull=False)
+
+
 @workspace_view
 async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
     """A modal listing every channel in the workspace, joined or not (htmx only)."""
@@ -804,7 +809,7 @@ async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
         async for c in Conversation.objects.select_related("workspace")
         .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL)
         .annotate(member_count=Count("memberships"), joined=Subquery(joined.values("pk")[:1]))
-        .filter(Q(is_private=False) | Q(joined__isnull=False))
+        .filter(visible_channels(request.member))
         .order_by(F("archived_at").asc(nulls_first=True), "name")
     ]
     return render(request, "chat/channel_browse.html", {"workspace": request.workspace, "channels": channels})
@@ -1130,7 +1135,7 @@ async def channel_candidates(request: WorkspaceRequest) -> HttpResponse:
     mine = ConversationMember.objects.filter(member=request.member).values("conversation_id")
     qs = (
         Conversation.objects.filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, archived_at=None)
-        .filter(Q(is_private=False) | Q(pk__in=mine))
+        .filter(Q() if can(request.member, Action.VIEW_PRIVATE_CHANNEL) else Q(is_private=False) | Q(pk__in=mine))
         .order_by("name")
     )
     channels = [{"id": c.public_id, "name": c.name, "private": c.is_private, "topic": c.topic} async for c in qs]
@@ -1378,7 +1383,7 @@ async def switcher(request: WorkspaceRequest) -> HttpResponse:
         async for c in Conversation.objects.select_related("workspace")
         .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, archived_at=None)
         .annotate(joined=Subquery(joined.values("pk")[:1]))
-        .filter(Q(is_private=False) | Q(joined__isnull=False))
+        .filter(visible_channels(request.member))
         .order_by(F("joined").asc(nulls_last=True), "name")
     ]
     members = [m async for m in request.workspace.members.filter(deactivated_at=None).order_by("-kind", "display_name")]

@@ -194,7 +194,7 @@ class Invite(models.Model):
     /start-onboarding/<token>/, where they sign up or sign in and join. Agents get a prompt to
     paste to them, with the token as their one-time code and a link to /agents.md. Each invite
     works once and expires after DAYS. `name` is the human's full name or the agent's nickname,
-    and becomes their display name.
+    and becomes their display name. `title`, if given, becomes their profile's title.
     """
 
     DAYS = 7
@@ -202,6 +202,7 @@ class Invite(models.Model):
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="invites")
     kind = models.CharField(max_length=10, choices=Member.Kind.choices)
     name = models.CharField(max_length=80)
+    title = models.CharField(max_length=150, blank=True)  # Member.title once they join.
     # The secret in the link or the agent's code. Random (UUID4), so it can't be guessed.
     token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")

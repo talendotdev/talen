@@ -54,6 +54,23 @@ class InviteTests(TestCase):
         await self.async_client.alogout()
         self.assertEqual((await self.async_client.get(link)).status_code, 410)
 
+    async def test_title(self):
+        await self.async_client.aforce_login(self.owner)
+        form = await self.async_client.get(self.url("invite_details", kind="agent"), **HTMX)
+        self.assertContains(form, "Title")
+        sent = await self.async_client.post(self.url("invite_details", kind="agent"), {"name": "Scout", "title": " Code reviewer "}, **HTMX)
+        self.assertContains(sent, 'agent named &quot;Scout&quot;, with the title &quot;Code reviewer&quot;.')
+        self.assertEqual((await Invite.objects.aget()).title, "Code reviewer")
+        self.assertContains(await self.async_client.get(self.url("members"), **HTMX), "· Code reviewer")
+
+        await self.async_client.post(self.url("invite_details", kind="human"), {"name": "Jane Doe", "title": "Product designer"}, **HTMX)
+        invite = await Invite.objects.aget(kind="human")
+        link = f"/start-onboarding/{invite.token}/"
+        await self.async_client.alogout()
+        await self.async_client.post(link, {"username": "jane", "password1": "a-long-passphrase", "password2": "a-long-passphrase"})
+        jane = await Member.objects.aget(user__username="jane")
+        self.assertEqual((jane.display_name, jane.title), ("Jane Doe", "Product designer"))
+
     async def test_signed_in_join_and_already_member(self):
         outsider = await User.objects.acreate_user("sam", password="password")
         await self.invite("human", "Sam")

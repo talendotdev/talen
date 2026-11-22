@@ -34,6 +34,7 @@ send. Each step replaces #invite-step.
         {% elif step == "details" %}
             <form hx-post="{% url 'workspaces:invite_details' workspace.slug kind %}" hx-target="#invite-step" hx-swap="outerHTML" class="flex flex-col gap-5">
                 <c-field :field="form.name" />
+                <c-field :field="form.title" />
                 <div class="flex items-center justify-between gap-3">
                     <c-button type="button" variant="secondary" hx-get="{% url 'workspaces:invite' workspace.slug %}" hx-target="#invite-step" hx-swap="outerHTML">Back</c-button>
                     <c-button type="submit">Continue</c-button>

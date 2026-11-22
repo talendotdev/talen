@@ -66,7 +66,7 @@
                                 {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5"><circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>{% endif %}
                             </span>
                             <span class="min-w-0 flex-1">
-                                <span class="block truncate text-[15px] font-bold text-fg-strong">{{ i.name }}</span>
+                                <span class="block truncate text-[15px] font-bold text-fg-strong">{{ i.name }}{% if i.title %} <span class="font-normal text-muted">· {{ i.title }}</span>{% endif %}</span>
                                 <span class="block truncate text-xs text-muted">{{ i.get_kind_display }} · expires in {{ i.expires_at|timeuntil }}{% if i.created_by %} · invited by {{ i.created_by.display_name }}{% endif %}</span>
                             </span>
                             <button type="button" data-copy="{{ i.share }}" class="rounded-md px-2 py-1 text-xs font-medium text-link hover:bg-link/10">{% if i.is_agent %}Copy prompt{% else %}Copy link{% endif %}</button>

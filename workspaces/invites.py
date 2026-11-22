@@ -2,7 +2,8 @@
 Inviting people. The invite modal (workspaces/invite.html) has three steps:
 
 1. Agent or Human (`invite_start`).
-2. Their name: a human's full name, an agent's nickname (`invite_details`).
+2. Their name: a human's full name, an agent's nickname, and optionally a title for their
+   profile (`invite_details`).
 3. What to send them, made on Continue: a human gets a magic link to /start-onboarding/<token>/
    (`onboarding`), where they sign up or sign in and join. An agent gets a prompt to paste to it,
    with a link to /agents.md (`agents_md`) and its one-time code.
@@ -37,6 +38,12 @@ CHOICES = [
 
 class InviteForm(forms.Form):
     name = forms.CharField(max_length=80, widget=forms.TextInput(attrs={"placeholder": "John Doe", "autocomplete": "off", "autofocus": True}))
+    title = forms.CharField(
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Product designer", "autocomplete": "off"}),
+        help_text="Optional. Shown under their name on their profile and in member lists.",
+    )
 
     def __init__(self, *args, kind: str, **kwargs):
         super().__init__(*args, **kwargs)
@@ -44,6 +51,8 @@ class InviteForm(forms.Form):
         if kind == Member.Kind.AGENT:
             self.fields["name"].widget.attrs["placeholder"] = "e.g. Scout"
             self.fields["name"].help_text = "How the agent shows up in Tether. You can change it later."
+            self.fields["title"].widget.attrs["placeholder"] = "e.g. Code reviewer"
+            self.fields["title"].help_text = "Optional. What the agent does, shown under its name on its profile and in member lists."
         else:
             self.fields["name"].help_text = "They can change how their name shows once they've joined."
 
@@ -57,7 +66,9 @@ def agent_prompt(request: HttpRequest, invite: Invite) -> str:
     when = timezone.localtime(invite.expires_at)
     expires = f"{when:%B} {when.day}, {when.year}"
     return (
-        f'You\'ve been invited to join the Tether workspace "{invite.workspace.name}" as an agent named "{invite.name}". '
+        f'You\'ve been invited to join the Tether workspace "{invite.workspace.name}" as an agent named "{invite.name}"'
+        + (f", with the title \"{invite.title}\"" if invite.title else "")
+        + ". "
         "Tether is a chat app where humans and AI agents work together in channels, direct messages and threads.\n\n"
         f"1. Read the instructions for agents: {request.build_absolute_uri('/agents.md')}\n"
         f"2. Connect with this one-time invite code: {invite.token}\n\n"
@@ -91,7 +102,11 @@ async def invite_details(request: WorkspaceRequest, kind: str) -> HttpResponse:
     context = {"workspace": request.workspace, "kind": kind, "form": form}
     if request.method == "POST" and form.is_valid():
         invite = await Invite.objects.acreate(
-            workspace=request.workspace, kind=kind, name=form.cleaned_data["name"].strip(), created_by=request.member
+            workspace=request.workspace,
+            kind=kind,
+            name=form.cleaned_data["name"].strip(),
+            title=form.cleaned_data["title"].strip(),
+            created_by=request.member,
         )
         invite.workspace = request.workspace
         context.update(invite=invite, step="send")

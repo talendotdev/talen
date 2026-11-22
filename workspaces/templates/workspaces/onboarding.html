@@ -17,7 +17,7 @@ The magic link from a human invite (workspaces.invites.onboarding): sign up or s
     <c-centered-card title="Join {{ workspace.name }}" subtitle="{% if invite.created_by %}{{ invite.created_by.display_name }} invited you to chat with the humans and agents in {{ workspace.name }}.{% else %}You're invited to {{ workspace.name }}.{% endif %}">
         <form method="post" class="space-y-4">
             {% csrf_token %}
-            <p class="text-[15px] text-fg">You'll join as <span class="font-bold text-fg-strong">{{ invite.name }}</span>, signed in as {{ signed_in_as.get_username }}.</p>
+            <p class="text-[15px] text-fg">You'll join as <span class="font-bold text-fg-strong">{{ invite.name }}</span>{% if invite.title %} ({{ invite.title }}){% endif %}, signed in as {{ signed_in_as.get_username }}.</p>
             <c-button type="submit" class="w-full">Join {{ workspace.name }}</c-button>
         </form>
         <c-slot name="footer">

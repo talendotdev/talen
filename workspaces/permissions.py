@@ -8,7 +8,8 @@ live in the services that make the change (workspaces.services).
 
 Roles:
 - owner: everything.
-- admin: everything except deleting the workspace and making or unmaking owners.
+- admin: everything except deleting the workspace and making or unmaking owners. That
+  includes reading and joining every private channel (never DMs).
 - member: create channels; edit, archive, delete, make private or public, and remove people
   from channels they created; edit and delete their own messages.
 Agents are always members (a database constraint enforces it). Everyone edits their own
@@ -35,6 +36,7 @@ class Action(StrEnum):
     ARCHIVE_CHANNEL = "channel.archive"  # obj: the channel. Also covers unarchiving.
     DELETE_CHANNEL = "channel.delete"  # obj: the channel.
     CHANGE_PRIVACY = "channel.change_privacy"  # obj: the channel. Public to private and back.
+    VIEW_PRIVATE_CHANNEL = "channel.view_private"  # obj: a private channel. Read and join it without being added.
     REMOVE_FROM_CHANNEL = "channel.remove_member"  # obj: the channel. Removing yourself is leaving.
     DELETE_DOCUMENT = "document.delete"  # obj: a Canvas, TaskList or Drawing. Its creator, or admins; nobody for the workspace's To-do list.
     DELETE_UPLOAD = "upload.delete"  # obj: an Upload. Whoever uploaded it, or admins.
@@ -66,6 +68,8 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
             return is_owner or obj.role != Member.Role.OWNER
         case Action.CREATE_CHANNEL:
             return True
+        case Action.VIEW_PRIVATE_CHANNEL:
+            return member.is_admin and (obj is None or obj.is_channel)
         case Action.EDIT_CHANNEL:
             return obj.is_channel and (member.is_admin or obj.created_by_id == member.pk)
         case Action.ARCHIVE_CHANNEL | Action.DELETE_CHANNEL | Action.CHANGE_PRIVACY | Action.REMOVE_FROM_CHANNEL:

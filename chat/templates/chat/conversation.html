@@ -57,8 +57,10 @@
         <form method="post" action="{% url 'chat:join' workspace.slug conversation.public_id %}"
             class="flex flex-col items-center gap-3 rounded-lg border border-line bg-hover px-4 py-5 text-center">
             {% csrf_token %}
-            <p class="text-[15px] text-fg">You're viewing <span class="font-bold">#{{ conversation.name }}</span>.{% if conversation.description %} {{ conversation.description }}{% endif %}</p>
-            {% if not conversation.is_private %}
+            <p class="text-[15px] text-fg">You're viewing <span class="font-bold">{% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}</span>.{% if conversation.description %} {{ conversation.description }}{% endif %}</p>
+            {% can member "channel.view_private" conversation as admin_access %}
+            {% if conversation.is_private and admin_access %}<p class="-mt-1 text-[13px] text-muted">It's a private channel. As an admin, you can read and join it.</p>{% endif %}
+            {% if not conversation.is_private or admin_access %}
                 <div class="flex gap-2">
                     <c-button type="button" variant="secondary" hx-get="{% url 'chat:channel_details' workspace.slug conversation.public_id %}" hx-target="#modal-root">Details</c-button>
                     <c-button type="submit">Join channel</c-button>

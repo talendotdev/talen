@@ -831,6 +831,30 @@ class PrivateChannelTests(ChatTestCase):
             kwargs={"slug": "acme", "conversation_id": self.secret.public_id, "message_ts": self.message.ts},
         )
 
+    async def test_admins_can_read_list_and_join(self):
+        carol = await sync_to_async(User.objects.create_user)("carol")
+        carol_member = await Member.objects.acreate(workspace=self.workspace, kind=Member.Kind.HUMAN, user=carol, display_name="Carol", role=Member.Role.ADMIN)
+        await self.async_client.aforce_login(carol)
+        page = await self.async_client.get(self.url("conversation", self.secret))
+        self.assertContains(page, "classified")
+        self.assertContains(page, "As an admin, you can read and join it.")
+        self.assertContains(page, "Join channel")
+        self.assertContains(await self.async_client.get(self.url("channel_browse"), **HTMX), "secret")
+        self.assertContains(await self.async_client.get(self.url("switcher"), **HTMX), "secret")
+        names = [c["name"] for c in (await self.async_client.get(self.url("channel_candidates"))).json()]
+        self.assertIn("secret", names)
+        # A mention of it elsewhere names it for her.
+        await Message.objects.acreate(conversation=self.general, author=self.bob_member, body=f"see <#{self.secret.public_id}>")
+        self.assertContains(await self.async_client.get(self.url("conversation", self.general)), "</svg>secret</a>")
+
+        joined = await self.async_client.post(self.url("join", self.secret))
+        self.assertRedirects(joined, self.url("conversation", self.secret), fetch_redirect_response=False)
+        self.assertTrue(await ConversationMember.objects.filter(conversation=self.secret, member=carol_member).aexists())
+
+        # DMs stay private, even to admins.
+        dm = await sync_to_async(get_or_create_dm)(self.bob_member, self.alice_member)
+        self.assertEqual((await self.async_client.get(self.url("conversation", dm))).status_code, 404)
+
     async def test_invisible_to_non_members_everywhere(self):
         await self.async_client.aforce_login(self.bob)
         for url, method in [
@@ -1414,11 +1438,14 @@ class DocumentCardTests(ChatTestCase):
             author=self.alice_member,
             body=f"see http://testserver/w/acme/canvases/{hidden.pk}/ and http://testserver/w/acme/drawings/{shown.public_id}/",
         )
-        await self.async_client.aforce_login(self.alice)
+        await self.async_client.aforce_login(self.bob)
         page = await self.async_client.get(self.url("conversation", self.general))
         self.assertContains(page, "Architecture")
         self.assertContains(page, "A canvas in a private conversation")
         self.assertNotContains(page, "Secret plan")
+        # Alice owns the workspace: admins see private channels, so she sees the card.
+        await self.async_client.aforce_login(self.alice)
+        self.assertContains(await self.async_client.get(self.url("conversation", self.general)), "Secret plan")
 
     async def test_share_posts_a_link(self):
         from chat.models import Canvas

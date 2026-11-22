@@ -147,10 +147,12 @@ def accept_invite(*, invite_id: int, user: AbstractBaseUser) -> Member:
             user=user,
             display_name=invite.name or display_name_for(user),
             full_name=invite.name,
+            title=invite.title,
         )
     elif member.deactivated_at:
         member.deactivated_at = None
-        member.save(update_fields=["deactivated_at"])
+        member.title = member.title or invite.title
+        member.save(update_fields=["deactivated_at", "title"])
     join_default_channels(member)
     invite.accepted_at, invite.accepted_by = timezone.now(), member
     invite.save(update_fields=["accepted_at", "accepted_by"])

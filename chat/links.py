@@ -10,9 +10,10 @@ cards, in the order the links appear.
 
 Who sees what: a card shows its target to everyone reading the message when they all may see
 it (it's in the same conversation, a public channel, or belongs to the workspace). A target in
-a private channel or a DM shows only to that conversation's members (`Card.members`, checked
-per viewer when rendering: `hidden_for`); everyone else sees what kind of thing it is ("A
-message in a private conversation"). Channel mentions work the same way (`ChannelRef.members`).
+a private channel or a DM shows only to that conversation's members, and for private channels
+to admins too (`Card.members`, checked per viewer when rendering: `hidden_for`); everyone else
+sees what kind of thing it is ("A message in a private conversation"). Channel mentions work
+the same way (`ChannelRef.members`).
 """
 
 from dataclasses import dataclass, field
@@ -168,18 +169,33 @@ async def attach_links(messages: list[Message]) -> None:
 
     hidden = [c for m in messages for c in m.link_cards if c.hidden]
     if hidden:
-        audiences = await members_of({c.place.pk for c in hidden})
+        audiences = await audiences_of({c.place.pk: c.place for c in hidden}.values())
         for c in hidden:
             c.members = audiences.get(c.place.pk, frozenset())
 
 
-async def members_of(conversation_ids: set[int]) -> dict[int, frozenset[int]]:
-    """Each conversation's member ids (one query): who may see what's in a private channel or DM."""
+async def audiences_of(conversations) -> dict[int, frozenset[int]]:
+    """
+    Who may see what's in each private channel or DM: its members, plus, for private channels,
+    the workspace's admins (Action.VIEW_PRIVATE_CHANNEL). Two queries at most.
+    """
     from chat.models import ConversationMember
 
-    found: dict[int, set[int]] = {}
-    async for conversation_id, member_id in ConversationMember.objects.filter(conversation_id__in=conversation_ids).values_list("conversation_id", "member_id"):
-        found.setdefault(conversation_id, set()).add(member_id)
+    conversations = list(conversations)
+    found: dict[int, set[int]] = {c.pk: set() for c in conversations}
+    rows = ConversationMember.objects.filter(conversation_id__in=found).values_list("conversation_id", "member_id")
+    async for conversation_id, member_id in rows:
+        found[conversation_id].add(member_id)
+    channels = [c for c in conversations if c.is_channel]
+    if channels:
+        admins = Member.objects.filter(
+            workspace_id__in={c.workspace_id for c in channels}, role__in=[Member.Role.OWNER, Member.Role.ADMIN], deactivated_at=None
+        )
+        by_workspace: dict[int, set[int]] = {}
+        async for workspace_id, pk in admins.values_list("workspace_id", "pk"):
+            by_workspace.setdefault(workspace_id, set()).add(pk)
+        for c in channels:
+            found[c.pk] |= by_workspace.get(c.workspace_id, set())
     return {pk: frozenset(ids) for pk, ids in found.items()}
 
 
@@ -273,7 +289,7 @@ async def load_channels(texts, workspace_id: int) -> dict | None:
     """
     The channels that `texts` name (`<#C…>` or `#name`), for chat.markdown.render's `channels`:
     {"ids": {public id: ChannelRef}, "names": {name: ChannelRef}}. One query; None if there
-    are none to look up. Two queries with private channels: their members may see their names.
+    are none to look up. Up to two more with private channels: their members and admins may see their names.
     """
     from chat.markdown import ChannelRef, mentioned_channels
 
@@ -288,7 +304,7 @@ async def load_channels(texts, workspace_id: int) -> dict | None:
         Q(public_id__in=ids) | Q(name__in=names), workspace_id=workspace_id, kind=Conversation.Kind.CHANNEL
     )
     rows = [c async for c in qs]
-    audiences = await members_of({c.pk for c in rows if c.is_private})
+    audiences = await audiences_of(c for c in rows if c.is_private)
     channels = {"ids": {}, "names": {}}
     for c in rows:
         ref = ChannelRef(
