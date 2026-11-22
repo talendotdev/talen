@@ -2,13 +2,17 @@
 A message's reaction bar: one pill per emoji, highlighted when the viewer reacted. Clicking
 toggles the viewer's reaction and re-renders just this bar. Always rendered (empty when there
 are none) so a live update has an element to replace. Needs chat.views.attach_reactions.
+The last pill opens the emoji picker (tether.js, [data-emoji-picker]).
 {% endcomment %}
 <c-vars message conversation viewer oob="" />
-<div id="reactions-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="flex flex-wrap gap-1 empty:hidden {% if message.reaction_groups %}mt-1{% endif %}">{% for group in message.reaction_groups %}<button type="button"
-        hx-post="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id %}"
-        hx-vals='{"emoji": "{{ group.emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
+{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id as react_url %}
+<div id="reactions-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="flex flex-wrap items-center gap-1 empty:hidden {% if message.reaction_groups %}mt-1{% endif %}">{% for group in message.reaction_groups %}<button type="button"
+        hx-post="{{ react_url }}" hx-vals='{"emoji": "{{ group.emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
         title="{{ group.label }}" aria-label="{{ group.label }}"
         aria-pressed="{% if viewer.pk in group.member_ids %}true{% else %}false{% endif %}"
         {% if not conversation.is_member or conversation.archived_at %}disabled{% endif %}
-        class="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs ring-1 transition ring-inset disabled:cursor-default
-            {% if viewer.pk in group.member_ids %}bg-indigo-50 font-semibold text-indigo-700 ring-indigo-300 hover:bg-indigo-100{% else %}bg-gray-50 text-gray-700 ring-gray-200 hover:bg-white hover:ring-gray-300{% endif %}"><span class="text-sm leading-none">{{ group.emoji }}</span>{{ group.count }}</button>{% endfor %}</div>
+        class="inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs font-bold transition-colors disabled:cursor-default
+            {% if viewer.pk in group.member_ids %}border-link bg-link/15 text-link hover:bg-link/25{% else %}border-transparent bg-badge text-fg hover:border-line-strong{% endif %}"><span class="text-[15px] leading-none">{{ group.emoji }}</span>{{ group.count }}</button>{% endfor %}{% if message.reaction_groups and conversation.is_member and not conversation.archived_at %}<button type="button"
+        data-emoji-picker="react" data-react-url="{{ react_url }}" data-react-target="#reactions-{{ message.id }}"
+        title="Add reaction" aria-label="Add reaction"
+        class="inline-flex h-6 items-center rounded-full border border-transparent bg-badge px-1.5 text-muted hover:border-line-strong hover:text-fg-strong"><svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10 2a8 8 0 1 0 7.5 5.2.75.75 0 1 0-1.4.53A6.5 6.5 0 1 1 12.27 3.9a.75.75 0 1 0 .53-1.4A8 8 0 0 0 10 2Zm-2 6.5c0 .83-.45 1.5-1 1.5s-1-.67-1-1.5S6.45 7 7 7s1 .67 1 1.5Zm5 0c0 .83-.45 1.5-1 1.5s-1-.67-1-1.5S11.45 7 12 7s1 .67 1 1.5Zm.54 4.04a.75.75 0 1 0-1.06-1.06 3.5 3.5 0 0 1-4.95 0 .75.75 0 0 0-1.06 1.06 5 5 0 0 0 7.07 0ZM16.25 1a.75.75 0 0 1 .75.75V3h1.25a.75.75 0 0 1 0 1.5H17v1.25a.75.75 0 0 1-1.5 0V4.5h-1.25a.75.75 0 0 1 0-1.5h1.25V1.75a.75.75 0 0 1 .75-.75Z"/></svg></button>{% endif %}</div>

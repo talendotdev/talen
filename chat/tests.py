@@ -61,7 +61,7 @@ class ConversationViewTests(ChatTestCase):
         await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="Hello <b>world</b>")
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.get(self.url("conversation", self.general))
-        self.assertContains(response, "Welcome to #general")
+        self.assertContains(response, "This is the very beginning of the")
         self.assertContains(response, "Hello &lt;b&gt;world&lt;/b&gt;")
         self.assertContains(response, self.url("conversation", self.side))  # Sidebar lists joined channels.
         self.assertContains(response, "Message #general")
@@ -101,7 +101,7 @@ class SendMessageTests(ChatTestCase):
         message = await Message.objects.select_related("author").aget(conversation=self.general)
         self.assertEqual((message.body, message.author), ("line one\nline <two>", self.alice_member))
         self.assertContains(response, f'id="message-{message.pk}"')
-        self.assertContains(response, "line one<br>line &lt;two&gt;")
+        self.assertContains(response, "<p>line one<br />\nline &lt;two&gt;</p>")  # Markdown, HTML escaped.
         self.assertNotContains(response, "<html")
 
     async def test_continuation_hides_header(self):
@@ -145,13 +145,13 @@ class HistoryTests(ChatTestCase):
             self.url("messages", self.general), {"before": all_ids[-PAGE_SIZE]}, **HTMX
         )
         self.assertEqual(self.ids(response), all_ids[-2 * PAGE_SIZE : -PAGE_SIZE])
-        self.assertNotContains(response, "Welcome to #general")
+        self.assertNotContains(response, "This is the very beginning of the")
 
         response = await self.async_client.get(
             self.url("messages", self.general), {"before": all_ids[-2 * PAGE_SIZE]}, **HTMX
         )
         self.assertEqual(self.ids(response), all_ids[:10])
-        self.assertContains(response, "Welcome to #general")
+        self.assertContains(response, "This is the very beginning of the")
         self.assertNotContains(response, "?before=")
 
     async def test_before_must_be_an_id(self):
@@ -174,11 +174,11 @@ class CreateChannelTests(ChatTestCase):
     async def test_creates_normalised_channel_and_joins_creator(self):
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.post(
-            self.url("channel_new"), {"name": "  #Release Planning ", "topic": "Ship it"}, **HTMX
+            self.url("channel_new"), {"name": "  #Release Planning ", "description": "Ship it"}, **HTMX
         )
         channel = await Conversation.objects.aget(workspace=self.workspace, name="release-planning")
         self.assertEqual(response["HX-Redirect"], self.url("conversation", channel))
-        self.assertEqual(channel.topic, "Ship it")
+        self.assertEqual(channel.description, "Ship it")
         self.assertTrue(await channel.memberships.filter(member=self.alice_member).aexists())
 
     async def test_errors_rerender_the_form_only(self):
@@ -361,16 +361,16 @@ class UnreadTests(ChatTestCase):
 
     async def test_unread_until_opened(self):
         await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="ping")
-        self.assertIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+        self.assertIn("font-black", self.side_item(await self.sidebar(self.alice)))
         await self.async_client.get(self.url("conversation", self.side))
-        self.assertNotIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+        self.assertNotIn("font-black", self.side_item(await self.sidebar(self.alice)))
 
     async def test_own_messages_and_thread_replies_dont_count(self):
         top = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="mine")
         await self.async_client.aforce_login(self.alice)
         await self.async_client.get(self.url("conversation", self.side))
         await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="reply", parent=top)
-        self.assertNotIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+        self.assertNotIn("font-black", self.side_item(await self.sidebar(self.alice)))
 
 
 class CatchUpTests(ChatTestCase):
@@ -416,7 +416,7 @@ class LiveEventTests(ChatTestCase):
         hub.publish(self.workspace.pk, Event("message.created", self.side.pk, message.pk))
         chunk = await self.next_event(stream)
         self.assertIn(f'id="sidebar-{self.side.public_id}"', chunk)
-        self.assertIn("font-bold", chunk)
+        self.assertIn("font-black", chunk)
         self.assertNotIn("psst", chunk)
 
     async def test_origin_page_and_private_dms_get_nothing(self):
@@ -494,7 +494,7 @@ class DMTests(ChatTestCase):
         response = await self.async_client.get(self.url("conversation", dm))
         self.assertContains(response, "<title>Bob · Acme</title>", html=False)
         self.assertContains(response, "Message Bob")
-        self.assertContains(response, "your direct message history with Bob")
+        self.assertContains(response, "This conversation is just between")
         self.assertNotContains(response, "Join channel")
         self.assertNotContains(response, "Leave #")
 
@@ -515,8 +515,9 @@ class DMTests(ChatTestCase):
         chunk = await LiveEventTests.next_event(self, stream)
         self.assertIn('id="dm-list"', chunk)
         self.assertIn(self.url("conversation", dm), chunk)
-        self.assertIn("font-bold", chunk)
-        self.assertNotIn("private hello", chunk)
+        self.assertIn("font-black", chunk)  # Unread.
+        self.assertIn('id="dm-panel-list"', chunk)  # The DMs tab's list, with Bob's own preview.
+        self.assertIn("private hello", chunk)
 
 
 class ThreadTests(ChatTestCase):
@@ -648,13 +649,14 @@ class ReactionTests(ChatTestCase):
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.get(self.url("conversation", self.general))
         self.assertContains(response, "Scout (agent), Bob reacted with 👍")
-        self.assertContains(response, 'aria-pressed="false"', count=2)  # Alice reacted to neither.
+        self.assertContains(response, "Bob reacted with 🎉")
+        self.assertNotContains(response, 'aria-pressed="true"')  # Alice reacted to neither.
         html = response.content.decode()
         self.assertLess(html.index("reacted with 👍"), html.index("reacted with 🎉"))  # Order of first use.
 
     async def test_rejects_unknown_emoji_deleted_messages_and_non_members(self):
         await self.async_client.aforce_login(self.alice)
-        self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "💩"}, **HTMX)).status_code, 400)
+        self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "x"}, **HTMX)).status_code, 400)
         self.assertEqual((await self.async_client.post(self.react_url(), {"emoji": "<b>"}, **HTMX)).status_code, 400)
 
         side_message = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="x")
@@ -697,25 +699,87 @@ class ChannelSettingsTests(ChatTestCase):
         )
         ConversationMember.objects.create(conversation=cls.bobs, member=cls.bob_member)
 
-    async def test_creator_renames_and_others_cannot(self):
+    def field_url(self, channel: Conversation, field: str) -> str:
+        return reverse(
+            "chat:channel_field", kwargs={"slug": "acme", "conversation_id": channel.public_id, "field": field}
+        )
+
+    async def test_creator_edits_fields_and_others_cannot(self):
         await self.async_client.aforce_login(self.bob)
-        response = await self.async_client.post(self.url("channel_settings", self.bobs), {"name": "Bob Stuff", "topic": "t"}, **HTMX)
+        form = await self.async_client.get(self.field_url(self.bobs, "name"), **HTMX)
+        self.assertContains(form, 'id="about-name"')
+        self.assertContains(form, 'value="bobs"')
+        response = await self.async_client.post(self.field_url(self.bobs, "name"), {"name": "Bob Stuff"}, **HTMX)
+        await self.async_client.post(self.field_url(self.bobs, "topic"), {"topic": "t"}, **HTMX)
+        await self.async_client.post(self.field_url(self.bobs, "description"), {"description": "All things Bob"}, **HTMX)
         await self.bobs.arefresh_from_db()
-        self.assertEqual((self.bobs.name, self.bobs.topic), ("bob-stuff", "t"))
-        self.assertEqual(response["HX-Redirect"], self.url("conversation", self.bobs))
-        self.assertEqual((await self.async_client.get(self.url("channel_settings", self.side), **HTMX)).status_code, 403)
+        self.assertEqual((self.bobs.name, self.bobs.topic, self.bobs.description), ("bob-stuff", "t", "All things Bob"))
+        # The row comes back, with the header, modal title and sidebar entry updated out of band.
+        self.assertContains(response, 'id="about-name"')
+        self.assertContains(response, 'id="channel-title" hx-swap-oob="true"')
+        self.assertContains(response, 'id="modal-title" hx-swap-oob="true"')
+        self.assertContains(response, f'id="sidebar-{self.bobs.public_id}" hx-swap-oob="true"')
+        self.assertEqual((await self.async_client.get(self.field_url(self.side, "topic"), **HTMX)).status_code, 403)
+        self.assertEqual((await self.async_client.get(self.field_url(self.bobs, "nope"), **HTMX)).status_code, 404)
 
     async def test_general_keeps_its_name_but_topic_changes(self):
         await self.async_client.aforce_login(self.alice)
-        await self.async_client.post(self.url("channel_settings", self.general), {"name": "renamed", "topic": "Hi"}, **HTMX)
+        refused = await self.async_client.post(self.field_url(self.general, "name"), {"name": "renamed"}, **HTMX)
+        self.assertEqual(refused.status_code, 403)
+        await self.async_client.post(self.field_url(self.general, "topic"), {"topic": "Hi"}, **HTMX)
         await self.general.arefresh_from_db()
         self.assertEqual((self.general.name, self.general.topic), ("general", "Hi"))
         self.assertEqual((await self.async_client.post(self.url("channel_archive", self.general))).status_code, 403)
 
     async def test_rename_to_taken_name(self):
         await self.async_client.aforce_login(self.bob)
-        response = await self.async_client.post(self.url("channel_settings", self.bobs), {"name": "side"}, **HTMX)
+        response = await self.async_client.post(self.field_url(self.bobs, "name"), {"name": "side"}, **HTMX)
         self.assertContains(response, "#side already exists.")
+        self.assertNotContains(response, "hx-swap-oob")
+
+    async def test_details_tabs(self):
+        await self.async_client.aforce_login(self.bob)
+        modal = await self.async_client.get(self.url("channel_details", self.bobs), **HTMX)
+        self.assertContains(modal, "<dialog data-modal")
+        self.assertContains(modal, "Channel name")
+        self.assertContains(modal, "Leave channel")
+        self.assertContains(modal, "?tab=settings")  # Bob created it.
+        tab = await self.async_client.get(
+            self.url("channel_details", self.bobs) + "?tab=settings", headers={"HX-Request": "true", "HX-Target": "channel-details"}
+        )
+        self.assertNotContains(tab, "<dialog")
+        self.assertContains(tab, "Change to a private channel")
+        self.assertContains(tab, "Delete this channel")
+        # Alice is a workspace owner, but a plain member of #general can't see its settings.
+        side = await self.async_client.get(self.url("channel_details", self.general) + "?tab=settings", **HTMX)
+        self.assertNotContains(side, "Change to a private channel")
+        self.assertContains(side, "Channel name")  # Falls back to About.
+        self.assertRedirects(
+            await self.async_client.get(self.url("channel_details", self.bobs)),
+            self.url("workspace_home"),
+            fetch_redirect_response=False,
+        )
+
+    async def test_members_tab_add_and_remove(self):
+        await self.async_client.aforce_login(self.bob)
+        members = await self.async_client.get(self.url("channel_details", self.bobs) + "?tab=members", **HTMX)
+        self.assertContains(members, "Members 1")
+        self.assertContains(members, "Channel creator")
+        adding = await self.async_client.get(self.url("channel_details", self.bobs) + "?tab=members&add=1", **HTMX)
+        self.assertContains(adding, "Add people to #bobs")
+        self.assertContains(adding, "Alice")
+        await self.async_client.post(self.url("channel_add", self.bobs), {"member": self.alice_member.pk}, **HTMX)
+        self.assertTrue(await self.bobs.memberships.filter(member=self.alice_member).aexists())
+
+        response = await self.async_client.post(self.url("channel_remove", self.bobs), {"member": self.alice_member.pk}, **HTMX)
+        self.assertContains(response, "Members 1")
+        self.assertFalse(await self.bobs.memberships.filter(member=self.alice_member).aexists())
+        yourself = await self.async_client.post(self.url("channel_remove", self.bobs), {"member": self.bob_member.pk}, **HTMX)
+        self.assertEqual(yourself.status_code, 400)  # That's leaving.
+
+        await ConversationMember.objects.acreate(conversation=self.side, member=self.bob_member)
+        refused = await self.async_client.post(self.url("channel_remove", self.side), {"member": self.alice_member.pk}, **HTMX)
+        self.assertEqual(refused.status_code, 403)  # Not Bob's channel.
 
     async def test_archived_channels_are_read_only_and_leave_the_sidebar(self):
         message = await Message.objects.acreate(conversation=self.bobs, author=self.bob_member, body="old news")
@@ -771,7 +835,7 @@ class PrivateChannelTests(ChatTestCase):
         for url, method in [
             (self.url("conversation", self.secret), "get"),
             (self.url("messages", self.secret) + "?before=999", "get"),
-            (self.url("channel_members", self.secret), "get"),
+            (self.url("channel_details", self.secret), "get"),
             (self.message_url("thread"), "get"),
             (self.message_url("react"), "post"),
             (self.url("join", self.secret), "post"),
@@ -792,10 +856,10 @@ class PrivateChannelTests(ChatTestCase):
 
     async def test_members_add_people(self):
         await self.async_client.aforce_login(self.alice)
-        modal = await self.async_client.get(self.url("channel_members", self.secret), **HTMX)
+        modal = await self.async_client.get(self.url("channel_details", self.secret) + "?tab=members", **HTMX)
         self.assertContains(modal, "Add people")
         response = await self.async_client.post(self.url("channel_add", self.secret), {"member": self.bob_member.pk}, **HTMX)
-        self.assertContains(response, 'id="channel-members-body"')
+        self.assertContains(response, 'id="channel-details"')
         await self.async_client.aforce_login(self.bob)
         self.assertContains(await self.async_client.get(self.url("conversation", self.secret)), "classified")
 
@@ -803,7 +867,7 @@ class PrivateChannelTests(ChatTestCase):
         await self.async_client.aforce_login(self.alice)
         self.assertEqual((await self.async_client.post(self.url("leave", self.secret))).status_code, 403)
 
-    async def test_create_private_and_make_private(self):
+    async def test_create_private_and_change_privacy(self):
         await self.async_client.aforce_login(self.bob)
         response = await self.async_client.post(self.url("channel_new"), {"name": "hush", "is_private": "on"}, **HTMX)
         hush = await Conversation.objects.aget(name="hush")
@@ -812,11 +876,24 @@ class PrivateChannelTests(ChatTestCase):
 
         bobs = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="bobs", created_by=self.bob_member)
         await ConversationMember.objects.acreate(conversation=bobs, member=self.bob_member)
-        await self.async_client.post(self.url("channel_make_private", bobs))
+        response = await self.async_client.post(self.url("channel_privacy", bobs), {"private": "1"}, **HTMX)
+        self.assertEqual(response["HX-Redirect"], self.url("conversation", bobs))
         await bobs.arefresh_from_db()
         self.assertTrue(bobs.is_private)
+        await self.async_client.post(self.url("channel_privacy", bobs), {"private": "0"}, **HTMX)
+        await bobs.arefresh_from_db()
+        self.assertFalse(bobs.is_private)  # And back: its history is now visible to everyone.
         # #general can never be private.
-        self.assertEqual((await self.async_client.post(self.url("channel_make_private", self.general))).status_code, 403)
+        refused = await self.async_client.post(self.url("channel_privacy", self.general), {"private": "1"})
+        self.assertEqual(refused.status_code, 403)
+
+    async def test_admins_outside_a_channel_cant_lock_themselves_out(self):
+        bobs = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="bobs", created_by=self.bob_member)
+        await self.async_client.aforce_login(self.alice)  # Owner, not in #bobs.
+        response = await self.async_client.post(self.url("channel_privacy", bobs), {"private": "1"})
+        self.assertEqual(response.status_code, 403)
+        await bobs.arefresh_from_db()
+        self.assertFalse(bobs.is_private)
 
     async def test_no_live_events_for_non_members(self):
         stream = await LiveEventTests.open_stream(self, self.bob, self.general)
@@ -839,3 +916,83 @@ class PrivateChannelTests(ChatTestCase):
         chunk = await LiveEventTests.next_event(self, stream)
         self.assertIn(f'id="sidebar-{self.general.public_id}"', chunk)  # The marker's unread update...
         self.assertNotIn("more secrets", chunk)  # ...is the first event Bob gets.
+
+
+class MarkdownTests(SimpleTestCase):
+    def render(self, text: str) -> str:
+        from chat.markdown import render
+
+        return render(text)
+
+    def test_formatting(self):
+        html = self.render("**b** _i_ ~~s~~ `c`\n- one\n- two\n\n> q\n\n```\nx<y\n```")
+        for fragment in ("<strong>b</strong>", "<em>i</em>", "<s>s</s>", "<code>c</code>", "<li>one</li>", "<blockquote>", "x&lt;y"):
+            self.assertIn(fragment, html)
+
+    def test_html_and_unsafe_links_are_neutralised(self):
+        html = self.render('<script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1)) ![i](http://e.com/i.png)')
+        self.assertNotIn("<script", html)
+        self.assertNotIn("<img", html)
+        self.assertNotIn('href="javascript:', html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_links_open_in_a_new_tab(self):
+        html = self.render("see https://example.com")
+        self.assertIn('href="https://example.com" target="_blank" rel="noopener noreferrer nofollow"', html)
+
+    def test_edited_label_sits_in_the_last_paragraph(self):
+        from chat.templatetags.chat import message_body
+
+        message = Message(body="hello", edited_at=timezone.now())
+        self.assertRegex(message_body(message), r"^<p>hello <span[^>]*>\(edited\)</span></p>$")
+
+
+class EmojiTests(SimpleTestCase):
+    def test_any_picker_emoji_is_accepted(self):
+        from chat.emoji import QUICK_REACTIONS, is_emoji
+
+        for emoji in ["👍", "❤️", "🔥", "🫠", "🇯🇵", *QUICK_REACTIONS]:
+            self.assertTrue(is_emoji(emoji), emoji)
+        for value in ["", "x", "👍👍", "<b>", "👋🏽"]:  # Skin tones aren't offered yet.
+            self.assertFalse(is_emoji(value), value)
+
+
+class SidebarTabTests(ChatTestCase):
+    async def test_dms_tab_lists_dms_with_previews_until_a_channel_opens(self):
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        await Message.objects.acreate(conversation=dm, author=self.alice_member, body="see you at 3")
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("dms"))
+        self.assertRedirects(response, self.url("conversation", dm), fetch_redirect_response=False)
+        page = await self.async_client.get(self.url("conversation", dm))
+        self.assertContains(page, 'id="dm-panel-list"')
+        self.assertContains(page, "You: see you at 3")
+        self.assertNotContains(page, 'id="dm-list"')
+
+        channel = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(channel, 'id="dm-list"')  # Back on Home.
+        self.assertNotContains(channel, 'id="dm-panel-list"')
+
+    async def test_dms_tab_without_dms(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.get(self.url("dms"))
+        self.assertContains(response, "No direct messages yet")
+
+    async def test_sending_in_the_dms_tab_refreshes_its_preview(self):
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.get(self.url("dms"))
+        response = await self.async_client.post(self.url("messages", dm), {"body": "on my way"}, **HTMX)
+        self.assertContains(response, 'id="dm-panel-list" class="flex-1 overflow-y-auto pb-3" hx-swap-oob="true"')
+        self.assertContains(response, "You: on my way")
+
+
+class SwitcherTests(ChatTestCase):
+    async def test_lists_readable_channels_and_people(self):
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.get(self.url("switcher"), **HTMX)
+        self.assertContains(response, self.url("conversation", self.side))
+        self.assertNotContains(response, self.url("conversation", secret))
+        self.assertContains(response, "Alice")
+        self.assertContains(response, "data-switcher-input")

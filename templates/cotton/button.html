@@ -1,9 +1,10 @@
 <c-vars variant="primary" type="button" href="" class="" />
 {% if href %}<a href="{{ href }}"{% else %}<button type="{{ type }}"{% endif %}
     {{ attrs }}
-    class="inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50
-        {% if variant == 'primary' %}bg-indigo-600 text-white shadow-sm hover:bg-indigo-500
-        {% elif variant == 'ghost' %}text-gray-700 hover:bg-gray-100
-        {% else %}bg-white text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50{% endif %}
+    class="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-[15px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50
+        {% if variant == 'primary' %}bg-accent text-accent-fg hover:bg-accent-hover
+        {% elif variant == 'danger' %}bg-danger text-white hover:bg-danger-hover
+        {% elif variant == 'ghost' %}text-fg hover:bg-hover
+        {% else %}border border-line-strong bg-app text-fg-strong hover:bg-hover{% endif %}
         {{ class }}"
 >{{ slot }}{% if href %}</a>{% else %}</button>{% endif %}

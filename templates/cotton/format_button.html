@@ -1,0 +1,6 @@
+{% comment %}A composer formatting button. The slot is the icon's SVG path(s). See composer.html.{% endcomment %}
+<c-vars format label keys="" />
+<button type="button" data-format="{{ format }}" title="{{ label }}{% if keys %} ({{ keys }}){% endif %}" aria-label="{{ label }}"
+    class="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong">
+    <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true">{{ slot }}</svg>
+</button>

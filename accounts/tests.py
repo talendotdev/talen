@@ -68,3 +68,25 @@ class AuthTests(TestCase):
         response = await self.async_client.post(reverse("accounts:logout"))
         self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
         self.assertIsNone(await self.async_client.session.aget("_auth_user_id"))
+
+
+class ThemeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("theo", password="pw")
+        self.client.force_login(self.user)
+
+    def test_dark_by_default_and_cookie_picks_the_theme(self):
+        page = self.client.get(reverse("workspaces:new"))
+        self.assertContains(page, '<html lang="en" data-theme="dark" data-scheme="dark" data-theme-choice="dark">')
+        self.client.cookies["theme"] = "light"
+        self.assertContains(self.client.get(reverse("workspaces:new")), 'data-theme="light" data-scheme="light"')
+        self.client.cookies["theme"] = "system"  # Resolved in the browser; renders dark until then.
+        self.assertContains(self.client.get(reverse("workspaces:new")), 'data-theme="dark" data-scheme="dark" data-theme-choice="system"')
+        self.client.cookies["theme"] = "<nope>"
+        self.assertContains(self.client.get(reverse("workspaces:new")), 'data-theme-choice="dark"')
+
+    def test_preferences_modal(self):
+        self.client.cookies["theme"] = "midnight"
+        response = self.client.get(reverse("accounts:preferences"), headers={"HX-Request": "true"})
+        self.assertContains(response, "<dialog data-modal")
+        self.assertContains(response, 'value="midnight" data-theme-option data-scheme="dark" checked')

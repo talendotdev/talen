@@ -17,6 +17,15 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - The output, `theme/static/css/dist/styles.css`, is gitignored. Run `manage.py tailwind build` in fresh checkouts and deploys. The dev watcher rebuilds it automatically.
 - There's no daisyUI and no npm plugins. Adding an npm plugin means switching to the Node-based template.
 
+## Themes and colours
+
+- **Use the semantic colour utilities, not Tailwind's palette, for anything themed:** `bg-app`, `text-fg`, `text-fg-strong`, `text-muted`, `text-subtle`, `border-line`, `border-line-strong`, `bg-hover`, `bg-raised` (menus and popovers), `bg-input`, `bg-badge`, `bg-accent` (primary buttons), `text-link`, `text-danger`, `ring-focus`, plus `frame-*` (top bar and rail) and `sidebar-*`. They're CSS variables declared with `@theme inline` in `theme/static_src/src/styles.css`, so they change with the theme at runtime and still take opacity modifiers (`bg-link/15`). A hard-coded `bg-white` or `text-gray-900` looks right in one theme and broken in the others.
+- **Themes** are listed in `tether/themes.py` (Aubergine dark is the default, Midnight and Aubergine light, plus "Sync with OS"), and each one's values are a `[data-theme="…"]` block in `styles.css`. To add a theme, add both. The choice is the `theme` cookie. The `tether.themes.theme` context processor renders it into `<html data-theme data-scheme data-theme-choice>`, so the first paint is right. "Sync with OS" can only be resolved in the browser, by the inline script in `base.html`'s `<head>` (inline so it runs before paint). Preferences (`accounts.views.preferences`) applies a choice in place through `tether.js`, with no request.
+- `dark:` follows `data-scheme`, not the OS (`@custom-variant` in `styles.css`). Prefer tokens; use `dark:` only where light and dark need different structure, like the details modal's card backgrounds.
+- Fixed colours are fine where they don't depend on the theme: avatar colours (`Member.avatar_color`, kept as full class names in Python so Tailwind sees them) and the agent marker green.
+- **Rendered Markdown** can't carry utility classes, so `.message-body` in `styles.css` styles it (lists, code, quotes, tables). Use theme variables there too.
+- The font is Lato, served from `theme/static/fonts/` (Latin subset). The CSS refers to it as `../../fonts/…`, relative to the built `css/dist/styles.css`.
+
 ## Cotton components
 
 - Components live in `templates/cotton/`. `templates/cotton/button.html` is used as `<c-button>`, and subfolders map to dots (`cotton/forms/input.html` is `<c-forms.input>`).
@@ -24,24 +33,29 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - **Declare `class=""` in `<c-vars>` when the component merges its own classes with the caller's.** Otherwise `class` also ends up in `{{ attrs }}`, and the element gets two `class` attributes (see `button.html`).
 - Pass objects (not strings) with a `:` prefix: `<c-field :field="form.username" />`, `<c-avatar :member="m" />`. A `:` attribute takes a variable or a Python literal, **not an expression or filter**: `:active="a == b"` and `:message="a|default:b"` both silently pass nothing useful. Use a template tag in a plain attribute instead (`active="{% if a == b %}true{% endif %}"`).
 - Existing components:
-  - `button`: `variant` is `primary`, `secondary` or `ghost`. With `href` it renders an `<a>`.
-  - `field`: label, widget, errors and help text for a bound form field.
+  - `button`: `variant` is `primary` (green, as in Slack), `secondary`, `danger` or `ghost`. With `href` it renders an `<a>`.
+  - `field`: label, widget, errors and help text for a bound form field (inputs and textareas).
   - `form_errors`: a form's non-field errors.
-  - `avatar`: a member's initials. Agents get a square shape and a bot marker. `size` is `sm`, `md` or `lg`.
-  - `agent_badge`: the "Agent" pill.
-  - `centered_card`: a page with one centered card, plus an optional `footer` slot.
-  - `sidebar_item`: a link in the dark sidebar. `active` is a string (`active="{% if … %}true{% endif %}"`).
-  - `message`: one message, with a hover toolbar (edit and delete on your own messages) and an inline edit mode (`editing`). Needs `author` loaded, `continues` set by `chat.display.decorate`, plus `conversation` (with `workspace`) and `viewer`.
-  - `day_divider`: the sticky "Today" / "Yesterday" / date separator.
-  - `composer`: the message input. Posts over htmx and appends the response to `target`.
-  - `modal`: a `<dialog>` that opens when swapped in (see below).
-  - `reactions`: a message's reaction bar (pills that toggle your reaction). Always rendered, even empty (`empty:hidden`), so live updates have a target. The "Add reaction" picker lives in the `message` toolbar and gets its emoji from `{% reaction_emoji as choices %}` (`{% load chat %}`).
-  - `channel_icon`: `#` for public channels, a lock for private ones. Use it wherever a channel name is shown.
   - `checkbox`: a labelled checkbox for a `BooleanField`. `field` styles every input as a full-width text box, so it's wrong for checkboxes.
+  - `filter_input`: a search box that filters a list as you type (see `data-filter` below).
+  - `avatar`: a member's initials on a rounded square in their colour. Agents get a bot marker.
+  - `agent_badge`: the "AGENT" tag, like Slack's "APP".
+  - `centered_card`: a page with one centered card on the frame colour, plus an optional `footer` slot.
+  - `rail_item`: a tab in the left rail (Home, DMs). The slot is the icon's SVG paths.
+  - `compose_button`, `section_caret`: the sidebar's "New message" button and a collapsible section's caret.
+  - `sidebar_item`: a link in the sidebar. `active` is a string (`active="{% if … %}true{% endif %}"`).
+  - `message`: one message, with a hover toolbar (quick reactions, add reaction, reply, and a "More actions" menu for edit and delete) and an inline edit mode (`editing`). Needs `author` loaded, `continues` set by `chat.display.decorate`, plus `conversation` (with `workspace`) and `viewer`. The body goes through the `message_body` filter (Markdown, see backend.md).
+  - `day_divider`: the sticky "Today" / "Yesterday" / date pill.
+  - `composer` and `format_button`: the message input (see Chat UI behaviour).
+  - `modal` and `modal_close`: a `<dialog>` that opens when swapped in (see below). `bare="true"` drops the title row for modals with their own header, which must then carry `id="modal-title"`.
+  - `details_tab`: a tab in the channel details modal.
+  - `theme_option`: a theme radio card in Preferences.
+  - `reactions`: a message's reaction bar (pills that toggle your reaction, then an add-reaction pill). Always rendered, even empty (`empty:hidden`), so live updates have a target.
+  - `channel_icon`: `#` for public channels, a lock for private ones. Use it wherever a channel name is shown. `size` sizes the lock; the `#` follows the font size.
   - `thread_summary`: "N replies" with recent repliers under a top-level message. It's always rendered, even empty, so live updates have a target.
   - `channel_intro` and `dm_intro`: the block at the start of a channel or DM, once there's no older history.
-- `avatar` sizes are `xs` (sidebar DMs), `sm`, `md` and `lg`. On a dark background, pass `ring="ring-gray-950"` so the agent marker's ring blends in. At `xs` the marker is a plain dot.
-- `tether.js` filters lists: `<input data-filter="#list">` hides `<li data-filter-text="…">` items that don't contain the typed text (used by the member picker).
+- `avatar` sizes are `xs` (sidebar DMs), `sm`, `md` and `lg`. Pass `ring` as the background it sits on (`ring-app`, `ring-sidebar`, `ring-frame`, `ring-raised`) so the agent marker's ring blends in. At `xs` and `sm` the marker is a plain dot. The avatar is `h-fit`, so a stretching flex row doesn't push the marker down.
+- `tether.js` filters lists: `<input data-filter="#list">` hides `<li data-filter-text="…">` items that don't contain the typed text (`filter_input`, used by the member picker, switcher, channel browser and member lists).
   Agents must always be visually distinct from humans: use `avatar` and `agent_badge` rather than hand-rolling member UI.
 - `field` styles Django's own widget HTML with descendant selectors (`[&_input]:…`) on its wrapper, so widget attrs (`autofocus`, `autocomplete`, `required`) are kept. Don't restyle inputs by setting `class` in form classes.
 - htmx attributes passed to a component (`hx-get`, `hx-target`, …) go through `{{ attrs }}`, so components work with htmx without extra props.
@@ -57,17 +71,21 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 
 ## Chat UI behaviour
 
-- **Layout.** `chat/shell.html` is a full-height flex layout: sidebar, main pane, and an empty `#thread-pane` for section 4. The body doesn't scroll, only the message list and the sidebar do. On narrow screens the sidebar is off-canvas, toggled by the CSS-only `#nav-toggle` checkbox (`peer-checked:`), so it needs no JavaScript.
+- **Layout.** `chat/shell.html` follows Slack: a top bar with the search box, the left rail (workspace menu, Home, DMs, Create, your profile menu), and an inset card holding the sidebar, the main pane and `#thread-pane`. The body doesn't scroll, only the message list and the sidebar do. On narrow screens the rail and sidebar are off-canvas, toggled by the CSS-only `#nav-toggle` checkbox. The checkbox sits in a `group/nav` wrapper and the panels use `group-has-[#nav-toggle:checked]/nav:`, because the sidebar isn't a sibling of the checkbox, so `peer-` can't reach it.
+- **Sidebar tabs.** The session's `sidebar_tab` (`chat.views.SIDEBAR_TAB_KEY`) picks the sidebar: `home` (collapsible Channels and Direct messages sections, which remember their state through `details[data-remember]`) or `dms` (every DM with its last message). The rail's DMs link (`chat:dms`) switches to `dms` and opens the latest DM. Home (`?tab=home` on the workspace URL) switches back. Opening a channel always switches to Home, since the DMs tab can't show it. The tab is per session, not per browser tab.
+- **Search** in the top bar is a quick switcher (`chat:switcher`) over channels and people, not message search. Ctrl+K or ⌘K opens it. Enter opens the first match, and the arrow keys move through the list.
 - **Scrolling.** The message scroller is `flex-col-reverse` around a single `#messages` element. That anchors scrolling to the bottom: the page opens at the newest message, appended messages stay in view, and older pages prepended above don't move what you're reading. In this layout `scrollTop` is 0 at the bottom and negative upwards, which is why the composer calls `scrollTo({top: 0})` to jump to the newest message.
 - **History paging.** A sentinel at the top of the list (`hx-trigger="intersect once"`) loads the previous 50 messages and replaces itself with them, plus a new sentinel or the channel intro.
 - **Grouping and dates** are decided server-side in `chat/display.py`, in the viewer's timezone. `theme/static/js/tether.js` stores the browser's timezone in a `tz` cookie, and `tether.middleware.timezone_middleware` activates it. Use the `date`/`time` filters (which convert to that timezone), not raw `.isoformat()`, for anything shown to people.
 - **Modals.** Load a `<c-modal>` into `#modal-root` with `hx-get`. `tether.js` opens it with `showModal()`, closes it on backdrop click and Escape, and removes it from the DOM on close. Forms inside re-render themselves with `hx-target="this" hx-swap="outerHTML"`. On success, respond with `HttpResponseClientRedirect`.
 - **Live updates.** `chat/shell.html` opens one SSE connection per page (`hx-ext="sse"`, extension loaded through `{% htmx_script extensions="hx-sse" %}`). Its only listener is `<div sse-swap="oob" hx-swap="none">`: events carry `hx-swap-oob` HTML, which htmx applies even with `hx-swap="none"`. To update something live, give it a stable `id` and have the server send a replacement with `hx-swap-oob="true"` (or `beforeend:#target`, `delete`). `tether.js` intercepts `htmx:sseBeforeMessage` and drops out-of-band elements whose target isn't on the page before calling `htmx.swap`. htmx would otherwise log `oobErrorNoTarget` for each one, and live updates routinely target things that aren't open (a closed thread pane, a message older than the loaded history). Normal htmx responses don't go through that filter, so only put out-of-band elements in them when the target is sure to exist.
-- **Message actions.** The toolbar shows on hover and on focus-within. In development, the debug toolbar's handle on the right edge can cover it, so hide the debug toolbar if it gets in the way.
+- **Message actions.** The toolbar shows on hover and on focus-within, and stays while its "More actions" menu is open (`group-has-[details[open]]:`). In development, the debug toolbar's handle on the right edge can cover it, so hide the debug toolbar if it gets in the way.
 - **Inline edit.** Enter saves, Escape cancels (the textarea's `data-cancel` button refetches the message), and the caret starts at the end.
 - **Thread pane.** `#thread-pane` in `chat/shell.html` is hidden while empty (`empty:hidden`), so keep the element free of whitespace when nothing is open. It's a full-screen overlay on narrow screens and a 26rem column from `md` up. `[data-close-thread="<url>"]` empties it and pushes the conversation URL. The copy of the parent at the top of the pane is rendered `readonly` (id `thread-parent-<id>`), so ids stay unique with the main list.
 - **Menus** are `<details data-menu>`. `tether.js` closes them when you click outside or pick a link or button inside, for example one that opens a modal.
-- **Composer.** Enter submits, Shift+Enter adds a newline, and IME composition is respected. The handler lives in `tether.js` and applies to any `textarea[data-composer]`. The textarea grows with its content through `field-sizing: content`.
+- **Composer.** Enter submits, Shift+Enter adds a newline (and continues a `-` or `1.` list; on an empty item it ends the list), and IME composition is respected. Inside an unclosed ```` ``` ```` block, Enter adds a line instead of sending. The handlers live in `tether.js` and apply to any `textarea[data-composer]`, including the inline edit box. The textarea grows with its content through `field-sizing: content`, and the send button turns green once it has text (`peer-placeholder-shown:`).
+- **Formatting** inserts Markdown around the selection: `**bold**`, `_italic_`, `~~strike~~`, `` `code` ``, code blocks, `[text](url)`, and list and quote prefixes on every selected line. Applying a format again removes it. Edits go through `execCommand("insertText")`, so Ctrl+Z undoes them. The shortcuts are Slack's (`SHORTCUTS` in `tether.js`). The formatting bar's state is `data-format-bar` on the form: `off`, `on` (pinned with "Aa", remembered in localStorage) or `float` (shown above the box while text is selected). Toolbar buttons cancel `mousedown`, so clicking them keeps the textarea's focus and selection.
+- **Emoji picker.** One `#emoji-picker` popover per page (`popover` attribute: light dismiss and Escape for free), built by `tether.js` the first time it opens, from `chat/static/chat/emoji.json`. Any `[data-emoji-picker]` button opens it next to itself. `"react"` buttons carry `data-react-url` and `data-react-target`, and picking posts the reaction with `htmx.ajax` (with the button as `source`, so the body's `hx-headers` with CSRF and the client id apply). `"insert"` buttons insert into their form's textarea. Search ranks exact shortcodes first (`fire` is 🔥, not ❤️‍🔥). "Frequently used" counts picks in localStorage.
 
 ## Debug toolbar and htmx
 

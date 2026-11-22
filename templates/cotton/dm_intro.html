@@ -1,17 +1,19 @@
 {% comment %}Shown at the top of a DM's history, once there's nothing older to load.{% endcomment %}
 <c-vars partner viewer />
-<div class="px-5 pt-10 pb-4">
-    <c-avatar :member="partner" size="lg" />
-    <h2 class="mt-3 flex items-center gap-2 text-xl font-bold text-gray-900">
-        {{ partner.display_name }}{% if partner.is_agent %}<c-agent-badge />{% endif %}
-    </h2>
-    <p class="mt-1 text-sm text-gray-600">
+<div class="px-5 pt-12 pb-4">
+    <div class="flex items-end gap-3">
+        <c-avatar :member="partner" size="lg" />
+        <h2 class="flex items-center gap-2 text-[22px] font-black text-fg-strong">
+            {{ partner.display_name }}{% if partner.is_agent %}<c-agent-badge />{% endif %}
+        </h2>
+    </div>
+    <p class="mt-3 text-[15px] text-muted">
         {% if partner.pk == viewer.pk %}
-            This is your space. Draft messages, keep notes or links to come back to.
+            <span class="font-bold text-fg">This is your space.</span> Draft messages, list your to-dos, or keep links and files handy.
         {% elif partner.is_agent %}
-            This is the start of your conversation with {{ partner.display_name }}, an agent in this workspace.
+            This is the start of your conversation with <span class="text-link">@{{ partner.display_name }}</span>, an agent in this workspace.
         {% else %}
-            This is the very beginning of your direct message history with {{ partner.display_name }}.
+            This conversation is just between <span class="text-link">@{{ partner.display_name }}</span> and you.
         {% endif %}
     </p>
 </div>

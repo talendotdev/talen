@@ -27,13 +27,20 @@ def join_default_channels(member: Member) -> None:
 
 @transaction.atomic
 def create_channel(
-    *, workspace: Workspace, creator: Member, name: str, topic: str = "", is_private: bool = False
+    *,
+    workspace: Workspace,
+    creator: Member,
+    name: str,
+    topic: str = "",
+    description: str = "",
+    is_private: bool = False,
 ) -> Conversation:
     channel = Conversation.objects.create(
         workspace=workspace,
         kind=Conversation.Kind.CHANNEL,
         name=name,
         topic=topic,
+        description=description,
         is_private=is_private,
         created_by=creator,
     )

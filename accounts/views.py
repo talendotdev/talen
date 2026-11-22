@@ -49,3 +49,13 @@ async def signup(request: HttpRequest) -> HttpResponse:
 async def logout(request: HttpRequest) -> HttpResponse:
     await alogout(request)
     return redirect("accounts:login")
+
+
+async def preferences(request: HttpRequest) -> HttpResponse:
+    """
+    The Preferences modal (htmx only): pick a theme. Picking one sets the `theme` cookie and
+    applies it in place (theme/static/js/tether.js), so there's nothing to submit.
+    """
+    if not request.htmx:
+        return redirect(settings.LOGIN_REDIRECT_URL)
+    return render(request, "accounts/preferences.html")

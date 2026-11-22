@@ -1,0 +1,14 @@
+{% comment %}Preferences (accounts.views.preferences). Choosing a theme applies it at once (tether.js, [data-theme-option]).{% endcomment %}
+<c-modal title="Preferences" size="lg">
+    <h3 class="text-[15px] font-bold text-fg-strong">Theme</h3>
+    <p class="mt-1 text-[13px] text-muted">Change how Tether looks on this device.</p>
+    <fieldset class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <legend class="sr-only">Theme</legend>
+        {% for t in themes %}
+            <c-theme-option value="{{ t.key }}" name="{{ t.name }}" scheme="{{ t.scheme }}" :swatches="t.swatches" checked="{% if theme == t.key %}true{% endif %}" />
+        {% endfor %}
+        <c-theme-option value="system" name="Sync with OS" swatches="" checked="{% if theme == 'system' %}true{% endif %}">
+            {% for t in themes %}{% if t.key == "dark" or t.key == "light" %}<span class="flex flex-1">{% for c in t.swatches %}<span class="h-full flex-1" style="background: {{ c }}"></span>{% endfor %}</span>{% endif %}{% endfor %}
+        </c-theme-option>
+    </fieldset>
+</c-modal>

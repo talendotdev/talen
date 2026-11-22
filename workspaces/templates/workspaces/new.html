@@ -12,7 +12,7 @@
     </form>
     {% if has_workspaces %}
         <c-slot name="footer">
-            <a href="{% url 'workspaces:list' %}" class="font-medium text-indigo-600 hover:text-indigo-500">Back to your workspaces</a>
+            <a href="{% url 'workspaces:list' %}" class="font-medium text-link hover:underline">Back to your workspaces</a>
         </c-slot>
     {% endif %}
 </c-centered-card>

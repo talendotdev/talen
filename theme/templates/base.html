@@ -1,16 +1,31 @@
 {% load static tailwind_tags django_htmx %}
 <!DOCTYPE html>
-<html lang="en">
+{# The theme comes from a cookie (tether/themes.py), so the first paint already has the right colours. #}
+<html lang="en" data-theme="{{ theme_active }}" data-scheme="{{ theme_scheme }}" data-theme-choice="{{ theme }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Tether{% endblock %}</title>
+    {# "Sync with OS" can only be resolved in the browser. Inline so it runs before the first paint. #}
+    <script>
+        (() => {
+            const root = document.documentElement;
+            if (root.dataset.themeChoice !== "system") return;
+            const query = matchMedia("(prefers-color-scheme: dark)");
+            const apply = () => {
+                if (root.dataset.themeChoice !== "system") return;
+                root.dataset.theme = root.dataset.scheme = query.matches ? "dark" : "light";
+            };
+            apply();
+            query.addEventListener("change", apply);
+        })();
+    </script>
     {% tailwind_css %}
     {% htmx_script extensions="hx-sse" %}
     {% django_htmx_script %}
     <script src="{% static 'js/tether.js' %}" defer></script>
 </head>
-<body class="{% block body_class %}min-h-screen bg-gray-50{% endblock %} text-gray-900 antialiased" hx-headers='{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}"}{% endblock %}'>
+<body class="{% block body_class %}min-h-screen{% endblock %} bg-app font-sans text-fg antialiased" hx-headers='{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}"}{% endblock %}'>
     {% block content %}{% endblock %}
 </body>
 </html>

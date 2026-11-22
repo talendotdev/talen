@@ -5,13 +5,13 @@ update responses (chat.views.reply_view, render_event, message_delete).
 
 {% partialdef pane %}
 <div class="flex h-full flex-col" data-scroll-root>
-    <header class="flex items-center gap-3 border-b border-gray-200 px-4 py-3">
-        <div class="min-w-0 flex-1">
-            <h2 class="font-bold text-gray-900">Thread</h2>
-            <p class="truncate text-xs text-gray-500">{% if conversation.is_channel %}#{{ conversation.name }}{% else %}{{ conversation.partner.display_name }}{% endif %}</p>
+    <header class="flex h-[49px] shrink-0 items-center gap-3 border-b border-line px-4">
+        <div class="flex min-w-0 flex-1 items-baseline gap-2">
+            <h2 class="text-lg font-black text-fg-strong">Thread</h2>
+            <p class="truncate text-[13px] text-muted">{% if conversation.is_channel %}{% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}{% else %}{{ conversation.partner.display_name }}{% endif %}</p>
         </div>
         <button type="button" data-close-thread="{{ conversation.get_absolute_url }}" aria-label="Close thread"
-            class="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+            class="rounded-md p-1 text-muted hover:bg-hover hover:text-fg-strong">
             <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
         </button>
     </header>
@@ -21,8 +21,8 @@ update responses (chat.views.reply_view, render_event, message_delete).
         <div class="pt-3 pb-4">
             <c-message :message="parent" :conversation="conversation" :viewer="member" readonly="true" />
             <div class="flex items-center gap-3 px-5 py-3" role="separator">
-                {% partialdef reply_count inline %}<span id="thread-count-{{ parent.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="text-xs text-gray-500">{{ parent.reply_count }} repl{{ parent.reply_count|pluralize:"y,ies" }}</span>{% endpartialdef %}
-                <div class="h-px flex-1 bg-gray-200"></div>
+                {% partialdef reply_count inline %}<span id="thread-count-{{ parent.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="text-[13px] text-muted">{{ parent.reply_count }} repl{{ parent.reply_count|pluralize:"y,ies" }}</span>{% endpartialdef %}
+                <div class="h-px flex-1 bg-line"></div>
             </div>
             <div id="thread-replies-{{ parent.id }}">
                 {% partialdef reply_list inline %}

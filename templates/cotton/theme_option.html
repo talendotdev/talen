@@ -1,0 +1,9 @@
+{% comment %}A theme choice in Preferences: a radio card with colour swatches. The slot replaces the swatches.{% endcomment %}
+<c-vars value name swatches scheme="" checked="" />
+<label class="group/theme flex cursor-pointer flex-col overflow-hidden rounded-lg border border-line-strong has-checked:border-link has-checked:ring-2 has-checked:ring-link/40 hover:border-subtle">
+    <span class="flex h-14 w-full">{% if swatches %}{% for c in swatches %}<span class="h-full {% if forloop.counter == 3 %}flex-3{% else %}flex-1{% endif %}" style="background: {{ c }}"></span>{% endfor %}{% else %}{{ slot }}{% endif %}</span>
+    <span class="flex items-center gap-2 px-3 py-2.5 text-[15px] font-bold text-fg-strong">
+        <input type="radio" name="theme" value="{{ value }}" data-theme-option data-scheme="{{ scheme }}" {% if checked %}checked{% endif %} class="size-4 accent-link">
+        {{ name }}
+    </span>
+</label>

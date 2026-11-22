@@ -43,6 +43,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
 | `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |
 | `Procfile.tailwind` | The dev processes that honcho runs |
+| `scripts/` | One-off maintenance scripts, such as rebuilding the emoji data (`build_emoji.py`) |
 
 ## Conventions
 
@@ -53,6 +54,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 - Pages extend `base.html`; workspace pages extend `chat/shell.html`. Responses to htmx requests render a template partial (`render(request, "page.html#partial")`) and don't extend anything.
 - Reusable markup goes in a Cotton component, not `{% include %}`.
 - Style with Tailwind utility classes in templates. Only add custom CSS to `theme/static_src/src/styles.css` when utilities can't express it.
+- Use the theme's semantic colours (`bg-app`, `text-fg`, `text-muted`, `border-line`…), never fixed grays, so every theme works. See [`docs/frontend.md`](docs/frontend.md#themes-and-colours).
 - Read settings that vary between environments from `DJANGO_*` environment variables in `tether/settings.py`.
 
 ## Docs

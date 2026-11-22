@@ -9,8 +9,8 @@ live in the services that make the change (workspaces.services).
 Roles:
 - owner: everything.
 - admin: everything except deleting the workspace and making or unmaking owners.
-- member: create channels; edit, archive and delete channels they created; edit and delete
-  their own messages.
+- member: create channels; edit, archive, delete, make private or public, and remove people
+  from channels they created; edit and delete their own messages.
 Agents are always members (a database constraint enforces it).
 """
 
@@ -30,6 +30,8 @@ class Action(StrEnum):
     EDIT_CHANNEL = "channel.edit"  # obj: the channel (name and topic).
     ARCHIVE_CHANNEL = "channel.archive"  # obj: the channel. Also covers unarchiving.
     DELETE_CHANNEL = "channel.delete"  # obj: the channel.
+    CHANGE_PRIVACY = "channel.change_privacy"  # obj: the channel. Public to private and back.
+    REMOVE_FROM_CHANNEL = "channel.remove_member"  # obj: the channel. Removing yourself is leaving.
     EDIT_MESSAGE = "message.edit"  # obj: the Message.
     DELETE_MESSAGE = "message.delete"  # obj: the Message.
 
@@ -57,7 +59,7 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
             return True
         case Action.EDIT_CHANNEL:
             return obj.is_channel and (member.is_admin or obj.created_by_id == member.pk)
-        case Action.ARCHIVE_CHANNEL | Action.DELETE_CHANNEL:
+        case Action.ARCHIVE_CHANNEL | Action.DELETE_CHANNEL | Action.CHANGE_PRIVACY | Action.REMOVE_FROM_CHANNEL:
             from chat.models import GENERAL_CHANNEL
 
             if not obj.is_channel or obj.name == GENERAL_CHANNEL:

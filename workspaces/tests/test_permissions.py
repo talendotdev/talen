@@ -45,13 +45,21 @@ class CanTests(SimpleTestCase):
 
     def test_channel_actions(self):
         mine, theirs, general = self.channel(created_by=3), self.channel(created_by=4), self.channel(GENERAL_CHANNEL)
-        for action in (Action.EDIT_CHANNEL, Action.ARCHIVE_CHANNEL, Action.DELETE_CHANNEL):
+        channel_actions = (
+            Action.EDIT_CHANNEL,
+            Action.ARCHIVE_CHANNEL,
+            Action.DELETE_CHANNEL,
+            Action.CHANGE_PRIVACY,
+            Action.REMOVE_FROM_CHANNEL,
+        )
+        for action in channel_actions:
             self.assertTrue(can(self.alice, action, mine), action)
             self.assertFalse(can(self.alice, action, theirs), action)
             self.assertTrue(can(self.admin, action, theirs), action)
         self.assertTrue(can(self.owner, Action.EDIT_CHANNEL, general))  # Its topic can change...
         self.assertFalse(can(self.owner, Action.ARCHIVE_CHANNEL, general))  # ...but it stays.
-        self.assertFalse(can(self.owner, Action.DELETE_CHANNEL, general))
+        for action in channel_actions[1:]:  # Everyone is always in #general, and it stays public.
+            self.assertFalse(can(self.owner, action, general), action)
         dm = Conversation(workspace_id=1, kind=Conversation.Kind.DM, dm_key="1:2")
         self.assertFalse(can(self.owner, Action.EDIT_CHANNEL, dm))
 

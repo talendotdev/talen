@@ -3,11 +3,11 @@
         <form hx-post="{% url 'chat:channel_new' workspace.slug %}" hx-target="this" hx-swap="outerHTML" class="space-y-5">
             <c-form-errors :form="form" />
             <c-field :field="form.name" />
-            <c-field :field="form.topic" />
+            <c-field :field="form.description" />
             <c-checkbox :field="form.is_private" />
             <div class="flex justify-end gap-3">
                 <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
-                <c-button type="submit">Create channel</c-button>
+                <c-button type="submit">Create</c-button>
             </div>
         </form>
     {% endpartialdef %}

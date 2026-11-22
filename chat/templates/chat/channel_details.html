@@ -1,0 +1,200 @@
+{% comment %}
+The channel details modal: About, Members and Settings tabs (chat.views.details_context).
+`panel` is the whole contents, re-rendered into the open dialog when switching tabs, adding or
+removing people. `about_row`, `about_form` and `field_saved` edit one field in place
+(chat.views.channel_field).
+{% endcomment %}
+<c-modal bare="true" size="lg">
+{% partialdef panel inline %}
+<div id="channel-details" class="flex max-h-[inherit] flex-col">
+    <div class="shrink-0 px-7 pt-6">
+        <div class="flex items-start justify-between gap-4">
+            {% partialdef title inline %}
+                <h2 id="modal-title" {% if oob %}hx-swap-oob="true"{% endif %} class="flex min-w-0 items-center gap-1.5 text-[22px] font-black text-fg-strong">
+                    <c-channel-icon :channel="channel" size="size-5" class="shrink-0" /><span class="truncate">{{ channel.name }}</span>
+                </h2>
+            {% endpartialdef %}
+            <c-modal-close />
+        </div>
+        <nav class="mt-4 flex gap-6 border-b border-line text-[15px]" role="tablist" aria-label="Channel details">
+            <c-details-tab name="about" :current="tab">About</c-details-tab>
+            <c-details-tab name="members" :current="tab">Members {{ members|length }}</c-details-tab>
+            {% if show_settings %}<c-details-tab name="settings" :current="tab">Settings</c-details-tab>{% endif %}
+        </nav>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto bg-hover px-7 py-5 dark:bg-app" role="tabpanel">
+        {% if tab == "about" %}
+            <div class="overflow-hidden rounded-lg border border-line bg-app dark:bg-raised">
+                {% with field="name" %}{% partialdef about_row inline %}
+                    <div id="about-{{ field }}" class="flex items-start gap-4 px-5 py-4">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-[15px] font-bold text-fg-strong">{% if field == "name" %}Channel name{% elif field == "topic" %}Topic{% else %}Description{% endif %}</p>
+                            {% if field == "name" %}
+                                <p class="mt-0.5 flex items-center gap-1 text-[15px] text-fg"><c-channel-icon :channel="channel" />{{ channel.name }}</p>
+                            {% elif field == "topic" %}
+                                <p class="mt-0.5 text-[15px] break-words {% if channel.topic %}text-fg{% else %}text-muted{% endif %}">{{ channel.topic|default:"Add a topic" }}</p>
+                            {% else %}
+                                <p class="mt-0.5 text-[15px] break-words whitespace-pre-line {% if channel.description %}text-fg{% else %}text-muted{% endif %}">{{ channel.description|default:"Add a description" }}</p>
+                            {% endif %}
+                        </div>
+                        {% if allowed.edit and not channel.archived_at %}{% if field != "name" or channel.name != "general" %}
+                            <button type="button" hx-get="{% url 'chat:channel_field' workspace.slug channel.public_id field %}"
+                                hx-target="#about-{{ field }}" hx-swap="outerHTML"
+                                class="shrink-0 text-[13px] font-bold text-link hover:underline">Edit</button>
+                        {% endif %}{% endif %}
+                    </div>
+                {% endpartialdef %}{% endwith %}
+            </div>
+
+            <div class="mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line bg-app dark:bg-raised">
+                {% with field="topic" %}{% partial about_row %}{% endwith %}
+                {% with field="description" %}{% partial about_row %}{% endwith %}
+                <div class="px-5 py-4">
+                    <p class="text-[15px] font-bold text-fg-strong">Created by</p>
+                    <p class="mt-0.5 text-[15px] text-fg">{% if channel.created_by %}{{ channel.created_by.display_name }}{% if channel.created_by.is_agent %} <c-agent-badge />{% endif %} on {% else %}Created on {% endif %}{{ channel.created_at|date:"F j, Y" }}</p>
+                </div>
+                {% if can_leave %}
+                    <form method="post" action="{% url 'chat:leave' workspace.slug channel.public_id %}" class="px-5 py-4">
+                        {% csrf_token %}
+                        <button type="submit" class="text-[15px] font-bold text-danger hover:underline">Leave channel</button>
+                    </form>
+                {% elif channel.is_member and channel.is_private and channel.name != "general" %}
+                    <p class="px-5 py-4 text-[13px] text-muted">You're the only member, so you can't leave. Archive or delete the channel in Settings instead.</p>
+                {% elif not channel.is_member and not channel.is_private and not channel.archived_at %}
+                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="px-5 py-4">
+                        {% csrf_token %}
+                        <button type="submit" class="text-[15px] font-bold text-link hover:underline">Join channel</button>
+                    </form>
+                {% endif %}
+            </div>
+
+        {% elif tab == "members" %}
+            {% if adding %}
+                <div class="mb-3 flex items-center gap-2">
+                    <button type="button" hx-get="{% url 'chat:channel_details' workspace.slug channel.public_id %}?tab=members"
+                        hx-target="#channel-details" hx-swap="outerHTML" aria-label="Back to members"
+                        class="-ml-1.5 rounded-md p-1 text-muted hover:bg-badge hover:text-fg-strong">
+                        <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.61l4.17 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.61 9.25h10.64A.75.75 0 0 1 17 10Z" clip-rule="evenodd"/></svg>
+                    </button>
+                    <h3 class="text-[15px] font-bold text-fg-strong">Add people to {% if channel.is_private %}🔒{% else %}#{% endif %}{{ channel.name }}</h3>
+                </div>
+                {% if channel.is_private %}<p class="mb-3 text-[13px] text-muted">They'll see the whole history of this private channel.</p>{% endif %}
+                <c-filter-input list="#addable-list" placeholder="Find a person or agent" />
+                <ul id="addable-list" class="-mx-2 mt-3">
+                    {% for m in addable %}
+                        <li data-filter-text="{{ m.display_name|lower }}" class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-badge/50">
+                            <c-avatar :member="m" ring="ring-app" />
+                            <span class="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-bold text-fg-strong"><span class="truncate">{{ m.display_name }}</span>{% if m.is_agent %}<c-agent-badge />{% endif %}</span>
+                            <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]"
+                                hx-post="{% url 'chat:channel_add' workspace.slug channel.public_id %}" hx-vals='{"member": "{{ m.pk }}"}'
+                                hx-target="#channel-details" hx-swap="outerHTML">Add</c-button>
+                        </li>
+                    {% empty %}
+                        <li class="px-2 py-4 text-[15px] text-muted">Everyone in {{ workspace.name }} is already in this channel.</li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <c-filter-input list="#channel-member-list" placeholder="Find members" />
+                <ul id="channel-member-list" class="-mx-2 mt-3">
+                    {% if can_add %}
+                        <li>
+                            <button type="button" hx-get="{% url 'chat:channel_details' workspace.slug channel.public_id %}?tab=members&amp;add=1"
+                                hx-target="#channel-details" hx-swap="outerHTML"
+                                class="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[15px] font-bold text-fg-strong hover:bg-badge/50">
+                                <span class="inline-flex size-9 items-center justify-center rounded-lg bg-link/15 text-link" aria-hidden="true">
+                                    <svg viewBox="0 0 20 20" fill="currentColor" class="size-5"><path d="M10 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM1.615 16.428a1.224 1.224 0 0 1-.569-1.175 6.002 6.002 0 0 1 11.908 0c.058.467-.172.92-.57 1.174A9.953 9.953 0 0 1 7 18a9.953 9.953 0 0 1-5.385-1.572ZM16.25 5.75a.75.75 0 0 0-1.5 0v2h-2a.75.75 0 0 0 0 1.5h2v2a.75.75 0 0 0 1.5 0v-2h2a.75.75 0 0 0 0-1.5h-2v-2Z"/></svg>
+                                </span>
+                                Add people
+                            </button>
+                        </li>
+                    {% endif %}
+                    {% for m in members %}
+                        <li data-filter-text="{{ m.display_name|lower }}" class="group/row flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-badge/50">
+                            <c-avatar :member="m" ring="ring-app" />
+                            <span class="flex min-w-0 flex-1 items-center gap-2 text-[15px]">
+                                <span class="truncate font-bold text-fg-strong">{{ m.display_name }}</span>
+                                {% if m.is_agent %}<c-agent-badge />{% endif %}
+                                {% if m.pk == member.pk %}<span class="text-muted">(you)</span>{% endif %}
+                                {% if m.pk == channel.created_by_id %}<span class="text-[13px] text-muted">Channel creator</span>{% endif %}
+                            </span>
+                            {% if allowed.remove and m.pk != member.pk %}
+                                <button type="button"
+                                    hx-post="{% url 'chat:channel_remove' workspace.slug channel.public_id %}" hx-vals='{"member": "{{ m.pk }}"}'
+                                    hx-target="#channel-details" hx-swap="outerHTML"
+                                    hx-confirm="Remove {{ m.display_name }} from #{{ channel.name }}?{% if channel.is_private %} They'll lose access to its history.{% endif %}"
+                                    class="invisible shrink-0 rounded-md px-2 py-1 text-[13px] font-bold text-danger group-focus-within/row:visible group-hover/row:visible hover:bg-danger/10">Remove</button>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+                {% if not channel.is_member and channel.is_private %}
+                    <p class="mt-3 text-[13px] text-muted">Only members of this channel can add people.</p>
+                {% endif %}
+            {% endif %}
+
+        {% elif tab == "settings" %}
+            <div class="divide-y divide-line overflow-hidden rounded-lg border border-line bg-app dark:bg-raised">
+                {% if allowed.privacy %}
+                    <form hx-post="{% url 'chat:channel_privacy' workspace.slug channel.public_id %}" class="flex items-center justify-between gap-4 px-5 py-4"
+                        {% if channel.is_private %}hx-confirm="Make 🔒{{ channel.name }} public? Everyone in {{ workspace.name }} will be able to find it, join it and read its whole history."{% else %}hx-confirm="Make #{{ channel.name }} private? Only its current members will keep access."{% endif %}>
+                        <input type="hidden" name="private" value="{% if channel.is_private %}0{% else %}1{% endif %}">
+                        <div>
+                            <p class="text-[15px] font-bold text-fg-strong">{% if channel.is_private %}Change to a public channel{% else %}Change to a private channel{% endif %}</p>
+                            <p class="text-[13px] text-muted">{% if channel.is_private %}Anyone in {{ workspace.name }} can find, join and read it, including its past messages.{% elif channel.is_member %}Only current members keep access. People can only join when a member adds them.{% else %}Join the channel first: only members keep access to a private channel.{% endif %}</p>
+                        </div>
+                        {% if channel.is_private or channel.is_member %}
+                            <c-button type="submit" variant="secondary" class="shrink-0 px-3 py-1.5 text-[13px]">{% if channel.is_private %}Make public{% else %}Make private{% endif %}</c-button>
+                        {% endif %}
+                    </form>
+                {% endif %}
+                {% if allowed.archive %}
+                    <form method="post" action="{% url 'chat:channel_archive' workspace.slug channel.public_id %}" class="flex items-center justify-between gap-4 px-5 py-4">
+                        {% csrf_token %}
+                        <div>
+                            <p class="text-[15px] font-bold text-fg-strong">{% if channel.archived_at %}Unarchive channel{% else %}Archive channel for everyone{% endif %}</p>
+                            <p class="text-[13px] text-muted">{% if channel.archived_at %}Make it writable again and put it back in members' sidebars.{% else %}Keeps the history read-only and removes it from everyone's sidebar.{% endif %}</p>
+                        </div>
+                        <c-button type="submit" variant="secondary" class="shrink-0 px-3 py-1.5 text-[13px]">{% if channel.archived_at %}Unarchive{% else %}Archive{% endif %}</c-button>
+                    </form>
+                {% endif %}
+                {% if allowed.delete %}
+                    <form method="post" action="{% url 'chat:channel_delete' workspace.slug channel.public_id %}" class="space-y-2 px-5 py-4">
+                        {% csrf_token %}
+                        <p class="text-[15px] font-bold text-danger">Delete this channel</p>
+                        <p class="text-[13px] text-muted">Deletes every message in #{{ channel.name }}. This can't be undone. Type <span class="font-mono font-bold text-fg">{{ channel.name }}</span> to confirm.</p>
+                        <div class="flex gap-2">
+                            <label class="sr-only" for="confirm-delete">Channel name</label>
+                            <input id="confirm-delete" name="confirm" required autocomplete="off" pattern="#?{{ channel.name }}"
+                                class="block w-full rounded-lg border border-line-strong bg-input px-3 py-1.5 text-[15px] text-fg-strong focus:border-danger focus:outline-none">
+                            <c-button type="submit" variant="danger" class="shrink-0 px-3 py-1.5 text-[13px]">Delete</c-button>
+                        </div>
+                    </form>
+                {% endif %}
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endpartialdef %}
+</c-modal>
+
+{% partialdef about_form %}
+    <form id="about-{{ field }}" hx-post="{% url 'chat:channel_field' workspace.slug channel.public_id field %}"
+        hx-target="this" hx-swap="outerHTML" class="space-y-3 px-5 py-4">
+        <c-field :field="form.bound" />
+        <div class="flex justify-end gap-2">
+            <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
+                hx-get="{% url 'chat:channel_field' workspace.slug channel.public_id field %}?show=1"
+                hx-target="#about-{{ field }}" hx-swap="outerHTML">Cancel</c-button>
+            <c-button type="submit" class="px-3 py-1.5 text-[13px]">Save</c-button>
+        </div>
+    </form>
+{% endpartialdef %}
+
+{# After saving: the row, plus everything else on the page that shows the channel's name or topic. #}
+{% partialdef field_saved %}
+    {% partial about_row %}
+    {% partial title %}
+    {% include "chat/conversation.html#channel_title" with conversation=channel %}
+    {% if channel.is_member and not channel.archived_at %}{% include "chat/shell.html#sidebar_channel" with current=channel %}{% endif %}
+{% endpartialdef %}

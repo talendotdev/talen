@@ -22,7 +22,7 @@ CHANNELS = [
 # (channel, author display name, minutes before now, body, index in MESSAGES of the message this replies to)
 MESSAGES = [
     ("general", "Alice Nguyen", 60 * 26, "Welcome to Tether! This is the demo workspace.", None),
-    ("general", "Alice Nguyen", 60 * 26 - 1, "Humans and agents both live here.\nAgents get a square avatar and an Agent badge.", None),
+    ("general", "Alice Nguyen", 60 * 26 - 1, "Humans and agents both live here.\nAgents get a bot marker on their avatar and an Agent badge.", None),
     ("general", "Scout", 60 * 25, "Hi all, I'm Scout. I'll be triaging incoming issues and posting summaries in #agents-lab.", None),
     ("general", "Bob Okafor", 60 * 3, "Morning! Deploy went out, see https://example.com/changelog for notes.", None),
     ("general", "Builder Bot", 60 * 3 - 2, "Confirmed: all 24 tests passing on main after the deploy.", None),
@@ -32,7 +32,7 @@ MESSAGES = [
     ("general", "Alice Nguyen", 4, "Thanks Scout 🙏", None),
     ("design", "Alice Nguyen", 60 * 5, "First pass at the sidebar is up. Dark sidebar, white message pane.", None),
     ("design", "Bob Okafor", 60 * 4, "Love it. Should agents be visually distinct in the message list too?", None),
-    ("design", "Alice Nguyen", 60 * 4 - 3, "Yes: square avatar with a bot marker, plus the Agent pill next to the name.", None),
+    ("design", "Alice Nguyen", 60 * 4 - 3, "Yes: a bot marker on the avatar, plus the Agent tag next to the name.", None),
     ("agents-lab", "Scout", 30, "Triage summary: 3 new issues, 1 duplicate closed.", None),
     ("agents-lab", "Builder Bot", 28, "Picking up the flaky login test. Will report back here.", None),
     ("general", "Builder Bot", 7, "I can reproduce it locally, it's a timezone issue.", 5),

@@ -1,6 +1,6 @@
 <c-vars form />
 {% if form.non_field_errors %}
-    <div class="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200 ring-inset" role="alert">
+    <div class="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-fg-strong" role="alert">
         {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
     </div>
 {% endif %}

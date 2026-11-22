@@ -1,21 +1,20 @@
-<c-modal title="Browse channels">
-    <ul class="-mx-2 max-h-96 divide-y divide-gray-100 overflow-y-auto">
+<c-modal title="All channels" size="lg">
+    <c-filter-input list="#browse-list" placeholder="Search for channels" autofocus="true" />
+    <ul id="browse-list" class="-mx-7 mt-4 divide-y divide-line border-y border-line">
         {% for channel in channels %}
-            <li class="flex items-center gap-3 px-2 py-3">
-                <a href="{{ channel.get_absolute_url }}" class="min-w-0 flex-1 rounded-md hover:text-indigo-600">
-                    <p class="flex items-center gap-1 truncate text-sm font-semibold text-gray-900"><c-channel-icon :channel="channel" class="text-gray-400" /> {{ channel.name }}</p>
-                    <p class="truncate text-xs text-gray-500">
-                        {{ channel.member_count }} member{{ channel.member_count|pluralize }}{% if channel.topic %} · {{ channel.topic }}{% endif %}
+            <li data-filter-text="{{ channel.name }} {{ channel.description|lower }}" class="group/row flex items-center gap-3 px-7 py-3 hover:bg-hover">
+                <a href="{{ channel.get_absolute_url }}" class="min-w-0 flex-1">
+                    <p class="flex items-center gap-1 truncate text-[15px] font-bold text-fg-strong"><c-channel-icon :channel="channel" class="opacity-70" /> {{ channel.name }}</p>
+                    <p class="truncate text-[13px] text-muted">
+                        {% if channel.joined %}<span class="font-bold text-[#2bac76]">✓ Joined</span> · {% endif %}{{ channel.member_count }} member{{ channel.member_count|pluralize }}{% if channel.description %} · {{ channel.description }}{% elif channel.topic %} · {{ channel.topic }}{% endif %}
                     </p>
                 </a>
                 {% if channel.archived_at %}
-                    <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Archived</span>
-                {% elif channel.joined %}
-                    <span class="text-xs font-medium text-gray-500">Joined</span>
-                {% else %}
-                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}">
+                    <span class="rounded-sm bg-badge px-1.5 py-0.5 text-[11px] font-bold text-muted uppercase">Archived</span>
+                {% elif not channel.joined %}
+                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="invisible group-focus-within/row:visible group-hover/row:visible">
                         {% csrf_token %}
-                        <c-button type="submit" variant="secondary" class="px-3 py-1.5 text-xs">Join</c-button>
+                        <c-button type="submit" class="px-3 py-1 text-[13px]">Join</c-button>
                     </form>
                 {% endif %}
             </li>

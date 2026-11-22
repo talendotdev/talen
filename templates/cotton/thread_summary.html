@@ -9,12 +9,14 @@ chat.views.attach_thread_summaries.
         <button type="button"
             hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"
             hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true"
-            class="group/thread mt-1 -ml-1 flex items-center gap-2 rounded-md px-1 py-1 text-xs hover:bg-white hover:ring-1 hover:ring-gray-200">
-            <span class="flex -space-x-1">
-                {% for author in message.reply_authors %}<c-avatar :member="author" size="xs" />{% endfor %}
+            class="group/thread mt-1 -ml-1 flex w-full max-w-xl items-center gap-2 rounded-lg border border-transparent p-1 text-[13px] hover:border-line hover:bg-app">
+            <span class="flex gap-1">
+                {% for author in message.reply_authors %}<c-avatar :member="author" size="sm" />{% endfor %}
             </span>
-            <span class="font-semibold text-indigo-600 group-hover/thread:underline">{{ message.reply_count }} repl{{ message.reply_count|pluralize:"y,ies" }}</span>
-            <span class="text-gray-500">Last reply {{ message.last_reply_at|time:"g:i A" }}{% if message.last_reply_at|date:"Ymd" != message.created_at|date:"Ymd" %}, {{ message.last_reply_at|date:"M j" }}{% endif %}</span>
+            <span class="font-bold text-link group-hover/thread:underline">{{ message.reply_count }} repl{{ message.reply_count|pluralize:"y,ies" }}</span>
+            <span class="text-muted group-hover/thread:hidden">Last reply {{ message.last_reply_at|time:"g:i A" }}{% if message.last_reply_at|date:"Ymd" != message.created_at|date:"Ymd" %}, {{ message.last_reply_at|date:"M j" }}{% endif %}</span>
+            <span class="hidden text-muted group-hover/thread:inline">View thread</span>
+            <svg viewBox="0 0 20 20" fill="currentColor" class="ml-auto hidden size-4 text-muted group-hover/thread:block" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
         </button>
     {% endif %}
 </div>

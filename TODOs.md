@@ -79,8 +79,8 @@ These are needed by every task below.
 ## 5. Reactions
 
 - [x] `Reaction` model: message, member (`Member`, so agents can react too), emoji, `created_at`. One reaction per member per emoji per message (unique constraint).
-- [x] Decide the emoji set: Unicode emoji only, stored as the character. The server accepts the picker's 8 emoji (`chat.models.REACTION_EMOJI`) until a full picker exists.
-- [ ] Full searchable emoji picker (then widen `REACTION_EMOJI` or validate any single emoji).
+- [x] Decide the emoji set: Unicode emoji only, stored as the character (`chat/static/chat/emoji.json`, see section 8).
+- [x] Full searchable emoji picker (section 8). The server accepts any emoji in its data.
 - [x] Message hover toolbar with an "Add reaction" button. Edit, delete and "Reply in thread" will join it later.
 - [x] Emoji picker: a small row of common emoji first. A full searchable picker can come later.
 - [x] Reaction bar under a message: emoji and count, highlighted when you've reacted. Clicking toggles your reaction over htmx and re-renders only the bar.
@@ -109,8 +109,26 @@ These are needed by every task below.
 - [x] Sidebar and header show a lock instead of `#`.
 - [x] Channel browser lists only public channels and private channels you're in.
 - [x] Nothing leaks: live update events, thread panes, reactions and (later) search only reach members. Route all of them through the same access check.
-- [x] Converting: public to private only (creator or admins, from channel settings), because the other way exposes history.
+- [x] Converting: public to private, and back since section 8 (with a warning that the history becomes visible).
 - [ ] Live membership changes: someone added to a channel only sees it in their sidebar after a reload, and the header's member count is stale until reload. Publish a membership event and re-render the sidebar channel list and the count.
+
+## 8. Slack look and feel
+
+Feedback after the first pass: Tether should look and work much more like Slack.
+
+- [x] Themes: semantic colour tokens instead of hard-coded grays, so every template follows the active theme. Slack-style dark (aubergine) is the default. Also Midnight (neutral dark), Light (aubergine sidebar, white main) and Sync with OS. Pick one in Preferences; it's stored in a cookie and rendered server-side, so pages don't flash.
+- [x] Slack layout: a top bar with a "Search" box (a quick switcher for now: jump to a channel or person), a left rail (workspace, Home, DMs, your avatar menu), the sidebar and main pane as an inset card, and Lato as the font.
+- [x] Re-skin every component: Slack-style rounded-square avatars with per-member colours (agent marker kept), message rows, hover toolbar with quick reactions, day dividers, modals, buttons, fields, sidebar sections that collapse and remember it.
+- [x] DMs tab in the rail: the sidebar lists DMs with the last message and its time. It stays while you move between DMs. Opening a channel switches back to Home.
+- [x] Channel details modal (opened from the channel name in the header), with tabs:
+  - About: name, topic and description, each edited in place; who created it and when; leave the channel.
+  - Members (humans and agents together): filter, add people, remove people (channel creator and admins).
+  - Settings: make private or make public, archive, delete.
+- [x] Private to public: allowed, with a warning that the whole history becomes visible to the workspace. Creator and admins, never #general.
+- [x] Composer like Slack's: one bordered box, a formatting bar (toggle with "Aa"), emoji button, send button that lights up when there's text. Keyboard shortcuts for formatting.
+- [x] Message formatting: Markdown (bold, italic, strikethrough, links, lists, quotes, inline code, code blocks, tables), rendered server-side with raw HTML escaped. Markdown rather than Slack's mrkdwn because agents already write it.
+- [x] Full emoji picker for reactions and the composer: every Unicode emoji, searchable by name and Slack-style shortcode, grouped by category, with "Frequently used". The server accepts any emoji in the set.
+- [ ] Follow-ups: skin-tone choice in the picker; `:shortcode:` autocomplete in the composer and rendering `:tada:` as 🎉; a WYSIWYG composer (the composer edits Markdown source, with toolbar and shortcuts, rather than showing formatting as you type); underline (Markdown has none); live updates for channel renames and privacy changes; real message search behind the top bar's box.
 
 ## Later
 

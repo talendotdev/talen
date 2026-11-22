@@ -14,9 +14,10 @@ from django_htmx.http import HttpResponseClientRedirect, reswap
 
 from chat.access import can_read, is_participant
 from chat.display import decorate
-from chat.forms import ChannelForm, ChannelSettingsForm, MessageForm
+from chat.emoji import is_emoji
+from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
 from chat.live import Event, hub, sse_message
-from chat.models import GENERAL_CHANNEL, REACTION_EMOJI, Conversation, ConversationMember, Message, Reaction
+from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
@@ -42,7 +43,7 @@ def last_conversation_key(workspace_id: int) -> str:
 async def get_conversation(request: WorkspaceRequest, conversation_id: str) -> Conversation:
     """A conversation in the current workspace that the member may read, or 404."""
     conversation = (
-        await Conversation.objects.select_related("workspace")
+        await Conversation.objects.select_related("workspace", "created_by")
         .filter(workspace=request.workspace, public_id=conversation_id)
         .afirst()
     )
@@ -206,7 +207,8 @@ async def mark_read(member: Member, conversation: Conversation) -> None:
 async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]:
     """
     The member's channels (by name) or DMs (most recent first), each with `unread`:
-    someone else posted a top-level message since the member last read it.
+    someone else posted a top-level message since the member last read it. DMs also get
+    `latest`, `latest_body` and `latest_author` (an id) for the DMs tab.
     """
     messages = Message.objects.filter(conversation=OuterRef("pk"), parent=None, deleted_at=None).order_by("-created_at")
     last_read = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("last_read_at")[:1]
@@ -219,6 +221,12 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
             last_read=Subquery(last_read),
         )
     )
+    if kind == Conversation.Kind.DM:
+        # The DMs tab previews each conversation's last message.
+        qs = qs.annotate(
+            latest_body=Subquery(messages.values("body")[:1]),
+            latest_author=Subquery(messages.values("author_id")[:1]),
+        )
     if kind == Conversation.Kind.CHANNEL:
         qs = qs.order_by("name")
     else:
@@ -231,9 +239,18 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
     return conversations
 
 
+SIDEBAR_TAB_KEY = "sidebar_tab"
+SIDEBAR_TABS = ("home", "dms")
+
+
 async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
-    """Context for chat/shell.html: the sidebar, workspace switcher and live connection."""
+    """Context for chat/shell.html: the rail, sidebar, workspace switcher and live connection."""
+    tab = await request.session.aget(SIDEBAR_TAB_KEY, "home")
+    if current is not None and current.is_channel:
+        tab = "home"  # The DMs tab only lists DMs; opening a channel goes back to Home.
+        await request.session.aset(SIDEBAR_TAB_KEY, tab)
     return {
+        "sidebar_tab": tab,
         "workspace": request.workspace,
         "member": request.member,
         "workspaces": await user_workspaces(await request.auser()),
@@ -262,7 +279,9 @@ def publish(request: WorkspaceRequest, kind: str, message: Message) -> None:
 
 @workspace_view
 async def workspace_home(request: WorkspaceRequest) -> HttpResponse:
-    """Open the conversation the member had open last, falling back to #general."""
+    """Open the conversation the member had open last, falling back to #general. `?tab=home` (the rail's Home) also switches the sidebar to Home."""
+    if request.GET.get("tab") == "home":
+        await request.session.aset(SIDEBAR_TAB_KEY, "home")
     conversations = Conversation.objects.select_related("workspace").filter(workspace=request.workspace)
     last_pk = await request.session.aget(last_conversation_key(request.workspace.pk))
     if last_pk and (conversation := await conversations.filter(pk=last_pk).afirst()):
@@ -300,6 +319,10 @@ async def conversation_view(
         messages=messages,
         has_more=has_more,
         member_count=await conversation.memberships.acount(),
+        header_members=[
+            cm.member
+            async for cm in conversation.memberships.select_related("member").order_by("joined_at")[:3]
+        ],
     )
     if thread:
         context.update(await thread_context(thread))
@@ -387,7 +410,11 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
     await mark_read(request.member, conversation)
     publish(request, "message.created", message)
     await decorate_one(message)
-    return render(request, "chat/conversation.html#message_list", {**context, "messages": [message]})
+    response = render(request, "chat/conversation.html#message_list", {**context, "messages": [message]})
+    if not conversation.is_channel and await request.session.aget(SIDEBAR_TAB_KEY) == "dms":
+        # Refresh the DMs tab's preview of this conversation. Live events skip the sender's page.
+        response.content += (await render_dm_lists(request, request.member, conversation, panel_only=True)).encode()
+    return response
 
 
 def render_message(request, message: Message, conversation: Conversation, member: Member, **flags) -> HttpResponse:
@@ -519,7 +546,7 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
                     workspace=request.workspace,
                     creator=request.member,
                     name=name,
-                    topic=form.cleaned_data["topic"],
+                    description=form.cleaned_data["description"],
                     is_private=form.cleaned_data["is_private"],
                 )
             except IntegrityError:
@@ -533,35 +560,6 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     return render(request, template, {"form": form, "workspace": request.workspace})
 
 
-@workspace_view
-async def channel_settings(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """Modal (htmx only): rename, change the topic, archive or delete a channel."""
-    if not request.htmx:
-        return redirect("chat:workspace_home", slug=request.workspace.slug)
-    channel = await get_conversation(request, conversation_id)
-    if not can(request.member, Action.EDIT_CHANNEL, channel):
-        return HttpResponseForbidden("Only the channel's creator and admins can change it.")
-    form = ChannelSettingsForm(request.POST or None, channel=channel)
-    if request.method == "POST" and form.is_valid():
-        name = form.cleaned_data["name"]
-        taken = (
-            Conversation.objects.filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=name)
-            .exclude(pk=channel.pk)
-        )
-        if await taken.aexists():
-            form.add_error("name", f"#{name} already exists.")
-        else:
-            channel.name, channel.topic = name, form.cleaned_data["topic"]
-            await channel.asave(update_fields=["name", "topic"])
-            return HttpResponseClientRedirect(channel.get_absolute_url())
-    template = "chat/channel_settings.html#form" if request.method == "POST" else "chat/channel_settings.html"
-    return render(
-        request,
-        template,
-        {"form": form, "workspace": request.workspace, "channel": channel, "member": request.member},
-    )
-
-
 @require_POST
 @workspace_view
 async def channel_archive(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
@@ -571,7 +569,7 @@ async def channel_archive(request: WorkspaceRequest, conversation_id: str) -> Ht
         return HttpResponseForbidden("You can't archive this channel.")
     channel.archived_at = None if channel.archived_at else timezone.now()
     await channel.asave(update_fields=["archived_at"])
-    return redirect(channel)
+    return redirect(channel)  # Posted as a plain form, from the details modal or the archived banner.
 
 
 @require_POST
@@ -587,40 +585,148 @@ async def channel_delete(request: WorkspaceRequest, conversation_id: str) -> Htt
     return redirect(await get_general(request))
 
 
-async def channel_members_context(request: WorkspaceRequest, channel: Conversation) -> dict:
+# Channel details ------------------------------------------------------------------------------
+# One modal with About, Members and Settings tabs (chat/channel_details.html). Switching tabs
+# re-renders the modal's contents (#channel-details) inside the open dialog.
+
+DETAILS_TABS = ("about", "members", "settings")
+
+
+async def channel_or_404(request: WorkspaceRequest, conversation_id: str) -> Conversation:
+    channel = await get_conversation(request, conversation_id)
+    if not channel.is_channel:
+        raise Http404
+    return channel
+
+
+async def details_context(request: WorkspaceRequest, channel: Conversation, tab: str, *, adding: bool = False) -> dict:
+    member = request.member
+    allowed = {
+        "edit": can(member, Action.EDIT_CHANNEL, channel),
+        "privacy": can(member, Action.CHANGE_PRIVACY, channel),
+        "archive": can(member, Action.ARCHIVE_CHANNEL, channel),
+        "delete": can(member, Action.DELETE_CHANNEL, channel),
+        "remove": can(member, Action.REMOVE_FROM_CHANNEL, channel) and not channel.archived_at,
+    }
+    show_settings = allowed["privacy"] or allowed["archive"] or allowed["delete"]
+    if tab not in DETAILS_TABS or (tab == "settings" and not show_settings):
+        tab = "about"
     members = [
         cm.member
         async for cm in channel.memberships.select_related("member").order_by("-member__kind", "member__display_name")
     ]
+    can_add = channel.is_member and not channel.archived_at
     addable = []
-    if channel.is_member and not channel.archived_at:
+    if tab == "members" and adding and can_add:
         addable = [
             m
             async for m in request.workspace.members.filter(deactivated_at=None)
             .exclude(conversation_memberships__conversation=channel)
             .order_by("-kind", "display_name")
         ]
-    return {"workspace": request.workspace, "channel": channel, "member": request.member, "members": members, "addable": addable}
+    return {
+        "workspace": request.workspace,
+        "channel": channel,
+        "member": member,
+        "tab": tab,
+        "allowed": allowed,
+        "show_settings": show_settings,
+        "members": members,
+        "can_add": can_add,
+        "adding": adding and can_add,
+        "addable": addable,
+        "can_leave": channel.is_member
+        and channel.name != GENERAL_CHANNEL
+        and not (channel.is_private and len(members) <= 1),
+    }
+
+
+def render_details(request, context: dict) -> HttpResponse:
+    # A tab switch (or an add or remove) replaces the open modal's contents, not the dialog.
+    template = "chat/channel_details.html#panel" if request.htmx.target == "channel-details" else "chat/channel_details.html"
+    return render(request, template, context)
 
 
 @workspace_view
-async def channel_members(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """Modal (htmx only): who's in a channel, and for its members, adding people."""
+async def channel_details(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """The channel details modal (htmx only). `?tab=about|members|settings`, `&add=1` to add people."""
     if not request.htmx:
         return redirect("chat:workspace_home", slug=request.workspace.slug)
-    channel = await get_conversation(request, conversation_id)
-    if not channel.is_channel:
+    channel = await channel_or_404(request, conversation_id)
+    context = await details_context(
+        request, channel, request.GET.get("tab", "about"), adding=request.GET.get("add") == "1"
+    )
+    return render_details(request, context)
+
+
+@require_http_methods(["GET", "POST"])
+@workspace_view
+async def channel_field(request: WorkspaceRequest, conversation_id: str, field: str) -> HttpResponse:
+    """
+    Edit the channel's name, topic or description in place, in the About tab (htmx only).
+    GET: the field's form (`?show=1`: its display row, to cancel). POST: save, then return the
+    row, plus the updated header and sidebar entry out of band.
+    """
+    if field not in CHANNEL_FIELDS or not request.htmx:
         raise Http404
-    return render(request, "chat/channel_members.html", await channel_members_context(request, channel))
+    channel = await channel_or_404(request, conversation_id)
+    editable = can(request.member, Action.EDIT_CHANNEL, channel) and not (
+        field == "name" and channel.name == GENERAL_CHANNEL
+    )
+    context = {"workspace": request.workspace, "channel": channel, "member": request.member, "field": field}
+    if request.method == "GET" and request.GET.get("show"):
+        return render(request, "chat/channel_details.html#about_row", {**context, "allowed": {"edit": editable}})
+    if not editable:
+        return HttpResponseForbidden("Only the channel's creator and admins can change it.")
+
+    form = ChannelFieldForm(request.POST or None, channel=channel, field=field)
+    if request.method == "POST" and form.is_valid():
+        value = form.cleaned_data[field]
+        taken = (
+            field == "name"
+            and await Conversation.objects.filter(
+                workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=value
+            )
+            .exclude(pk=channel.pk)
+            .aexists()
+        )
+        if taken:
+            form.add_error(field, f"#{value} already exists.")
+        else:
+            setattr(channel, field, value)
+            await channel.asave(update_fields=[field])
+            return render(
+                request, "chat/channel_details.html#field_saved", {**context, "allowed": {"edit": True}, "oob": True}
+            )
+    return render(request, "chat/channel_details.html#about_form", {**context, "form": form})
+
+
+@require_POST
+@workspace_view
+async def channel_privacy(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """
+    `private=1` makes the channel private: only its current members keep access. `private=0`
+    makes it public, which shows its whole history to everyone in the workspace.
+    """
+    channel = await channel_or_404(request, conversation_id)
+    if not can(request.member, Action.CHANGE_PRIVACY, channel):
+        return HttpResponseForbidden("You can't change this channel.")
+    make_private = request.POST.get("private") == "1"
+    if make_private and not channel.is_member:
+        return HttpResponseForbidden("Join the channel first, or you'd lose access to it.")
+    if channel.is_private != make_private:
+        channel.is_private = make_private
+        await channel.asave(update_fields=["is_private"])
+    if request.htmx:
+        return HttpResponseClientRedirect(channel.get_absolute_url())
+    return redirect(channel)
 
 
 @require_POST
 @workspace_view
 async def channel_add(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Add a workspace member to the channel. Only the channel's own members can add people."""
-    channel = await get_conversation(request, conversation_id)
-    if not channel.is_channel:
-        raise Http404
+    channel = await channel_or_404(request, conversation_id)
     if refusal := write_refusal(channel):
         return refusal
     try:
@@ -628,20 +734,24 @@ async def channel_add(request: WorkspaceRequest, conversation_id: str) -> HttpRe
     except (ValueError, Member.DoesNotExist):
         return HttpResponseBadRequest("Unknown member.")
     await ConversationMember.objects.aget_or_create(conversation=channel, member=target)
-    return render(request, "chat/channel_members.html#body", await channel_members_context(request, channel))
+    return render_details(request, await details_context(request, channel, "members", adding=True))
 
 
 @require_POST
 @workspace_view
-async def channel_make_private(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """One way: a private channel can't go public, because that would expose its history."""
-    channel = await get_conversation(request, conversation_id)
-    if not can(request.member, Action.ARCHIVE_CHANNEL, channel):  # Creator or admin; never #general.
-        return HttpResponseForbidden("You can't change this channel.")
-    if not channel.is_private:
-        channel.is_private = True
-        await channel.asave(update_fields=["is_private"])
-    return redirect(channel)
+async def channel_remove(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Remove someone from the channel (its creator and admins). To remove yourself, leave."""
+    channel = await channel_or_404(request, conversation_id)
+    if not can(request.member, Action.REMOVE_FROM_CHANNEL, channel) or channel.archived_at:
+        return HttpResponseForbidden("Only the channel's creator and admins can remove people.")
+    try:
+        target_id = int(request.POST.get("member", ""))
+    except ValueError:
+        return HttpResponseBadRequest("Unknown member.")
+    if target_id == request.member.pk:
+        return HttpResponseBadRequest("Leave the channel instead.")
+    await ConversationMember.objects.filter(conversation=channel, member_id=target_id).adelete()
+    return render_details(request, await details_context(request, channel, "members"))
 
 
 # Reactions -----------------------------------------------------------------------------------
@@ -658,7 +768,7 @@ async def react_view(request: WorkspaceRequest, conversation_id: str, message_id
     if message.deleted_at:
         return HttpResponseForbidden("This message was deleted.")
     emoji = request.POST.get("emoji", "")
-    if emoji not in REACTION_EMOJI:
+    if not is_emoji(emoji):
         return HttpResponseBadRequest("Unsupported emoji.")
     removed, _ = await Reaction.objects.filter(message=message, member=request.member, emoji=emoji).adelete()
     if not removed:
@@ -702,6 +812,45 @@ async def dm_start(request: WorkspaceRequest) -> HttpResponse:
     dm = await sync_to_async(get_or_create_dm)(request.member, other)
     dm.workspace = request.workspace
     return redirect(dm)
+
+
+@workspace_view
+async def dms_home(request: WorkspaceRequest) -> HttpResponse:
+    """The rail's DMs tab: the sidebar lists DMs. Opens the most recent DM, if there is one."""
+    await request.session.aset(SIDEBAR_TAB_KEY, "dms")
+    dms = await sidebar_conversations(request.member, Conversation.Kind.DM)
+    if dms:
+        return redirect(dms[0])
+    context = await shell_context(request)
+    return render(request, "chat/dms_empty.html", context)
+
+
+# Quick switcher ------------------------------------------------------------------------------
+
+
+@workspace_view
+async def switcher(request: WorkspaceRequest) -> HttpResponse:
+    """
+    The top bar's search (htmx only): jump to a channel or a person. Lists the channels the
+    member can read (not archived) and everyone they can DM, filtered as you type in the browser.
+    """
+    if not request.htmx:
+        return redirect("chat:workspace_home", slug=request.workspace.slug)
+    joined = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=request.member)
+    channels = [
+        c
+        async for c in Conversation.objects.select_related("workspace")
+        .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, archived_at=None)
+        .annotate(joined=Subquery(joined.values("pk")[:1]))
+        .filter(Q(is_private=False) | Q(joined__isnull=False))
+        .order_by(F("joined").asc(nulls_last=True), "name")
+    ]
+    members = [m async for m in request.workspace.members.filter(deactivated_at=None).order_by("-kind", "display_name")]
+    return render(
+        request,
+        "chat/switcher.html",
+        {"workspace": request.workspace, "member": request.member, "channels": channels, "members": members},
+    )
 
 
 # Live updates --------------------------------------------------------------------------------
@@ -801,7 +950,11 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         if event.kind == "message.created":
             await mark_read(viewer, conversation)
             html = render_to_string("chat/conversation.html#message_list", {**context, "messages": [message]}, request)
-            return f'<div hx-swap-oob="beforeend:#messages">{html}</div>'
+            html = f'<div hx-swap-oob="beforeend:#messages">{html}</div>'
+            if not conversation.is_channel:
+                # The DMs tab previews the last message (dropped by tether.js if it isn't shown).
+                html += await render_dm_lists(request, viewer, open_conversation, panel_only=True)
+            return html
         message.day_label = None
         return render_to_string("chat/message.html", {**context, "message": message, "oob": True}, request)
 
@@ -809,11 +962,7 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
     if event.kind != "message.created" or not await is_participant(viewer, conversation):
         return ""
     if not conversation.is_channel:
-        # Re-render the whole DM list: it re-sorts by activity, and a DM may be new to the viewer.
-        dms = await sidebar_conversations(viewer, Conversation.Kind.DM)
-        return render_to_string(
-            "chat/shell.html#dm_list", {"dms": dms, "current": open_conversation, "member": viewer, "oob": True}, request
-        )
+        return await render_dm_lists(request, viewer, open_conversation)
     if message.author_id == viewer.pk:
         return ""
     conversation.unread = True
@@ -822,6 +971,25 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         {"channel": conversation, "current": open_conversation, "oob": True},
         request,
     )
+
+
+async def render_dm_lists(request, viewer: Member, open_conversation, *, panel_only: bool = False) -> str:
+    """
+    Both DM lists, out of band: the Home sidebar's and the DMs tab's (only one is on the page;
+    tether.js drops the other). Whole lists, because they re-sort by activity and a DM may be
+    new to the viewer.
+    """
+    context = {
+        "workspace": request.workspace,
+        "dms": await sidebar_conversations(viewer, Conversation.Kind.DM),
+        "current": open_conversation,
+        "member": viewer,
+        "oob": True,
+    }
+    html = render_to_string("chat/shell.html#dm_panel", context, request)
+    if not panel_only:
+        html += render_to_string("chat/shell.html#dm_list", context, request)
+    return html
 
 
 async def render_summary(request, parent_id: int, conversation: Conversation, viewer: Member) -> str:

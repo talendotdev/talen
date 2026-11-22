@@ -1,0 +1,5 @@
+{# A tab in the channel details modal (chat/channel_details.html). #}
+<c-vars name current />
+<button type="button" role="tab" aria-selected="{% if name == current %}true{% else %}false{% endif %}"
+    hx-get="{% url 'chat:channel_details' workspace.slug channel.public_id %}?tab={{ name }}" hx-target="#channel-details" hx-swap="outerHTML"
+    class="-mb-px border-b-2 pb-2.5 font-bold transition-colors {% if name == current %}border-fg-strong text-fg-strong{% else %}border-transparent text-muted hover:text-fg-strong{% endif %}">{{ slot }}</button>

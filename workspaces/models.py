@@ -104,3 +104,21 @@ class Member(models.Model):
     def initials(self) -> str:
         parts = self.display_name.split()
         return "".join(p[0] for p in parts[:2]).upper() or "?"
+
+    @property
+    def avatar_color(self) -> str:
+        """Background and text classes for the initials avatar, fixed per member (Slack-style)."""
+        return AVATAR_COLORS[(self.pk or 0) % len(AVATAR_COLORS)]
+
+
+# Full class names, so Tailwind finds them when it scans this file.
+AVATAR_COLORS = [
+    "bg-[#e8912d] text-white",
+    "bg-[#2bac76] text-white",
+    "bg-[#1d9bd1] text-white",
+    "bg-[#e01e5a] text-white",
+    "bg-[#9f6bd8] text-white",
+    "bg-[#de4e2b] text-white",
+    "bg-[#3aa3a3] text-white",
+    "bg-[#c0457e] text-white",
+]

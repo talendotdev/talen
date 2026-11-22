@@ -4,15 +4,15 @@ Django renders the widget (keeping its attrs), and the wrapper styles it through
 {% endcomment %}
 <c-vars field />
 <div class="space-y-1.5">
-    <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-gray-800">{{ field.label }}</label>
-    <div class="[&_input]:block [&_input]:w-full [&_input]:rounded-md [&_input]:border-0 [&_input]:bg-white [&_input]:px-3 [&_input]:py-2 [&_input]:text-sm [&_input]:text-gray-900 [&_input]:shadow-sm [&_input]:ring-1 [&_input]:ring-inset [&_input]:placeholder:text-gray-400 [&_input]:focus:ring-2 [&_input]:focus:ring-indigo-600 [&_input]:focus:outline-none
-        {% if field.errors %}[&_input]:ring-red-500{% else %}[&_input]:ring-gray-300{% endif %}">
+    <label for="{{ field.id_for_label }}" class="block text-[15px] font-bold text-fg-strong">{{ field.label }}</label>
+    <div class="[&_:is(input,textarea)]:block [&_:is(input,textarea)]:w-full [&_:is(input,textarea)]:rounded-lg [&_:is(input,textarea)]:border [&_:is(input,textarea)]:bg-input [&_:is(input,textarea)]:px-3 [&_:is(input,textarea)]:py-2 [&_:is(input,textarea)]:text-[15px] [&_:is(input,textarea)]:text-fg-strong [&_:is(input,textarea)]:placeholder:text-subtle [&_:is(input,textarea)]:focus:border-focus [&_:is(input,textarea)]:focus:ring-2 [&_:is(input,textarea)]:focus:ring-focus/30 [&_:is(input,textarea)]:focus:outline-none [&_textarea]:resize-y [&_input:disabled]:opacity-60
+        {% if field.errors %}[&_:is(input,textarea)]:border-danger{% else %}[&_:is(input,textarea)]:border-line-strong{% endif %}">
         {{ field }}
     </div>
     {% for error in field.errors %}
-        <p class="text-sm text-red-600">{{ error }}</p>
+        <p class="text-sm text-danger">{{ error }}</p>
     {% endfor %}
     {% if field.help_text %}
-        <div class="text-xs text-gray-500 [&_li]:mt-0.5 [&_ul]:list-disc [&_ul]:pl-4">{{ field.help_text }}</div>
+        <div class="text-[13px] text-muted [&_li]:mt-0.5 [&_ul]:list-disc [&_ul]:pl-4">{{ field.help_text }}</div>
     {% endif %}
 </div>

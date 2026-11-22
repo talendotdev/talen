@@ -1,0 +1,11 @@
+{% comment %}
+A tab in the left rail: <c-rail-item href="…" label="Home" active="true"> svg paths </c-rail-item>
+The slot is the icon's SVG path(s) on a 20×20 grid.
+{% endcomment %}
+<c-vars href label active="" />
+<a href="{{ href }}" {% if active %}aria-current="page"{% endif %} class="group/rail flex flex-col items-center gap-1 text-[11px] font-bold text-frame-fg">
+    <span class="inline-flex size-9 items-center justify-center rounded-lg transition-colors {% if active %}bg-frame-fg/25{% else %}group-hover/rail:bg-frame-hover{% endif %}">
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true">{{ slot }}</svg>
+    </span>
+    {{ label }}
+</a>

@@ -1,10 +1,10 @@
 {% comment %}A labelled checkbox for a BooleanField: <c-checkbox :field="form.is_private" />{% endcomment %}
 <c-vars field />
 <div class="flex items-start gap-3">
-    <div class="flex h-5 items-center [&_input]:size-4 [&_input]:rounded [&_input]:border-gray-300 [&_input]:accent-indigo-600">{{ field }}</div>
+    <div class="flex h-5 items-center [&_input]:size-4 [&_input]:rounded [&_input]:accent-accent">{{ field }}</div>
     <div>
-        <label for="{{ field.id_for_label }}" class="text-sm font-medium text-gray-800">{{ field.label }}</label>
-        {% if field.help_text %}<p class="text-xs text-gray-500">{{ field.help_text }}</p>{% endif %}
-        {% for error in field.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+        <label for="{{ field.id_for_label }}" class="text-[15px] font-bold text-fg-strong">{{ field.label }}</label>
+        {% if field.help_text %}<p class="text-sm text-muted">{{ field.help_text }}</p>{% endif %}
+        {% for error in field.errors %}<p class="text-sm text-danger">{{ error }}</p>{% endfor %}
     </div>
 </div>

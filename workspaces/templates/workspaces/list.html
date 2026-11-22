@@ -7,9 +7,9 @@
     <ul class="-mx-2 space-y-1">
         {% for workspace in workspaces %}
             <li>
-                <a href="{{ workspace.get_absolute_url }}" class="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-gray-50">
-                    <span class="inline-flex size-9 items-center justify-center rounded-md bg-gray-900 text-sm font-semibold text-white">{{ workspace.name|first|upper }}</span>
-                    <span class="text-sm font-medium text-gray-900">{{ workspace.name }}</span>
+                <a href="{{ workspace.get_absolute_url }}" class="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-hover">
+                    <span class="inline-flex size-9 items-center justify-center rounded-md bg-badge text-sm font-semibold text-fg-strong">{{ workspace.name|first|upper }}</span>
+                    <span class="text-[15px] font-bold text-fg-strong">{{ workspace.name }}</span>
                 </a>
             </li>
         {% endfor %}
@@ -18,7 +18,7 @@
     <c-slot name="footer">
         <form method="post" action="{% url 'accounts:logout' %}">
             {% csrf_token %}
-            <button type="submit" class="font-medium text-gray-600 hover:text-gray-900">Log out</button>
+            <button type="submit" class="font-medium text-muted hover:text-fg-strong">Log out</button>
         </form>
     </c-slot>
 </c-centered-card>

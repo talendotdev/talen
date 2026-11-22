@@ -8,3 +8,229 @@
   * the scope of this path.
   */
 @source "../../../**/*.{html,py,js}";
+
+/* `dark:` follows the active theme's scheme (tether/themes.py), not the OS. */
+@custom-variant dark (&:where([data-scheme="dark"], [data-scheme="dark"] *));
+
+/* Lato, as in Slack. Latin subset, served from theme/static/fonts. */
+@font-face { font-family: "Lato"; font-style: normal; font-weight: 400; font-display: swap; src: url("../../fonts/lato-400.woff2") format("woff2"); }
+@font-face { font-family: "Lato"; font-style: italic; font-weight: 400; font-display: swap; src: url("../../fonts/lato-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Lato"; font-style: normal; font-weight: 700; font-display: swap; src: url("../../fonts/lato-700.woff2") format("woff2"); }
+@font-face { font-family: "Lato"; font-style: normal; font-weight: 900; font-display: swap; src: url("../../fonts/lato-900.woff2") format("woff2"); }
+
+@theme {
+  --font-sans: "Lato", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
+
+/*
+ * Semantic colours. Templates use these (`bg-app`, `text-muted`, `border-line`…) instead of
+ * fixed grays, so every theme below restyles the whole app. `inline` makes the utilities
+ * reference the variables, so they change with [data-theme] at runtime and still take
+ * opacity modifiers (`bg-accent/20`).
+ */
+@theme inline {
+  /* The window frame: top bar and left rail. */
+  --color-frame: var(--frame);
+  --color-frame-fg: var(--frame-fg);
+  --color-frame-muted: var(--frame-muted);
+  --color-frame-hover: var(--frame-hover);
+  --color-frame-input: var(--frame-input);
+  /* The channel sidebar. */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-strong: var(--sidebar-strong);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-fg: var(--sidebar-active-fg);
+  --color-sidebar-line: var(--sidebar-line);
+  /* The main pane, threads, modals and menus. */
+  --color-app: var(--app);
+  --color-fg: var(--fg);
+  --color-fg-strong: var(--fg-strong);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-hover: var(--hover);
+  --color-raised: var(--raised);
+  --color-input: var(--input);
+  --color-badge: var(--badge);
+  --color-highlight: var(--highlight);
+  --color-code: var(--code);
+  --color-code-fg: var(--code-fg);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-link: var(--link);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-focus: var(--focus);
+}
+
+/* Aubergine dark, the default (also what "Sync with OS" uses in dark mode). */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --frame: #2c1830;
+  --frame-fg: #ffffff;
+  --frame-muted: rgb(255 255 255 / 0.7);
+  --frame-hover: rgb(255 255 255 / 0.12);
+  --frame-input: rgb(255 255 255 / 0.14);
+  --sidebar: #1f1424;
+  --sidebar-fg: rgb(255 255 255 / 0.7);
+  --sidebar-strong: #ffffff;
+  --sidebar-hover: rgb(255 255 255 / 0.07);
+  --sidebar-active: rgb(255 255 255 / 0.2);
+  --sidebar-active-fg: #ffffff;
+  --sidebar-line: rgb(255 255 255 / 0.1);
+  --app: #1a1d21;
+  --fg: #d1d2d3;
+  --fg-strong: #f8f8f8;
+  --muted: #ababad;
+  --subtle: #8a8b8d;
+  --line: #35373b;
+  --line-strong: #565856;
+  --hover: #222529;
+  --raised: #222529;
+  --input: #1a1d21;
+  --badge: #35373b;
+  --highlight: rgb(242 199 68 / 0.12);
+  --code: #222529;
+  --code-fg: #e8912d;
+  --accent: #007a5a;
+  --accent-hover: #148567;
+  --accent-fg: #ffffff;
+  --link: #1d9bd1;
+  --danger: #e01e5a;
+  --danger-hover: #c41a4f;
+  --focus: #1d9bd1;
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --frame: #0b0c0e;
+  --frame-fg: #ffffff;
+  --frame-muted: rgb(255 255 255 / 0.65);
+  --frame-hover: rgb(255 255 255 / 0.1);
+  --frame-input: rgb(255 255 255 / 0.1);
+  --sidebar: #131417;
+  --sidebar-fg: rgb(255 255 255 / 0.65);
+  --sidebar-strong: #ffffff;
+  --sidebar-hover: rgb(255 255 255 / 0.06);
+  --sidebar-active: #1164a3;
+  --sidebar-active-fg: #ffffff;
+  --sidebar-line: rgb(255 255 255 / 0.08);
+  --app: #1a1d21;
+  --fg: #d1d2d3;
+  --fg-strong: #f8f8f8;
+  --muted: #ababad;
+  --subtle: #8a8b8d;
+  --line: #35373b;
+  --line-strong: #565856;
+  --hover: #222529;
+  --raised: #222529;
+  --input: #1a1d21;
+  --badge: #35373b;
+  --highlight: rgb(242 199 68 / 0.12);
+  --code: #222529;
+  --code-fg: #e8912d;
+  --accent: #007a5a;
+  --accent-hover: #148567;
+  --accent-fg: #ffffff;
+  --link: #1d9bd1;
+  --danger: #e01e5a;
+  --danger-hover: #c41a4f;
+  --focus: #1d9bd1;
+}
+
+/* Slack's classic look: aubergine sidebar, white main pane. */
+[data-theme="light"] {
+  color-scheme: light;
+  --frame: #350d36;
+  --frame-fg: #ffffff;
+  --frame-muted: rgb(255 255 255 / 0.75);
+  --frame-hover: rgb(255 255 255 / 0.14);
+  --frame-input: rgb(255 255 255 / 0.18);
+  --sidebar: #3f0e40;
+  --sidebar-fg: rgb(255 255 255 / 0.72);
+  --sidebar-strong: #ffffff;
+  --sidebar-hover: rgb(0 0 0 / 0.18);
+  --sidebar-active: #1164a3;
+  --sidebar-active-fg: #ffffff;
+  --sidebar-line: rgb(255 255 255 / 0.12);
+  --app: #ffffff;
+  --fg: #1d1c1d;
+  --fg-strong: #1d1c1d;
+  --muted: #616061;
+  --subtle: #868686;
+  --line: #dddddd;
+  --line-strong: #bbbabb;
+  --hover: #f8f8f8;
+  --raised: #ffffff;
+  --input: #ffffff;
+  --badge: #e8e8e8;
+  --highlight: rgb(242 199 68 / 0.18);
+  --code: #f8f8f8;
+  --code-fg: #c01343;
+  --accent: #007a5a;
+  --accent-hover: #148567;
+  --accent-fg: #ffffff;
+  --link: #1264a3;
+  --danger: #e01e5a;
+  --danger-hover: #c41a4f;
+  --focus: #1264a3;
+}
+
+@layer base {
+  html {
+    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+/*
+ * Rendered message Markdown (chat/markdown.py). The HTML is generated, so it can't carry
+ * utility classes: style it here, scoped to .message-body.
+ */
+@layer components {
+  .message-body {
+    overflow-wrap: anywhere;
+    & :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) + :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) {
+      margin-top: 0.25rem;
+    }
+    & a { color: var(--link); }
+    & a:hover { text-decoration: underline; }
+    & strong { font-weight: 700; color: var(--fg-strong); }
+    & :where(h1, h2, h3, h4, h5, h6) { font-weight: 700; color: var(--fg-strong); }
+    & h1 { font-size: 1.25rem; }
+    & h2 { font-size: 1.125rem; }
+    & ul { list-style: disc; padding-left: 1.75rem; }
+    & ol { list-style: decimal; padding-left: 1.75rem; }
+    & li > :where(ul, ol) { margin-top: 0; }
+    & blockquote { border-left: 4px solid var(--line-strong); padding-left: 0.75rem; }
+    & code {
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      background: var(--code);
+      color: var(--code-fg);
+      padding: 0.0625rem 0.1875rem;
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+    }
+    & pre {
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--code);
+      padding: 0.5rem;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      font-family: var(--font-mono);
+      & code { border: 0; background: none; padding: 0; color: var(--fg); font-size: inherit; }
+    }
+    & table { border-collapse: collapse; display: block; overflow-x: auto; }
+    & :where(th, td) { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
+    & th { font-weight: 700; background: var(--hover); }
+    & hr { border-color: var(--line); margin: 0.5rem 0; }
+  }
+}

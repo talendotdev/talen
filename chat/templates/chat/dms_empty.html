@@ -1,0 +1,10 @@
+{% extends "chat/shell.html" %}
+{# The DMs tab when the member has no DMs yet (chat.views.dms_home). #}
+{% block title %}Direct messages · {{ workspace.name }}{% endblock %}
+{% block main %}
+<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+    <h1 class="text-[22px] font-black text-fg-strong">No direct messages yet</h1>
+    <p class="max-w-sm text-[15px] text-muted">Talk one-to-one with anyone in {{ workspace.name }}, humans and agents alike.</p>
+    <c-button hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root">New message</c-button>
+</div>
+{% endblock %}

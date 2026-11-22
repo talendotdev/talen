@@ -1,127 +1,244 @@
 {% extends "base.html" %}
-{% load permissions %}
+{% load permissions static %}
 {% comment %}
-The workspace layout: sidebar, main pane (block `main`) and a thread pane slot.
-Context comes from chat.views.shell_context.
-On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox toggle.
+The workspace layout, after Slack's: a top bar (search), the rail (workspace, Home, DMs, you),
+and an inset card with the sidebar, the main pane (block `main`) and a thread pane slot.
+Context comes from chat.views.shell_context. `sidebar_tab` picks the sidebar: "home" (channels
+and DMs) or "dms" (DMs with their last message).
+On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only checkbox toggle.
 {% endcomment %}
 
-{% block body_class %}h-dvh overflow-hidden bg-white{% endblock %}
+{% block body_class %}h-dvh overflow-hidden{% endblock %}
 
 {# The client id ties this page's htmx requests to its live connection (chat.views.CLIENT_HEADER). #}
 {% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}", "X-Tether-Client": "{{ client_id }}"}{% endblock %}
 
 {% block content %}
-<div class="flex h-dvh">
-    <input type="checkbox" id="nav-toggle" class="peer sr-only" aria-label="Show navigation">
+<div class="group/nav flex h-dvh flex-col bg-frame text-frame-fg">
+    <input type="checkbox" id="nav-toggle" class="sr-only" aria-label="Show navigation">
 
-    <aside class="fixed inset-y-0 left-0 z-30 flex w-72 -translate-x-full flex-col bg-gray-950 text-gray-300 transition-transform peer-checked:translate-x-0 md:static md:w-64 md:translate-x-0">
-        <details class="group relative border-b border-white/10" data-menu>
-            <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-white/5">
-                <span class="inline-flex size-8 items-center justify-center rounded-md bg-white text-sm font-bold text-gray-950">{{ workspace.name|first|upper }}</span>
-                <span class="min-w-0 flex-1 truncate font-semibold text-white">{{ workspace.name }}</span>
-                <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 text-gray-400 transition group-open:rotate-180" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
-            </summary>
-            <div class="absolute inset-x-2 top-full z-40 mt-1 rounded-lg bg-white p-1 text-gray-700 shadow-lg ring-1 ring-gray-200">
-                <p class="px-3 pt-2 pb-1 text-xs font-medium text-gray-500">Switch workspace</p>
-                {% for other in workspaces %}
-                    <a href="{{ other.get_absolute_url }}" class="flex items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-gray-50 {% if other.pk == workspace.pk %}font-semibold text-gray-900{% endif %}">
-                        <span class="truncate">{{ other.name }}</span>
-                        {% if other.pk == workspace.pk %}<span class="text-indigo-600" aria-label="Current workspace">✓</span>{% endif %}
-                    </a>
-                {% endfor %}
-                <div class="my-1 border-t border-gray-100"></div>
-                <button type="button" hx-get="{% url 'workspaces:members' workspace.slug %}" hx-target="#modal-root"
-                    class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-gray-50">Members</button>
-                {% can member "workspace.rename" as can_settings %}
-                {% if can_settings %}
-                    <button type="button" hx-get="{% url 'workspaces:settings' workspace.slug %}" hx-target="#modal-root"
-                        class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-gray-50">Workspace settings</button>
-                {% endif %}
-                <a href="{% url 'workspaces:new' %}" class="block rounded-md px-3 py-2 text-sm hover:bg-gray-50">Create a workspace</a>
-            </div>
-        </details>
+    {# Top bar #}
+    <header class="flex h-11 shrink-0 items-center gap-2 px-2 md:pl-[70px]">
+        <label for="nav-toggle" class="cursor-pointer rounded-md p-1.5 text-frame-muted hover:bg-frame-hover hover:text-frame-fg md:hidden" aria-label="Show navigation">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path fill-rule="evenodd" d="M2 4.75A.75.75 0 0 1 2.75 4h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 4.75ZM2 10a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 10Zm0 5.25a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z" clip-rule="evenodd"/></svg>
+        </label>
+        <div class="flex flex-1 justify-center">
+            <button type="button" hx-get="{% url 'chat:switcher' workspace.slug %}" hx-target="#modal-root" data-switcher
+                class="flex h-7 w-full max-w-2xl items-center gap-2 rounded-md bg-frame-input px-3 text-[13px] text-frame-muted shadow-inner ring-1 ring-white/10 hover:brightness-110">
+                <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>
+                <span class="truncate">Search {{ workspace.name }}</span>
+                <kbd class="ml-auto hidden font-sans text-[11px] opacity-70 sm:inline">Ctrl K</kbd>
+            </button>
+        </div>
+        <div class="w-9 md:w-16" aria-hidden="true"></div>
+    </header>
 
-        <nav class="flex-1 space-y-6 overflow-y-auto px-2 py-4" aria-label="Conversations">
-            <section>
-                <div class="flex items-center justify-between px-2 pb-1">
-                    <h2 class="text-xs font-semibold tracking-wide text-gray-400 uppercase">Channels</h2>
-                    <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root"
-                        class="rounded p-0.5 text-gray-400 hover:bg-white/10 hover:text-white" aria-label="Create a channel" title="Create a channel">
-                        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
-                    </button>
-                </div>
-                <ul class="space-y-0.5">
-                    {% for channel in channels %}
-                        {# Also rendered alone, out of band, to mark a channel unread live (chat.views.render_event). #}
-                        {% partialdef sidebar_channel inline %}
-                            <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
-                                <c-sidebar-item href="{{ channel.get_absolute_url }}"
-                                    active="{% if channel.pk == current.pk %}true{% endif %}"
-                                    unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}">
-                                    <span class="inline-flex w-4 justify-center text-gray-500"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
-                                </c-sidebar-item>
-                            </li>
-                        {% endpartialdef %}
+    <div class="flex min-h-0 flex-1">
+        {# Left rail #}
+        <nav aria-label="Workspace" class="fixed inset-y-0 left-0 z-40 flex w-[70px] -translate-x-full flex-col items-center gap-4 bg-frame pt-3 pb-4 transition-transform group-has-[#nav-toggle:checked]/nav:translate-x-0 md:static md:translate-x-0 md:pt-0">
+            <details class="relative" data-menu>
+                <summary class="flex size-9 cursor-pointer list-none items-center justify-center rounded-lg bg-frame-fg text-lg font-black text-frame hover:opacity-90" title="{{ workspace.name }}" aria-label="Switch workspace">{{ workspace.name|first|upper }}</summary>
+                <div class="absolute top-0 left-full z-50 ml-2 w-64 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                    <p class="px-4 pt-1 pb-2 text-[13px] font-bold text-muted">Workspaces</p>
+                    {% for other in workspaces %}
+                        <a href="{{ other.get_absolute_url }}" class="flex items-center gap-3 px-4 py-1.5 text-[15px] hover:bg-link hover:text-white">
+                            <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-badge text-sm font-black text-fg-strong">{{ other.name|first|upper }}</span>
+                            <span class="min-w-0 flex-1 truncate {% if other.pk == workspace.pk %}font-bold{% endif %}">{{ other.name }}</span>
+                            {% if other.pk == workspace.pk %}<span aria-label="Current workspace">✓</span>{% endif %}
+                        </a>
                     {% endfor %}
-                    <li>
-                        <button type="button" hx-get="{% url 'chat:channel_browse' workspace.slug %}" hx-target="#modal-root"
-                            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[15px] text-gray-400 hover:bg-white/10 hover:text-white">
-                            <span class="w-4 text-center" aria-hidden="true">⌕</span>Browse channels
-                        </button>
-                    </li>
-                </ul>
-            </section>
-
-            <section>
-                <div class="flex items-center justify-between px-2 pb-1">
-                    <h2 class="text-xs font-semibold tracking-wide text-gray-400 uppercase">Direct messages</h2>
-                    <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root"
-                        class="rounded p-0.5 text-gray-400 hover:bg-white/10 hover:text-white" aria-label="New direct message" title="New direct message">
-                        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
-                    </button>
+                    <div class="my-2 border-t border-line"></div>
+                    <a href="{% url 'workspaces:new' %}" class="block px-4 py-1.5 text-[15px] hover:bg-link hover:text-white">Create a workspace</a>
                 </div>
-                {# Re-rendered out of band when a DM gets a message (chat.views.render_event). #}
-                {% partialdef dm_list inline %}
-                    <ul id="dm-list" class="space-y-0.5" {% if oob %}hx-swap-oob="true"{% endif %}>
-                        {% for dm in dms %}
-                            <li>
-                                <c-sidebar-item href="{{ dm.get_absolute_url }}"
-                                    active="{% if dm.pk == current.pk %}true{% endif %}"
-                                    unread="{% if dm.unread and dm.pk != current.pk %}true{% endif %}">
-                                    <c-avatar :member="dm.partner" size="xs" ring="ring-gray-950" />
-                                    <span class="truncate">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="text-gray-500">(you)</span>{% endif %}</span>
-                                </c-sidebar-item>
-                            </li>
-                        {% empty %}
-                            <li class="px-2 text-sm text-gray-500">No direct messages yet.</li>
-                        {% endfor %}
-                    </ul>
-                {% endpartialdef %}
-            </section>
+            </details>
+
+            <c-rail-item href="{% url 'chat:workspace_home' workspace.slug %}?tab=home" label="Home" active="{% if sidebar_tab == 'home' %}true{% endif %}">
+                <path d="M10.5 2.26a.75.75 0 0 0-1 0l-7 6.25a.75.75 0 1 0 1 1.12l.5-.45v6.07A1.75 1.75 0 0 0 5.75 17h2.5a.75.75 0 0 0 .75-.75V13h2v3.25c0 .41.34.75.75.75h2.5A1.75 1.75 0 0 0 16 15.25V9.18l.5.45a.75.75 0 1 0 1-1.12l-7-6.25Z"/>
+            </c-rail-item>
+            <c-rail-item href="{% url 'chat:dms' workspace.slug %}" label="DMs" active="{% if sidebar_tab == 'dms' %}true{% endif %}">
+                <path d="M3.5 3A2.5 2.5 0 0 0 1 5.5v5A2.5 2.5 0 0 0 3.5 13H4v2.25a.75.75 0 0 0 1.28.53L8.06 13h3.44A2.5 2.5 0 0 0 14 10.5v-5A2.5 2.5 0 0 0 11.5 3h-8Z"/><path d="M15.5 6.5v4a4 4 0 0 1-4 4H9.12l-.6.6A2.5 2.5 0 0 0 10.5 16h1.94l2.28 2.28a.75.75 0 0 0 1.28-.53V16h.5a2.5 2.5 0 0 0 2.5-2.5v-4.5a2.5 2.5 0 0 0-2.5-2.5h-1Z"/>
+            </c-rail-item>
+
+            <div class="flex-1"></div>
+
+            <details class="relative" data-menu>
+                <summary class="flex size-9 cursor-pointer list-none items-center justify-center rounded-full bg-frame-hover text-frame-fg hover:bg-frame-fg/25" title="Create" aria-label="Create">
+                    <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
+                </summary>
+                <div class="absolute bottom-0 left-full z-50 ml-2 w-56 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                    <p class="px-4 pt-1 pb-2 text-[13px] font-bold text-muted">Create</p>
+                    <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Message</button>
+                    <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Channel</button>
+                    <a href="{% url 'workspaces:new' %}" class="block px-4 py-1.5 text-[15px] hover:bg-link hover:text-white">Workspace</a>
+                </div>
+            </details>
+
+            <details class="relative" data-menu>
+                <summary class="cursor-pointer list-none rounded-lg hover:opacity-90" aria-label="Your profile and preferences">
+                    <c-avatar :member="member" ring="ring-frame" />
+                </summary>
+                <div class="absolute bottom-0 left-full z-50 ml-2 w-64 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                    <div class="flex items-center gap-3 px-4 pt-1 pb-3">
+                        <c-avatar :member="member" ring="ring-raised" />
+                        <div class="min-w-0">
+                            <p class="truncate text-[15px] font-black text-fg-strong">{{ member.display_name }}</p>
+                            <p class="text-[13px] text-muted">{{ member.get_role_display }} in {{ workspace.name }}</p>
+                        </div>
+                    </div>
+                    <div class="border-t border-line pt-2"></div>
+                    <button type="button" hx-get="{% url 'accounts:preferences' %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Preferences</button>
+                    <div class="my-2 border-t border-line"></div>
+                    <form method="post" action="{% url 'accounts:logout' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Sign out of {{ workspace.name }}</button>
+                    </form>
+                </div>
+            </details>
         </nav>
 
-        <div class="flex items-center gap-3 border-t border-white/10 px-4 py-3">
-            <c-avatar :member="member" size="sm" ring="ring-gray-950" />
-            <span class="min-w-0 flex-1 truncate text-sm font-medium text-white">{{ member.display_name }}</span>
-            <form method="post" action="{% url 'accounts:logout' %}">
-                {% csrf_token %}
-                <button type="submit" class="rounded px-2 py-1 text-xs text-gray-400 hover:bg-white/10 hover:text-white">Log out</button>
-            </form>
+        {# Backdrop behind the slide-in navigation on narrow screens. #}
+        <label for="nav-toggle" class="fixed inset-0 z-20 hidden bg-black/50 group-has-[#nav-toggle:checked]/nav:block md:hidden" aria-hidden="true"></label>
+
+        {# The inset card: sidebar, main pane and thread pane. #}
+        <div class="flex min-w-0 flex-1 overflow-hidden bg-app text-fg md:mr-1 md:mb-1 md:rounded-lg md:border md:border-white/10">
+            <aside aria-label="Sidebar" class="fixed inset-y-0 left-[70px] z-30 flex w-[min(18rem,calc(100vw-70px))] -translate-x-[calc(100%+70px)] flex-col bg-sidebar text-sidebar-fg transition-transform group-has-[#nav-toggle:checked]/nav:translate-x-0 md:static md:w-64 md:shrink-0 md:translate-x-0 md:border-r md:border-sidebar-line lg:w-72">
+                {% if sidebar_tab == "dms" %}
+                    <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
+                        <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Direct messages</h2>
+                        <c-compose-button />
+                    </div>
+                    <div class="px-3 pb-2">
+                        <label class="sr-only" for="dm-filter">Find a DM</label>
+                        <input id="dm-filter" type="search" placeholder="Find a DM" autocomplete="off" data-filter="#dm-panel-list"
+                            class="block h-8 w-full rounded-md border border-sidebar-line bg-black/20 px-3 text-sm text-sidebar-strong placeholder:text-sidebar-fg focus:border-focus focus:outline-none">
+                    </div>
+                    {# Re-rendered out of band when a DM gets a message (chat.views.render_event). #}
+                    {% partialdef dm_panel inline %}
+                        {% now "Ymd" as today %}
+                        <ul id="dm-panel-list" class="flex-1 overflow-y-auto pb-3" {% if oob %}hx-swap-oob="true"{% endif %}>
+                            {% for dm in dms %}
+                                <li data-filter-text="{{ dm.partner.display_name|lower }}">
+                                    <a href="{{ dm.get_absolute_url }}" {% if dm.pk == current.pk %}aria-current="page"{% endif %}
+                                        class="flex gap-3 border-b border-sidebar-line px-4 py-3 {% if dm.pk == current.pk %}bg-sidebar-active text-sidebar-active-fg{% else %}hover:bg-sidebar-hover{% endif %}">
+                                        <c-avatar :member="dm.partner" ring="ring-sidebar" />
+                                        <span class="min-w-0 flex-1">
+                                            <span class="flex items-baseline gap-2">
+                                                <span class="min-w-0 flex-1 truncate text-[15px] {% if dm.unread and dm.pk != current.pk %}font-black text-sidebar-strong{% else %}font-bold text-sidebar-strong{% endif %}">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">(you)</span>{% endif %}</span>
+                                                {% if dm.latest %}<span class="shrink-0 text-xs opacity-70">{% if dm.latest|date:"Ymd" == today %}{{ dm.latest|time:"g:i A" }}{% else %}{{ dm.latest|date:"M j" }}{% endif %}</span>{% endif %}
+                                            </span>
+                                            <span class="mt-0.5 line-clamp-2 text-[13px] break-words opacity-80">{% if dm.latest_body %}{% if dm.latest_author == member.pk %}You: {% endif %}{{ dm.latest_body|truncatechars:120 }}{% else %}No messages yet{% endif %}</span>
+                                        </span>
+                                    </a>
+                                </li>
+                            {% empty %}
+                                <li class="px-4 py-6 text-sm">No direct messages yet. Start one with the compose button.</li>
+                            {% endfor %}
+                        </ul>
+                    {% endpartialdef %}
+                {% else %}
+                    <div class="flex h-[49px] shrink-0 items-center gap-2 px-2">
+                        <details class="relative min-w-0 flex-1" data-menu>
+                            <summary class="inline-flex max-w-full cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 text-lg font-black text-sidebar-strong hover:bg-sidebar-hover">
+                                <span class="truncate">{{ workspace.name }}</span>
+                                <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+                            </summary>
+                            <div class="absolute top-full left-0 z-40 mt-1 w-64 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                                <div class="flex items-center gap-3 px-4 pt-1 pb-3">
+                                    <span class="inline-flex size-9 items-center justify-center rounded-lg bg-badge text-lg font-black text-fg-strong">{{ workspace.name|first|upper }}</span>
+                                    <span class="min-w-0 truncate text-[15px] font-black text-fg-strong">{{ workspace.name }}</span>
+                                </div>
+                                <div class="border-t border-line pt-2"></div>
+                                <button type="button" hx-get="{% url 'workspaces:members' workspace.slug %}" hx-target="#modal-root"
+                                    class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Members</button>
+                                {% can member "workspace.rename" as can_settings %}
+                                {% if can_settings %}
+                                    <button type="button" hx-get="{% url 'workspaces:settings' workspace.slug %}" hx-target="#modal-root"
+                                        class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Workspace settings</button>
+                                {% endif %}
+                                <button type="button" hx-get="{% url 'accounts:preferences' %}" hx-target="#modal-root"
+                                    class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Preferences</button>
+                            </div>
+                        </details>
+                        <c-compose-button />
+                    </div>
+
+                    <nav class="flex-1 space-y-3 overflow-y-auto px-2 pt-1 pb-4" aria-label="Conversations">
+                        <details open data-remember="sidebar-channels" class="group/section">
+                            <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                <c-section-caret />Channels
+                            </summary>
+                            <ul class="mt-0.5">
+                                {% for channel in channels %}
+                                    {# Also rendered alone, out of band, to mark a channel unread live (chat.views.render_event). #}
+                                    {% partialdef sidebar_channel inline %}
+                                        <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
+                                            <c-sidebar-item href="{{ channel.get_absolute_url }}"
+                                                active="{% if channel.pk == current.pk %}true{% endif %}"
+                                                unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}">
+                                                <span class="inline-flex w-4 shrink-0 justify-center text-base opacity-80"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
+                                            </c-sidebar-item>
+                                        </li>
+                                    {% endpartialdef %}
+                                {% endfor %}
+                                <li>
+                                    <details class="relative" data-menu>
+                                        <summary class="flex h-7 cursor-pointer list-none items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                            <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>Add channels
+                                        </summary>
+                                        <div class="absolute top-full left-2 z-40 mt-1 w-60 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                                            <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root"
+                                                class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Create a new channel</button>
+                                            <button type="button" hx-get="{% url 'chat:channel_browse' workspace.slug %}" hx-target="#modal-root"
+                                                class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Browse channels</button>
+                                        </div>
+                                    </details>
+                                </li>
+                            </ul>
+                        </details>
+
+                        <details open data-remember="sidebar-dms" class="group/section">
+                            <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                <c-section-caret />Direct messages
+                            </summary>
+                            {# Re-rendered out of band when a DM gets a message (chat.views.render_event). #}
+                            {% partialdef dm_list inline %}
+                                <ul id="dm-list" class="mt-0.5" {% if oob %}hx-swap-oob="true"{% endif %}>
+                                    {% for dm in dms %}
+                                        <li>
+                                            <c-sidebar-item href="{{ dm.get_absolute_url }}"
+                                                active="{% if dm.pk == current.pk %}true{% endif %}"
+                                                unread="{% if dm.unread and dm.pk != current.pk %}true{% endif %}">
+                                                <c-avatar :member="dm.partner" size="xs" ring="ring-sidebar" />
+                                                <span class="truncate">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">you</span>{% endif %}</span>
+                                                {% if dm.partner.is_agent %}<span class="ml-auto shrink-0 text-[10px] font-bold tracking-wide uppercase opacity-60">Agent</span>{% endif %}
+                                            </c-sidebar-item>
+                                        </li>
+                                    {% endfor %}
+                                    <li>
+                                        <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root"
+                                            class="flex h-7 w-full items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                            <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>New message
+                                        </button>
+                                    </li>
+                                </ul>
+                            {% endpartialdef %}
+                        </details>
+                    </nav>
+                {% endif %}
+            </aside>
+
+            <main class="flex min-w-0 flex-1 flex-col" data-scroll-root>
+                {% block main %}{% endblock %}
+            </main>
+
+            {# Threads open here (chat/thread.html#pane). Hidden while empty, so no whitespace inside. #}
+            <aside id="thread-pane" aria-label="Thread" class="fixed inset-0 z-30 flex flex-col bg-app empty:hidden md:static md:z-auto md:w-[26rem] md:shrink-0 md:border-l md:border-line">{% block thread %}{% endblock %}</aside>
         </div>
-    </aside>
-
-    {# Backdrop behind the slide-in sidebar on narrow screens. #}
-    <label for="nav-toggle" class="fixed inset-0 z-20 hidden bg-gray-950/40 peer-checked:block md:hidden" aria-hidden="true"></label>
-
-    <main class="flex min-w-0 flex-1 flex-col" data-scroll-root>
-        {% block main %}{% endblock %}
-    </main>
-
-    {# Threads open here (chat/thread.html#pane). Hidden while empty, so no whitespace inside. #}
-    <aside id="thread-pane" aria-label="Thread" class="fixed inset-0 z-30 flex flex-col bg-white empty:hidden md:static md:z-auto md:w-[26rem] md:shrink-0 md:border-l md:border-gray-200">{% block thread %}{% endblock %}</aside>
+    </div>
 </div>
 <div id="modal-root"></div>
+{# One emoji picker per page, opened by any [data-emoji-picker] button (tether.js). #}
+<div id="emoji-picker" popover class="m-0 h-[26rem] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl" data-src="{% static 'chat/emoji.json' %}"></div>
 
 {# Live updates: each event is HTML with hx-swap-oob targets, so the sink itself swaps nothing. #}
 <div hx-ext="sse" sse-connect="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}" data-live>

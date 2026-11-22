@@ -2,19 +2,21 @@
 A dialog that opens as soon as htmx swaps it in, and is removed when closed (tether.js).
 Load it into #modal-root: <button hx-get="…" hx-target="#modal-root">.
 <c-modal title="…"> content </c-modal>
+`size` is md (default) or lg. `bare` drops the title row and padding, for modals that lay out
+their own header (chat/channel_details.html); give that header an id="modal-title".
 {% endcomment %}
-<c-vars title />
+<c-vars title="" size="md" bare="" />
 <dialog data-modal aria-labelledby="modal-title"
-    class="m-auto w-full max-w-md rounded-xl bg-white p-0 shadow-xl ring-1 ring-gray-200 backdrop:bg-gray-900/40">
-    <div class="p-6">
-        <div class="flex items-start justify-between gap-4">
-            <h2 id="modal-title" class="text-lg font-semibold text-gray-900">{{ title }}</h2>
-            <form method="dialog">
-                <button class="-m-1 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close">
-                    <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
-                </button>
-            </form>
+    class="m-auto max-h-[min(44rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] overflow-hidden rounded-xl border border-line bg-app p-0 text-fg shadow-2xl backdrop:bg-black/60 {% if size == 'lg' %}max-w-xl{% else %}max-w-lg{% endif %}">
+    {% if bare %}
+        {{ slot }}
+    {% else %}
+        <div class="flex max-h-[inherit] flex-col">
+            <div class="flex items-start justify-between gap-4 px-7 pt-6">
+                <h2 id="modal-title" class="text-[22px] font-black text-fg-strong">{{ title }}</h2>
+                <c-modal-close />
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-7 pt-5 pb-6">{{ slot }}</div>
         </div>
-        <div class="mt-5">{{ slot }}</div>
-    </div>
+    {% endif %}
 </dialog>

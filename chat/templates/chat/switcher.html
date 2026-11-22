@@ -1,0 +1,28 @@
+{% comment %}The top bar's search: jump to a channel or a person (chat.views.switcher). Enter opens the first match (tether.js).{% endcomment %}
+<c-modal title="Search {{ workspace.name }}">
+    <c-filter-input list="#switcher-list" placeholder="Jump to a channel or person" autofocus="true" data-switcher-input />
+    <ul id="switcher-list" class="-mx-3 mt-3" data-switcher-list>
+        {% for c in channels %}
+            <li data-filter-text="{{ c.name }}">
+                <a href="{{ c.get_absolute_url }}" class="flex items-center gap-3 rounded-lg px-3 py-1.5 text-[15px] text-fg hover:bg-link hover:text-white focus:bg-link focus:text-white focus:outline-none">
+                    <span class="inline-flex w-5 justify-center opacity-70"><c-channel-icon :channel="c" /></span>
+                    <span class="min-w-0 flex-1 truncate">{{ c.name }}</span>
+                    {% if not c.joined %}<span class="text-[13px] opacity-70">Not joined</span>{% endif %}
+                </a>
+            </li>
+        {% endfor %}
+        {% for m in members %}
+            <li data-filter-text="{{ m.display_name|lower }}">
+                <form method="post" action="{% url 'chat:dm_start' workspace.slug %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="member" value="{{ m.pk }}">
+                    <button type="submit" class="flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-[15px] text-fg hover:bg-link hover:text-white focus:bg-link focus:text-white focus:outline-none">
+                        <c-avatar :member="m" size="xs" ring="ring-app" />
+                        <span class="min-w-0 flex-1 truncate">{{ m.display_name }}{% if m.pk == member.pk %} <span class="opacity-70">(you)</span>{% endif %}</span>
+                        {% if m.is_agent %}<c-agent-badge />{% endif %}
+                    </button>
+                </form>
+            </li>
+        {% endfor %}
+    </ul>
+</c-modal>

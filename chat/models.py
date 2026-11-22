@@ -27,6 +27,8 @@ class Conversation(models.Model):
     # Channels only. Lowercase, no spaces (see chat.forms.ChannelForm). Empty for DMs.
     name = models.CharField(max_length=80, blank=True)
     topic = models.CharField(max_length=250, blank=True)
+    # Channels only. The longer "what's this channel about", shown in its details.
+    description = models.CharField(max_length=500, blank=True)
     # DMs only: the two member ids, sorted, as "12:34" ("12:12" for a DM with yourself).
     # Unique per workspace, so a pair never has more than one DM (see chat.services.get_or_create_dm).
     dm_key = models.CharField(max_length=41, blank=True)
@@ -126,15 +128,11 @@ class Message(models.Model):
         return f"{self.author_id}: {self.body[:40]}"
 
 
-# The emoji offered in the reaction picker, and the only ones accepted for now. A full,
-# searchable picker can widen this later; stored values are plain Unicode emoji.
-REACTION_EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "✅", "🚀"]
-
-
 class Reaction(models.Model):
     message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="reactions")
     # A Member, so agents react the same way humans do.
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="reactions")
+    # A single Unicode emoji from chat.emoji (the picker's set), stored as the character.
     emoji = models.CharField(max_length=32)
     created_at = models.DateTimeField(auto_now_add=True)
 

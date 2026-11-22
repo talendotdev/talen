@@ -15,7 +15,7 @@
     </form>
     <c-slot name="footer">
         Already have an account?
-        <a href="{% url 'accounts:login' %}?next={{ next|urlencode }}" class="font-medium text-indigo-600 hover:text-indigo-500">Log in</a>
+        <a href="{% url 'accounts:login' %}?next={{ next|urlencode }}" class="font-medium text-link hover:underline">Log in</a>
     </c-slot>
 </c-centered-card>
 {% endblock %}
