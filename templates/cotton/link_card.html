@@ -1,12 +1,12 @@
 {% load chat %}
 {% comment %}
 A card for a link to Tether itself (chat.links.Card): a quoted message, a channel or DM, a task,
-a file, or a person. Canvases, lists and drawings use <c-doc-card>. `card.hidden`: the target is
-somewhere not everyone who can read this message may look, so only its kind shows.
+a file, or a person. Canvases, lists and drawings use <c-doc-card>. When the viewer may not see
+the target (`hidden_for`: it's in a private channel or DM they aren't in), only its kind shows.
 {% endcomment %}
 <c-vars card conversation viewer />
 {% with o=card.obj %}
-{% if card.hidden %}
+{% if card|hidden_for:viewer %}
     <div class="mt-1.5 flex max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 text-[13px] text-muted">
         <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0" aria-hidden="true"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clip-rule="evenodd"/></svg>
         {% if card.kind == "message" %}A message in a private conversation{% elif card.kind == "conversation" %}A private conversation{% elif card.kind == "task" %}A task in a private conversation{% else %}A file in a private conversation{% endif %}
@@ -26,7 +26,7 @@ somewhere not everyone who can read this message may look, so only its kind show
             {% if o.file_count %}<p class="mt-0.5 text-[13px] text-muted">{{ o.file_count }} file{{ o.file_count|pluralize }}</p>{% endif %}
         {% endif %}
         <p class="mt-1 text-xs text-muted">
-            {% if o.parent_id %}Thread in{% else %}Posted in{% endif %} {% if o.conversation.is_channel %}#{{ o.conversation.name }}{% else %}a direct message{% endif %}
+            {% if o.parent_id %}Thread in{% else %}Posted in{% endif %} {% if o.conversation.is_channel %}{% channel_sign o.conversation %}{{ o.conversation.name }}{% else %}a direct message{% endif %}
             · <time datetime="{{ o.created_at|date:'c' }}" title="{{ o.created_at|date:'l, F j, Y g:i A' }}">{{ o.created_at|date:"M j" }} at {{ o.created_at|time:"g:i A" }}</time>
             · <a href="{{ card.url }}" class="font-bold text-link hover:underline">{% if o.parent_id %}View reply{% else %}View message{% endif %}</a>
         </p>
@@ -35,9 +35,9 @@ somewhere not everyone who can read this message may look, so only its kind show
 {% elif card.kind == "conversation" %}
     <a href="{{ card.url }}" class="mt-1.5 flex max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 hover:border-line-strong hover:bg-hover" data-link-card="conversation">
         {% if o.is_channel %}
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-lg font-bold text-muted">#</span>
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-lg font-bold text-muted"><c-channel-icon :channel="o" size="size-4" /></span>
             <span class="min-w-0 flex-1">
-                <span class="block truncate text-[15px] font-bold text-fg-strong">#{{ o.name }}{% if o.archived_at %} <span class="font-normal text-muted">(archived)</span>{% endif %}</span>
+                <span class="block truncate text-[15px] font-bold text-fg-strong">{{ o.name }}{% if o.archived_at %} <span class="font-normal text-muted">(archived)</span>{% endif %}</span>
                 <span class="block truncate text-xs text-muted">{{ o.member_count }} member{{ o.member_count|pluralize }}{% if o.topic %} · {{ o.topic }}{% endif %}</span>
             </span>
         {% else %}

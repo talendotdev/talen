@@ -121,7 +121,7 @@ task opens in the side pane (#pane) with its labels, dependencies, notes and act
                 <input type="hidden" name="action" value="edit">
                 <input type="hidden" name="title" value="{{ task.title }}">
                 <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Title" data-placeholder="Task title" data-editor data-input="title"
-                    data-members-url="{% url 'chat:mention_candidates' workspace.slug %}"
+                    data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" data-channels-url="{% url 'chat:channel_candidates' workspace.slug %}"
                     class="message-body rounded-md border border-transparent px-1.5 py-1 text-lg leading-snug font-bold break-words text-fg-strong hover:border-line focus:border-focus focus:outline-none {% if task.done_at %}line-through{% endif %}">{{ task.title_html|safe }}</div>
             </form>
         {% else %}

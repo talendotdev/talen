@@ -40,6 +40,8 @@ def message_html(message, viewer=None, conversation=None, edited=True) -> SafeSt
         members=getattr(message, "mention_map", None),
         viewer_id=getattr(viewer, "pk", None),
         card_url=card_url,
+        channels=getattr(message, "channel_map", None),
+        here=message.conversation_id,
     )
     if not message.edited_at or not edited:
         return mark_safe(html)
@@ -56,6 +58,18 @@ def message_html(message, viewer=None, conversation=None, edited=True) -> SafeSt
 def mentions(message, viewer) -> bool:
     """`{% if message|mentions:viewer %}`: the message mentions the viewer, or @channel or @here."""
     return getattr(viewer, "pk", None) in getattr(message, "mention_ids", ()) or bool(getattr(message, "mention_specials", ()))
+
+
+@register.simple_tag
+def channel_sign(channel) -> SafeString:
+    """`{% channel_sign c %}{{ c.name }}`: "#", or a lock for a private channel, with no space after (chat.markdown.LOCK)."""
+    return mark_safe(markdown.LOCK if channel.is_private else "#")
+
+
+@register.filter
+def hidden_for(card, viewer) -> bool:
+    """`{% if card|hidden_for:viewer %}`: a link card (chat.links.Card) whose target this viewer may not see."""
+    return card.hidden_for(viewer)
 
 
 @register.filter

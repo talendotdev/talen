@@ -100,12 +100,22 @@ async def render_texts(viewer, tasks=(), events=()) -> None:
     ids = set().union(set(), *(mentioned_ids(t.title)[0] for t in tasks), *(mentioned_ids(e.body)[0] for e in comments))
     members = {m.pk: m async for m in Member.objects.filter(pk__in=ids, workspace_id=viewer.workspace_id)} if ids else {}
     card = reverse("workspaces:profile_card", kwargs={"slug": viewer.workspace.slug, "member_id": 0})
+    from chat.links import load_channels
+
+    channels = await load_channels([t.title for t in tasks] + [e.body for e in comments], viewer.workspace_id)
+
+    def here(obj) -> int | None:
+        """The conversation of the task's list, where its private channel may be named (if loaded)."""
+        task = obj if isinstance(obj, Task) else obj._state.fields_cache.get("task")
+        task_list = task._state.fields_cache.get("task_list") if task is not None else None
+        return task_list.conversation_id if task_list is not None else None
+
     for t in tasks:
-        t.title_html = render_markdown(t.title, members=members, viewer_id=viewer.pk, card_url=card)
+        t.title_html = render_markdown(t.title, members=members, viewer_id=viewer.pk, card_url=card, channels=channels, here=here(t))
         t.title_row = without_links(t.title_html)
-        t.title_text = plain(t.title, members)
+        t.title_text = plain(t.title, members, channels, here(t))
     for e in comments:
-        e.html = render_markdown(e.body, members=members, viewer_id=viewer.pk, card_url=card)
+        e.html = render_markdown(e.body, members=members, viewer_id=viewer.pk, card_url=card, channels=channels, here=here(e))
 
 
 def decorate(task: Task) -> Task:

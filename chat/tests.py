@@ -2074,12 +2074,17 @@ class LinkCardTests(ChatTestCase):
         self.assertIn("Thread in #general", html)
         self.assertIn(f"?message={quoted.ts}", html)
 
-        # A private channel's message, linked from a public one, shows nothing of it.
+        # A private channel's message, linked from a public one: its members see it, nobody else does.
         secret = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.CHANNEL, name="secret", is_private=True)
+        await ConversationMember.objects.acreate(conversation=secret, member=self.alice_member)
         hidden = await Message.objects.acreate(conversation=secret, author=self.alice_member, body="The launch code")
-        response = await self.post(self.side, self.permalink(hidden, secret))
-        self.assertContains(response, "A message in a private conversation")
-        self.assertNotContains(response, "launch code")
+        response = await self.post(self.general, self.permalink(hidden, secret))
+        self.assertContains(response, "launch code")
+        self.assertNotContains(response, "A message in a private conversation")
+        await self.async_client.aforce_login(self.bob)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, "A message in a private conversation")
+        self.assertNotContains(page, "launch code")
 
     async def test_conversation_task_file_and_person_links(self):
         from chat.models import Task, TaskList, Upload
@@ -2101,7 +2106,7 @@ class LinkCardTests(ChatTestCase):
             "https://elsewhere.example" + reverse("chat:conversation", kwargs={"slug": "acme", "conversation_id": self.general.public_id}),
         ])
         html = (await self.post(self.general, body)).content.decode()
-        self.assertIn("#side", html)
+        self.assertIn('text-fg-strong">side', html)
         self.assertIn("Side projects", html)
         self.assertIn("1 member", html)
         self.assertIn("Write the notes", html)
@@ -2113,10 +2118,15 @@ class LinkCardTests(ChatTestCase):
         self.assertEqual(html.count("data-link-card="), 5)  # The sixth link, the list, is a document card; the last is another site's.
         self.assertIn(sprint.get_absolute_url(), html)
 
-        # A DM linked from a channel is private.
+        # A DM linked from a channel shows only to the two people in it.
         dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
         html = (await self.post(self.general, self.link("chat:conversation", conversation_id=dm.public_id))).content.decode()
-        self.assertIn("A private conversation", html)
+        self.assertNotIn("A private conversation", html)
+        self.assertIn("Direct message", html)
+        carol = await sync_to_async(User.objects.create_user)("carol")
+        await Member.objects.acreate(workspace=self.workspace, kind=Member.Kind.HUMAN, user=carol, display_name="Carol")
+        await self.async_client.aforce_login(carol)
+        self.assertContains(await self.async_client.get(self.url("conversation", self.general)), "A private conversation")
 
     async def test_links_in_code_to_itself_and_other_workspaces_are_left_alone(self):
         from chat.models import Embed
@@ -2128,3 +2138,48 @@ class LinkCardTests(ChatTestCase):
         html = (await self.post(self.general, body)).content.decode()
         self.assertNotIn("data-link-card=", html)
         self.assertFalse(await Embed.objects.aexists())  # Tether's own links are never fetched.
+
+
+class ChannelMentionTests(ChatTestCase):
+    """`#channel` in messages: <#C…> from the composer, and plain #name (chat.markdown, chat.links.load_channels)."""
+
+    async def test_renders_channel_links(self):
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.CHANNEL, name="secret", is_private=True)
+        await ConversationMember.objects.acreate(conversation=secret, member=self.alice_member)
+        await self.async_client.aforce_login(self.alice)
+        body = f"See <#{self.side.public_id}> and #general, not `#side` or C#side; <#{secret.public_id}> #secret #nope"
+        html = (await self.async_client.post(self.url("messages", self.general), {"body": body}, **HTMX)).content.decode()
+        side_url = reverse("chat:conversation", kwargs={"slug": "acme", "conversation_id": self.side.public_id})
+        self.assertIn(f'<a href="{side_url}" class="mention mention-channel" data-channel="{self.side.public_id}">#side</a>', html)
+        self.assertIn(f'data-channel="{self.general.public_id}">#general</a>', html)
+        self.assertIn("<code>#side</code>", html)
+        self.assertIn("C#side", html)
+        # Alice is in #secret, so she sees its name everywhere; Bob isn't, so he never does.
+        # Private channels show a lock where the "#" would be.
+        self.assertRegex(html, rf'data-channel="{secret.public_id}"><svg [^>]*aria-label="Private channel">.*?</svg>secret</a>')
+        self.assertEqual(html.count("</svg>secret</a>"), 2)
+        self.assertIn(" #nope", html)
+        await self.async_client.aforce_login(self.bob)
+        page = (await self.async_client.get(self.url("conversation", self.general))).content.decode()
+        self.assertIn("</svg>private-channel</span>", page)
+        self.assertIn(" #secret #nope", page)  # Plain text stays text.
+        self.assertNotIn("secret</a>", page)
+        await self.async_client.aforce_login(self.alice)
+        # Inside it, it is.
+        html = (await self.async_client.post(self.url("messages", secret), {"body": f"<#{secret.public_id}> #secret"}, **HTMX)).content.decode()
+        self.assertEqual(html.count("</svg>secret</a>"), 2)
+
+        # Live updates render it the same way, and renames follow (it's stored by id).
+        await Conversation.objects.filter(pk=self.side.pk).aupdate(name="side-projects")
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, ">#side-projects</a>")
+
+    async def test_suggestions(self):
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.CHANNEL, name="secret", is_private=True)
+        await ConversationMember.objects.acreate(conversation=secret, member=self.alice_member)
+        url = reverse("chat:channel_candidates", kwargs={"slug": "acme"})
+        await self.async_client.aforce_login(self.alice)
+        names = [c["name"] for c in (await self.async_client.get(url)).json()]
+        self.assertEqual(names, ["general", "secret", "side"])
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual([c["name"] for c in (await self.async_client.get(url)).json()], ["general", "side"])

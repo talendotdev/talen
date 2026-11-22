@@ -8,6 +8,7 @@
 //   at the start of a line "- ", "1. ", "> " and ```.
 // - ":" plus two letters suggests emoji, and a complete :shortcode: becomes the emoji. "@"
 //   suggests people (and @channel, @here in channels). Mentions are chips serialized as <@id>.
+//   "#" suggests channels (data-channels-url); they're chips serialized as <#C…> (chat/markdown.py).
 // - Enter sends, Shift+Enter adds a line (a new item in a list). Inside a code block, Enter
 //   adds a line; Enter on an empty last line leaves the block.
 // - data-mode="document" (canvases, chat/canvas.html): Enter starts a new paragraph instead of
@@ -75,6 +76,7 @@
     if (node.nodeType === Node.TEXT_NODE) return escapeText(node.data);
     if (node.nodeType !== Node.ELEMENT_NODE) return "";
     if (node.classList.contains("mention")) {
+      if (node.dataset.channel) return `<#${node.dataset.channel}>`;
       const id = node.dataset.mention;
       return /^\d+$/.test(id) ? `<@${id}>` : id ? `<!${id}>` : node.textContent;
     }
@@ -708,14 +710,46 @@
     return members;
   }
 
+  // Channels change more often than people (new ones, joins), so they're fetched again after a minute.
+  let channels = null;
+  let channelsAt = 0;
+  function loadChannels(editor) {
+    if (!channels || Date.now() - channelsAt > 60_000) {
+      channelsAt = Date.now();
+      channels = fetch(editor.dataset.channelsUrl, { headers: { "HX-Request": "true" } }).then((r) => (r.ok ? r.json() : []));
+    }
+    return channels;
+  }
+
+  const LOCK = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-3.5 shrink-0 opacity-70" aria-hidden="true"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clip-rule="evenodd"/></svg>';
+
+  async function suggestChannels(editor, trigger, query) {
+    // In a canvas, "# " at the start of a line is a heading: wait for a letter.
+    if (!editor.dataset.channelsUrl || (editor.dataset.mode === "document" && !query)) return suggest.hide();
+    const q = query.toLowerCase();
+    const list = await loadChannels(editor);
+    const items = list
+      .filter((c) => c.name.startsWith(q) || c.name.split(/[-_]/).some((w) => w.startsWith(q)))
+      .sort((a, b) => b.name.startsWith(q) - a.name.startsWith(q))
+      .slice(0, 8)
+      .map((c) => ({
+        insertHtml: `<span class="mention mention-channel" contenteditable="false" data-channel="${escapeHtml(c.id)}">${c.private ? LOCK.replace('class="size-3.5 shrink-0 opacity-70"', 'class="mention-lock"') : "#"}${escapeHtml(c.name)}</span>&nbsp;`,
+        html: `<span class="flex w-5 shrink-0 justify-center font-bold opacity-70">${c.private ? LOCK : "#"}</span>
+          <span class="truncate font-bold">${escapeHtml(c.name)}</span>
+          <span class="truncate text-[13px] opacity-70">${escapeHtml(c.topic || "")}</span>`,
+      }));
+    suggest.show(editor, trigger, items);
+  }
+
   async function suggestions(editor) {
     const before = textBeforeCaret();
     if (!before || closestIn(editor, "pre, code")) return suggest.hide();
     const { node, offset, text } = before;
-    const match = text.match(/(?:^|[\s( ])([:@])([^\s:@]*)$/);
+    const match = text.match(/(?:^|[\s( ])([:@#])([^\s:@#]*)$/);
     if (!match) return suggest.hide();
     const [, sign, query] = match;
     const trigger = { node, start: offset - query.length - 1, end: offset };
+    if (sign === "#") return suggestChannels(editor, trigger, query);
 
     if (sign === ":") {
       if (query.length < 2) return suggest.hide();

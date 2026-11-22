@@ -43,7 +43,7 @@ header and tabs.
                     </button>
                 </div>
                 <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{ doc.title }}" data-placeholder="Start writing. Type # for a heading, [] for a checklist, @ to mention someone. Paste or drop images and files."
-                    data-editor data-mode="document" data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if doc.conversation.is_channel %}data-mentions-all="true"{% endif %}
+                    data-editor data-mode="document" data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" data-channels-url="{% url 'chat:channel_candidates' workspace.slug %}" {% if doc.conversation.is_channel %}data-mentions-all="true"{% endif %}
                     class="message-body canvas-body min-h-[50vh] text-base leading-7 break-words text-fg focus:outline-none">{{ html|safe }}</div>
             </form>
         {% else %}

@@ -53,6 +53,7 @@ urlpatterns = [
     path("w/<slug:slug>/activity/<int:activity_id>/", views.activity_open, name="activity_open"),
     path("w/<slug:slug>/switcher/", views.switcher, name="switcher"),
     path("w/<slug:slug>/members.json", views.mention_candidates, name="mention_candidates"),
+    path("w/<slug:slug>/channels.json", views.channel_candidates, name="channel_candidates"),
     path("w/<slug:slug>/sections/new/", views.section_form, name="section_new"),
     path("w/<slug:slug>/sections/<int:section_id>/", views.section_form, name="section_edit"),
     path("w/<slug:slug>/sections/<int:section_id>/action/", views.section_action, name="section_action"),

@@ -203,6 +203,9 @@
     color: var(--link);
     background: color-mix(in srgb, var(--link) 15%, transparent);
     cursor: pointer;
+    &.mention-channel:is(a):hover {
+      background: color-mix(in srgb, var(--link) 25%, transparent);
+    }
     &.mention-self,
     &.mention-all {
       color: var(--fg-strong);
@@ -210,6 +213,14 @@
     }
   }
   [data-editor] .mention { cursor: default; }
+  /* The lock that stands for "#" before a private channel's name (chat.markdown.LOCK). */
+  .mention-lock {
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-right: 1px;
+    vertical-align: -0.05em;
+  }
   [data-editor]:empty::before {
     content: attr(data-placeholder);
     color: var(--subtle);

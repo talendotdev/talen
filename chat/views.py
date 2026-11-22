@@ -28,7 +28,7 @@ from chat.documents import event_payload as document_event_payload
 from chat.documents import files_list
 from chat.emoji import is_emoji
 from chat.forms import CHANNEL_FIELDS, ChannelFieldForm, ChannelForm, MessageForm
-from chat.links import attach_links
+from chat.links import attach_links, load_channels
 from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
@@ -256,8 +256,14 @@ async def attach_mentions(messages: list[Message]) -> None:
     for m in messages:
         m.mention_ids, m.mention_specials = mentioned_ids(m.body)
     members = await mention_members([m.body for m in messages], {m.conversation_id for m in messages})
+    channels = None
+    if any("#" in m.body for m in messages):
+        cached = next((m._state.fields_cache["conversation"] for m in messages if "conversation" in m._state.fields_cache), None)
+        workspace_id = cached.workspace_id if cached else await Conversation.objects.filter(pk=messages[0].conversation_id).values_list("workspace_id", flat=True).afirst()
+        channels = await load_channels([m.body for m in messages], workspace_id)
     for m in messages:
         m.mention_map = members
+        m.channel_map = channels
 
 
 async def attach_reactions(messages: list[Message]) -> None:
@@ -356,8 +362,9 @@ async def sidebar_conversations(member: Member, kind: str, only: int | None = No
     if kind == Conversation.Kind.DM:
         bodies = [c.latest_body for c in conversations if c.latest_body]
         names = await mention_members(bodies, {c.pk for c in conversations})
+        channels = await load_channels(bodies, member.workspace_id)
         for c in conversations:
-            c.latest_preview = markdown_preview(c.latest_body, names) if c.latest_body else ""
+            c.latest_preview = markdown_preview(c.latest_body, names, channels, c.pk, member.pk) if c.latest_body else ""
     return conversations
 
 
@@ -483,8 +490,9 @@ async def activity_feed(member: Member) -> list[Activity]:
     ]
     await attach_partners([a.conversation for a in items], member)
     names = await mention_members([a.message.body for a in items], {a.conversation_id for a in items})
+    channels = await load_channels([a.message.body for a in items], member.workspace_id)
     for a in items:
-        a.preview = markdown_preview(a.message.body, names)
+        a.preview = markdown_preview(a.message.body, names, channels, a.conversation_id, member.pk)
         a.url = message_url(a.message, a.conversation)
     return items
 
@@ -1116,6 +1124,19 @@ async def mention_candidates(request: WorkspaceRequest) -> HttpResponse:
     return JsonResponse(members, safe=False)
 
 
+@workspace_view
+async def channel_candidates(request: WorkspaceRequest) -> HttpResponse:
+    """The channels "#" suggests in the composer (theme/static/js/editor.js): public ones and the private ones you're in."""
+    mine = ConversationMember.objects.filter(member=request.member).values("conversation_id")
+    qs = (
+        Conversation.objects.filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, archived_at=None)
+        .filter(Q(is_private=False) | Q(pk__in=mine))
+        .order_by("name")
+    )
+    channels = [{"id": c.public_id, "name": c.name, "private": c.is_private, "topic": c.topic} async for c in qs]
+    return JsonResponse(channels, safe=False)
+
+
 # Activity ------------------------------------------------------------------------------------
 
 
@@ -1334,7 +1355,7 @@ async def message_menu(request: WorkspaceRequest, conversation_id: str, message_
         "conversation": conversation,
         "message": message,
         "link": request.build_absolute_uri(permalink(message, conversation)),
-        "text": markdown_preview(message.body, message.mention_map) if not message.deleted_at else "",
+        "text": markdown_preview(message.body, message.mention_map, message.channel_map, message.conversation_id, request.member.pk) if not message.deleted_at else "",
         "writable": conversation.is_member and not conversation.archived_at and not message.deleted_at,
     }
     return render(request, "chat/menus.html#message", context)

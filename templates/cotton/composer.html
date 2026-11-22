@@ -40,7 +40,7 @@ The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
             </button>
         {% endif %}
         <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{ placeholder }}" data-placeholder="{{ placeholder }}"
-            data-editor {% if autofocus %}data-autofocus{% endif %} data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
+            data-editor {% if autofocus %}data-autofocus{% endif %} data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" data-channels-url="{% url 'chat:channel_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
             class="message-body max-h-80 min-h-8 min-w-0 flex-1 overflow-y-auto px-2 py-1 text-[15px] leading-6 break-words text-fg-strong focus:outline-none"></div>
         <button type="button" data-toggle-format aria-pressed="false" title="Show formatting" aria-label="Show formatting"
             class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[15px] font-bold text-muted hover:bg-hover hover:text-fg-strong aria-pressed:bg-hover aria-pressed:text-fg-strong">Aa</button>

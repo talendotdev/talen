@@ -36,7 +36,7 @@ for the copy of the parent at the top of the thread pane.
                 <div class="rounded-lg border border-line-strong bg-input focus-within:border-subtle">
                     <input type="hidden" name="body" value="{{ message.body }}">
                     <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Edit message" data-editor data-edit data-autofocus
-                        data-members-url="{% url 'chat:mention_candidates' conversation.workspace.slug %}" {% if conversation.is_channel %}data-mentions-all="true"{% endif %}
+                        data-members-url="{% url 'chat:mention_candidates' conversation.workspace.slug %}" data-channels-url="{% url 'chat:channel_candidates' conversation.workspace.slug %}" {% if conversation.is_channel %}data-mentions-all="true"{% endif %}
                         class="message-body max-h-60 overflow-y-auto px-3 py-2.5 text-[15px] leading-[22px] break-words text-fg-strong focus:outline-none">{% message_html message viewer conversation edited=False %}</div>
                     <div class="flex items-center justify-end gap-2 px-2 pb-2">
                         <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-cancel
@@ -55,7 +55,7 @@ for the copy of the parent at the top of the thread pane.
         {% if not editing and not message.deleted_at %}
             <c-attachments :message="message" />
             {% for card in message.link_cards %}
-                {% if card.kind == "document" %}<c-doc-card :doc="card.obj" :hidden="card.hidden" />{% else %}<c-link-card :card="card" :conversation="conversation" :viewer="viewer" />{% endif %}
+                {% if card.kind == "document" %}<c-doc-card :doc="card.obj" hidden="{% if card|hidden_for:viewer %}1{% endif %}" />{% else %}<c-link-card :card="card" :conversation="conversation" :viewer="viewer" />{% endif %}
             {% endfor %}
             {% if message.link_embeds %}
                 {% can viewer "message.edit" message as can_remove_embeds %}

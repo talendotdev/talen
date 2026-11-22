@@ -8,10 +8,11 @@ A link is Tether's when its host is one this server answers to (`is_own_host`) a
 resolves to one of the routes below, in the message's own workspace. Up to MAX_PER_MESSAGE
 cards, in the order the links appear.
 
-Cards are rendered once per message for everyone who can read it, so a card only shows its
-contents when all of them may see the target: it's in the same conversation, in a public
-channel, or (documents) belongs to the workspace. Otherwise the card says only what kind of
-thing it is ("A message in a private conversation").
+Who sees what: a card shows its target to everyone reading the message when they all may see
+it (it's in the same conversation, a public channel, or belongs to the workspace). A target in
+a private channel or a DM shows only to that conversation's members (`Card.members`, checked
+per viewer when rendering: `hidden_for`); everyone else sees what kind of thing it is ("A
+message in a private conversation"). Channel mentions work the same way (`ChannelRef.members`).
 """
 
 from dataclasses import dataclass, field
@@ -49,8 +50,15 @@ class Card:
     kind: str
     obj: object
     url: str
+    # The conversation the target is in (None: the workspace's). `hidden` when not everyone
+    # reading the message may see it; then only `members` (of `place`) do.
+    place: Conversation | None = None
     hidden: bool = False
+    members: frozenset[int] = frozenset()
     extra: dict = field(default_factory=dict)
+
+    def hidden_for(self, viewer) -> bool:
+        return self.hidden and getattr(viewer, "pk", None) not in self.members
 
 
 def parse(url: str) -> Target | None:
@@ -155,7 +163,24 @@ async def attach_links(messages: list[Message]) -> None:
                 continue
             card = make_card(target.kind, obj, m)
             if card is not None:
+                card.hidden = not readable_by_all(card.place, m.conversation_id)
                 m.link_cards.append(card)
+
+    hidden = [c for m in messages for c in m.link_cards if c.hidden]
+    if hidden:
+        audiences = await members_of({c.place.pk for c in hidden})
+        for c in hidden:
+            c.members = audiences.get(c.place.pk, frozenset())
+
+
+async def members_of(conversation_ids: set[int]) -> dict[int, frozenset[int]]:
+    """Each conversation's member ids (one query): who may see what's in a private channel or DM."""
+    from chat.models import ConversationMember
+
+    found: dict[int, set[int]] = {}
+    async for conversation_id, member_id in ConversationMember.objects.filter(conversation_id__in=conversation_ids).values_list("conversation_id", "member_id"):
+        found.setdefault(conversation_id, set()).add(member_id)
+    return {pk: frozenset(ids) for pk, ids in found.items()}
 
 
 async def load(kind: str, workspace_id: int, keys: set[tuple]):
@@ -215,20 +240,18 @@ async def load(kind: str, workspace_id: int, keys: set[tuple]):
 
 
 def make_card(kind: str, obj, m: Message) -> Card | None:
+    """The card for a loaded target, with `place` set (`hidden` and `members` are the caller's)."""
     from chat.notify import message_url
 
-    here = m.conversation_id
     if kind in DOCUMENTS:
-        return Card("document", obj, obj.get_absolute_url(), hidden=not readable_by_all(obj.conversation, here))
+        return Card("document", obj, obj.get_absolute_url(), place=obj.conversation)
     if kind == "task":
-        url = f"{obj.task_list.get_absolute_url()}?task={obj.number}"
-        return Card("task", obj, url, hidden=not readable_by_all(obj.task_list.conversation, here))
+        return Card("task", obj, f"{obj.task_list.get_absolute_url()}?task={obj.number}", place=obj.task_list.conversation)
     if kind == "message":
-        if obj.deleted_at and not obj.body:
-            return Card("message", obj, message_url(obj, obj.conversation), extra={"deleted": True})
-        return Card("message", obj, message_url(obj, obj.conversation), hidden=not readable_by_all(obj.conversation, here))
+        deleted = {"deleted": True} if obj.deleted_at and not obj.body else {}
+        return Card("message", obj, message_url(obj, obj.conversation), place=obj.conversation, extra=deleted)
     if kind == "conversation":
-        return Card("conversation", obj, obj.get_absolute_url(), hidden=not readable_by_all(obj, here))
+        return Card("conversation", obj, obj.get_absolute_url(), place=obj)
     if kind == "upload":
         if obj.message_id == m.pk:
             return None  # Already shown as the message's attachment.
@@ -238,9 +261,39 @@ def make_card(kind: str, obj, m: Message) -> Card | None:
             place = obj.canvas.conversation
         else:
             return None  # Not sent yet: only its uploader may see it.
-        return Card("upload", obj, obj.get_absolute_url(), hidden=not readable_by_all(place, here))
+        return Card("upload", obj, obj.get_absolute_url(), place=place)
     if kind == "person":
         from django.urls import reverse
 
         return Card("person", obj, reverse("workspaces:profile", kwargs={"slug": obj.workspace.slug, "member_id": obj.pk}))
     return None
+
+
+async def load_channels(texts, workspace_id: int) -> dict | None:
+    """
+    The channels that `texts` name (`<#C…>` or `#name`), for chat.markdown.render's `channels`:
+    {"ids": {public id: ChannelRef}, "names": {name: ChannelRef}}. One query; None if there
+    are none to look up. Two queries with private channels: their members may see their names.
+    """
+    from chat.markdown import ChannelRef, mentioned_channels
+
+    ids, names = set(), set()
+    for text in texts:
+        found_ids, found_names = mentioned_channels(text or "")
+        ids |= found_ids
+        names |= found_names
+    if not ids and not names:
+        return None
+    qs = Conversation.objects.select_related("workspace").filter(
+        Q(public_id__in=ids) | Q(name__in=names), workspace_id=workspace_id, kind=Conversation.Kind.CHANNEL
+    )
+    rows = [c async for c in qs]
+    audiences = await members_of({c.pk for c in rows if c.is_private})
+    channels = {"ids": {}, "names": {}}
+    for c in rows:
+        ref = ChannelRef(
+            pk=c.pk, public_id=c.public_id, name=c.name, url=c.get_absolute_url(), is_private=c.is_private, members=audiences.get(c.pk, frozenset())
+        )
+        channels["ids"][c.public_id] = ref
+        channels["names"][c.name] = ref
+    return channels

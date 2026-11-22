@@ -27,6 +27,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
 from chat.access import can_read, is_participant
+from chat.links import load_channels
 from chat.live import Event, hub
 from chat.markdown import render as render_markdown
 from chat.models import Canvas, Conversation, Drawing, Message, Tab, TaskList, Upload
@@ -180,7 +181,8 @@ async def canvas_html(request: WorkspaceRequest, doc) -> str:
     ids = mentioned_ids(doc.body)[0]
     members = {m.pk: m async for m in Member.objects.filter(pk__in=ids, workspace=request.workspace)} if ids else {}
     card = reverse("workspaces:profile_card", kwargs={"slug": request.workspace.slug, "member_id": 0})
-    return render_markdown(doc.body, members=members, viewer_id=request.member.pk, card_url=card)
+    channels = await load_channels([doc.body], request.workspace.pk)
+    return render_markdown(doc.body, members=members, viewer_id=request.member.pk, card_url=card, channels=channels, here=doc.conversation_id)
 
 
 async def render_canvas(request: WorkspaceRequest, doc) -> HttpResponse:

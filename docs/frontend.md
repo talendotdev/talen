@@ -126,6 +126,10 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - `theme/static/js/uploads.js`. The composer opts in with `conversation` (`<c-composer conversation="{{ conversation.public_id }}">`), which renders the + button, a hidden file input and `[data-uploads]`. Files picked, pasted (editor.js leaves pastes with files alone) or dropped anywhere in a `[data-drop-zone]` (the message list, the thread pane) upload at once with XHR (for progress) and become chips; a finished chip holds `<input type=hidden name=upload>`, so htmx sends the ids with the message. `data-empty` counts chips, so the send button and Enter work with files alone. Sending is blocked while a chip is uploading (`htmx:beforeRequest`). The chips clear with the editor after a successful send.
 - Messages show their files with `<c-attachments>`: images at a size computed server-side (fit 360px, `preview_size`) via `width`/`height` attributes with `h-auto max-w-full`, so nothing jumps while they load.
 
+## Channel mentions
+
+- editor.js: `#` suggests channels from `data-channels-url` (fetched again after a minute, since channels come and go more often than people). A pick inserts a chip, `<span class="mention mention-channel" data-channel="C…">`, serialized as `<#C…>`; rendered ones are links with the same `data-channel`, so editing a message keeps them. Private channels show `.mention-lock` (an inline SVG sized in `em`, in styles.css) where the `#` goes, in chips, messages and link cards.
+
 ## Link cards
 
 - `<c-link-card>` renders `chat.links.Card`s other than documents (those stay `<c-doc-card>`): a quoted message (author, body clamped to six lines, "Posted in #channel · View message"), a channel (members, topic) or DM (its people), a task (status pill, number and list), a file (image or download card, like attachments), or a person (opens the profile card on click). `card.hidden` shows a lock and only the kind.

@@ -135,6 +135,9 @@ async def notification_for(event: Event, viewer: Member, message: Message, conve
             return None  # Not their DM.
         title = message.author.display_name
     names = {m.pk: m async for m in Member.objects.filter(pk__in=mentioned_ids(message.body)[0], workspace_id=conversation.workspace_id)}
-    text = markdown_preview(message.body, names) or "📎 Shared a file"
+    from chat.links import load_channels
+
+    channels = await load_channels([message.body], conversation.workspace_id)
+    text = markdown_preview(message.body, names, channels, conversation.pk, viewer.pk) or "📎 Shared a file"
     body = text if not conversation.is_channel else f"{message.author.display_name}: {text}"
     return {"title": title, "body": body[:200], "url": message_url(message, conversation), "tag": f"message-{message.pk}"}
