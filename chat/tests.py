@@ -1795,3 +1795,15 @@ class TodoTabTests(ChatTestCase):
         await Task.objects.filter(pk=claimed.pk).aupdate(done_at=timezone.now())
         self.assertNotContains(await self.async_client.get(self.url("todo_panel"), **HTMX), "Rotate keys")
         self.assertEqual(await TaskList.objects.filter(is_workspace_list=True).acount(), 1)
+
+        # A list in #side: its open tasks show for Alice (in #side), not for Bob (who isn't).
+        side_list = await TaskList.objects.acreate(workspace=self.workspace, conversation=self.side, title="Sprint")
+        await Task.objects.acreate(task_list=side_list, number=1, title="Ship the beta")
+        await Task.objects.acreate(task_list=side_list, number=2, title="Already shipped", done_at=timezone.now())
+        self.assertNotContains(await self.async_client.get(self.url("todo_panel"), **HTMX), "Ship the beta")
+        await self.async_client.aforce_login(self.alice)
+        panel = (await self.async_client.get(self.url("todo_panel"), **HTMX)).content.decode()
+        self.assertIn("Ship the beta", panel)
+        self.assertIn("#side", panel)
+        self.assertNotIn("Already shipped", panel)
+        self.assertLess(panel.index("Book the venue"), panel.index("Ship the beta"))  # The workspace's list comes first.

@@ -357,7 +357,8 @@ def task_url(task_list, task: Task) -> str:
 
 # The rail's To-do tab --------------------------------------------------------------------------
 
-TODO_SHOWN = 50
+TODO_LISTS = 30  # Lists the sidebar looks at, most recently changed first.
+TODO_PER_LIST = 8  # Open tasks shown per list; the rest are "N more".
 
 
 async def workspace_list(workspace, member):
@@ -380,36 +381,52 @@ async def workspace_list(workspace, member):
 
 async def todo_context(request: WorkspaceRequest) -> dict:
     """
-    The To-do sidebar (chat/shell.html#todo_panel): what you've claimed in any list you can
-    see, then the workspace list's open tasks, then how many are done.
+    The To-do sidebar (chat/shell.html#todo_panel): everything open in the lists that concern
+    you, which are the workspace's own list, standalone lists, and lists in conversations you're
+    in. First what you've claimed, then each list's open tasks, the workspace list first and the
+    rest by latest change. (Lists in public channels you haven't joined stay out: open them from
+    the channel.)
     """
-    from chat.documents import readable_documents
+    from django.db.models import Q
+
     from chat.models import TaskList
 
-    task_list = await workspace_list(request.workspace, request.member)
-    now = timezone.now()
-    mine = [
-        decorate(t)
-        async for t in with_people(Task.objects.select_related("task_list__workspace"))
-        .filter(claimed_by=request.member, lease_until__gt=now, done_at=None, task_list__in=readable_documents(TaskList, request.member))
-        .order_by("lease_until")[:TODO_SHOWN]
+    own = await workspace_list(request.workspace, request.member)
+    lists = [
+        tl
+        async for tl in TaskList.objects.select_related("workspace", "conversation")
+        .filter(workspace=request.workspace)
+        .filter(Q(conversation=None) | Q(conversation__memberships__member=request.member, conversation__archived_at=None))
+        .exclude(pk=own.pk)
+        .distinct()
+        .order_by("-updated_at")[:TODO_LISTS]
     ]
-    tasks = await load_tasks(task_list)
-    for t in tasks:
-        t.task_list = task_list  # Loaded already; the row links to it.
-    mine_ids = {t.pk for t in mine}
-    open_tasks = [t for t in visible(tasks, "all", "") if t.status != Task.Status.DONE]
+    lists.insert(0, own)
+    by_id = {tl.pk: tl for tl in lists}
+    deps = Prefetch("depends_on", queryset=Task.objects.only("id", "number", "title", "done_at"), to_attr="deps")
+    groups = {tl.pk: [] for tl in lists}
+    async for t in with_people(Task.objects.filter(task_list_id__in=by_id, done_at=None)).prefetch_related(deps).order_by("number"):
+        t.task_list = by_id[t.task_list_id]  # Loaded already; rows link to it.
+        groups[t.task_list_id].append(decorate(t))
+    me = request.member.pk
+    mine = sorted((t for ts in groups.values() for t in ts if t.status == Task.Status.CLAIMED and t.claimed_by_id == me), key=lambda t: t.lease_until)
+    sections = []
+    for tl in lists:
+        rest = [t for t in groups[tl.pk] if not (t.status == Task.Status.CLAIMED and t.claimed_by_id == me)]
+        rest.sort(key=lambda t: (ORDER.index(t.status), t.number))
+        if rest or tl.pk == own.pk:
+            sections.append({"list": tl, "tasks": rest[:TODO_PER_LIST], "more": max(0, len(rest) - TODO_PER_LIST)})
     return {
-        "todo_list": task_list,
+        "todo_list": own,
         "todo_mine": mine,
-        "todo_open": [t for t in open_tasks if t.pk not in mine_ids][:TODO_SHOWN],
-        "todo_done": sum(t.status == Task.Status.DONE for t in tasks),
+        "todo_sections": sections,
+        "todo_done": await own.tasks.exclude(done_at=None).acount(),
     }
 
 
 @workspace_view
 async def todo_home(request: WorkspaceRequest) -> HttpResponse:
-    """The rail's To-do: the sidebar shows the workspace list, and the page opens it in full."""
+    """The rail's To-do: the sidebar shows every list's open tasks, and the page opens the workspace's list."""
     from django.shortcuts import redirect
 
     from chat.views import SIDEBAR_TAB_KEY

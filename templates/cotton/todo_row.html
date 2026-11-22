@@ -1,10 +1,11 @@
 {% load chat %}
 {% comment %}
 A task in the rail's To-do sidebar (chat/shell.html#todo_panel): tick it off, or open it in its
-list. <c-todo-row :task="t" :member="member" :workspace="workspace" />. Needs `task.task_list`
+list. <c-todo-row :task="t" :member="member" :workspace="workspace" />; `show_list` names the
+list (for rows not under their list's heading). Needs `task.task_list`
 loaded and `task.status` set (chat.tasks.decorate).
 {% endcomment %}
-<c-vars task member workspace />
+<c-vars task member workspace show_list="" />
 <li class="group flex items-start gap-2.5 px-4 py-1.5 hover:bg-sidebar-hover">
     <button type="button" hx-post="{% url 'chat:task_action' workspace.slug task.task_list.public_id task.number %}" hx-vals='{"action": "complete", "from": "list"}' hx-swap="none"
         title="Mark done" aria-label="Mark done: {{ task.title }}"
@@ -14,7 +15,7 @@ loaded and `task.status` set (chat.tasks.decorate).
     <a href="{{ task.task_list.get_absolute_url }}?task={{ task.number }}" class="min-w-0 flex-1">
         <span class="block truncate text-[15px] text-sidebar-strong">{{ task.title }}</span>
         <span class="block truncate text-xs opacity-80">
-            {% if not task.task_list.is_workspace_list %}{{ task.task_list.title }} · {% endif %}{% if task.status == "claimed" %}{% if task.claimed_by_id == member.pk %}You{% else %}{{ task.claimed_by.display_name }}{% endif %} · {{ task.lease_until|remaining }} left{% elif task.status == "blocked" %}Waiting on {% for b in task.blockers %}#{{ b.number }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}#{{ task.number }}{% for l in task.labels %} · {{ l }}{% endfor %}{% endif %}
+            {% if show_list %}{{ task.task_list.title }} · {% endif %}{% if task.status == "claimed" %}{% if task.claimed_by_id == member.pk %}You{% else %}{{ task.claimed_by.display_name }}{% endif %} · {{ task.lease_until|remaining }} left{% elif task.status == "blocked" %}Waiting on {% for b in task.blockers %}#{{ b.number }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}#{{ task.number }}{% for l in task.labels %} · {{ l }}{% endfor %}{% endif %}
         </span>
     </a>
 </li>

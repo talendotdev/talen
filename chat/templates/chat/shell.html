@@ -166,13 +166,19 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                         <div class="flex-1 overflow-y-auto pb-3">
                             {% if todo_mine %}
                                 <h3 class="px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">Claimed by you</h3>
-                                <ul>{% for t in todo_mine %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% endfor %}</ul>
+                                <ul>{% for t in todo_mine %}<c-todo-row :task="t" :member="member" :workspace="workspace" show_list="true" />{% endfor %}</ul>
                             {% endif %}
-                            <h3 class="px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">{{ todo_list.title }}</h3>
-                            <ul>
-                                {% for t in todo_open %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% empty %}<li class="px-4 py-2 text-sm">Nothing to do. Add something above: everyone in {{ workspace.name }} sees it.</li>{% endfor %}
-                            </ul>
-                            {% if todo_done %}<a href="{{ todo_list.get_absolute_url }}?show=done" class="block px-4 pt-2 text-[13px] hover:text-sidebar-strong hover:underline">{{ todo_done }} done</a>{% endif %}
+                            {% for section in todo_sections %}
+                                <a href="{{ section.list.get_absolute_url }}" class="mt-2 flex items-baseline gap-1.5 px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase hover:text-sidebar-strong">
+                                    <span class="truncate">{{ section.list.title }}</span>
+                                    {% if section.list.conversation %}<span class="shrink-0 font-normal normal-case tracking-normal opacity-80">{% if section.list.conversation.is_channel %}#{{ section.list.conversation.name }}{% else %}in a DM{% endif %}</span>{% endif %}
+                                </a>
+                                <ul>
+                                    {% for t in section.tasks %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% empty %}<li class="px-4 py-2 text-sm">Nothing to do. Add something above: everyone in {{ workspace.name }} sees it.</li>{% endfor %}
+                                    {% if section.more %}<li><a href="{{ section.list.get_absolute_url }}" class="block px-4 py-1 text-[13px] hover:text-sidebar-strong hover:underline">{{ section.more }} more</a></li>{% endif %}
+                                </ul>
+                            {% endfor %}
+                            {% if todo_done %}<a href="{{ todo_list.get_absolute_url }}?show=done" class="block px-4 pt-3 text-[13px] hover:text-sidebar-strong hover:underline">{{ todo_done }} done in {{ todo_list.title }}</a>{% endif %}
                         </div>
                     </div>
                     {% endpartialdef %}
