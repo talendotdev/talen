@@ -319,3 +319,5 @@
 /* Excalidraw fills its container; keep Tailwind's preflight from shrinking its controls. */
 [data-drawing] .excalidraw { --ui-font: var(--font-sans); }
 [data-drawing] .excalidraw button { font-weight: inherit; }
+/* Tether's own items in Excalidraw's menu (drawing.js): Delete is red, like elsewhere. */
+[data-drawing] .excalidraw .dropdown-menu-item.tether-menu-danger { color: var(--danger); }

@@ -1595,3 +1595,51 @@ class UploadTests(ChatTestCase):
         self.assertContains(page, f'<img src="{image["url"]}" alt="diagram"')
         await self.async_client.aforce_login(self.bob)
         self.assertEqual((await self.async_client.get(image["url"])).status_code, 404)
+
+
+class DeletingTests(UploadTests):
+    async def test_delete_shared_file_and_menus(self):
+        from chat.models import Canvas, Tab, Upload
+
+        await self.async_client.aforce_login(self.alice)
+        image = (await self.upload("shot.png", png(), conversation=self.side.public_id)).json()
+        await self.async_client.post(self.url("messages", self.side), {"body": "", "upload": [image["id"]]}, **HTMX)
+        message = await Message.objects.alatest("id")
+
+        await self.async_client.aforce_login(self.bob)  # Can see it, but didn't share it.
+        delete = reverse("chat:upload_delete", kwargs={"slug": "acme", "upload_id": image["id"]})
+        menu = await self.async_client.get(reverse("chat:file_menu", kwargs={"slug": "acme", "kind": "upload", "item_id": image["id"]}), **HTMX)
+        self.assertContains(menu, "View message")
+        self.assertNotContains(menu, "Delete file")
+        self.assertEqual((await self.async_client.post(delete, **HTMX)).status_code, 403)
+
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(delete, **HTMX)
+        self.assertEqual(response["HX-Refresh"], "true")
+        self.assertFalse(await Upload.objects.aexists())
+        self.assertFalse(await Message.objects.filter(pk=message.pk).aexists())  # Nothing left in it.
+
+        canvas = await Canvas.objects.acreate(workspace=self.workspace, conversation=self.side, title="Plan", created_by=self.alice_member)
+        tab = await Tab.objects.acreate(conversation=self.side, kind="canvas", canvas=canvas)
+        tab_menu = await self.async_client.get(
+            reverse("chat:tab_menu", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "tab_id": tab.pk}), **HTMX
+        )
+        self.assertContains(tab_menu, "Remove from tabs")
+        self.assertContains(tab_menu, "Delete canvas")
+        files = self.url("conversation_files", self.side)
+        gone = await self.async_client.post(
+            reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.pk}), {"next": files}
+        )
+        self.assertRedirects(gone, files, fetch_redirect_response=False)
+        self.assertFalse(await Tab.objects.aexists())
+
+    async def test_drawing_page_has_no_separate_toolbar(self):
+        from chat.models import Drawing
+
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, conversation=self.side, title="Flow", created_by=self.alice_member)
+        await self.async_client.aforce_login(self.alice)
+        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        self.assertContains(page, "data-drawing-title")
+        self.assertContains(page, "data-doc-delete")
+        self.assertContains(page, "forms.excalidrawlib")
+        self.assertNotContains(page, "data-doc-conflict")  # The canvas toolbar's.

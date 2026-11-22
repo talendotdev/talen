@@ -24,6 +24,7 @@ urlpatterns = [
     path("w/<slug:slug>/uploads/", uploads.upload_new, name="upload_new"),
     path("w/<slug:slug>/uploads/<int:upload_id>/delete/", uploads.upload_delete, name="upload_delete"),
     path("w/<slug:slug>/uploads/<int:upload_id>/<str:name>", uploads.upload_file, name="upload"),
+    path("w/<slug:slug>/files/<str:kind>/<int:item_id>/menu/", documents.file_menu, name="file_menu"),
     path("w/<slug:slug>/new/<str:kind>/", documents.document_new, name="document_new"),
     path("w/<slug:slug>/canvases/<int:doc_id>/", documents.canvas_view, name="canvas"),
     path("w/<slug:slug>/canvases/<int:doc_id>/content/", documents.canvas_content, name="canvas_content"),

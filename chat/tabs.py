@@ -25,6 +25,7 @@ from chat.live import Event, hub
 from chat.models import Canvas, Conversation, Drawing, Tab, Upload
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
+from workspaces.permissions import Action, can
 
 MAX_TABS = 50
 TRIGGER = "tether:tabs-changed"
@@ -198,6 +199,7 @@ async def tab_menu(request: WorkspaceRequest, conversation_id: str, tab_id: int)
         folders=[t for t in context["tabs"] if t.kind == Tab.Kind.FOLDER and t.pk != tab.pk],
         first=siblings[:1] == [tab.pk],
         last=siblings[-1:] == [tab.pk],
+        can_delete_document=tab.document is not None and can(request.member, Action.DELETE_DOCUMENT, tab.document),
     )
     return render(request, "chat/tabs.html#tab_menu", context)
 
@@ -359,6 +361,7 @@ async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpRespon
         if await add_tab(request, conversation, kind=kind, **{kind: doc}) is None:
             return HttpResponseBadRequest(f"A conversation can have up to {MAX_TABS} tabs.")
     doc.kind, doc.pinned = kind, await existing.aexists()
+    doc.can_delete = can(request.member, Action.DELETE_DOCUMENT, doc)
     context = {"workspace": request.workspace, "conversation": conversation, "f": doc, "can_edit_tabs": True}
     return triggered(render(request, "chat/files.html#doc_row", context))
 
@@ -386,6 +389,7 @@ async def conversation_files(request: WorkspaceRequest, conversation_id: str) ->
     for kind, model in (("canvas", Canvas), ("drawing", Drawing)):
         async for doc in model.objects.select_related("workspace", "updated_by").filter(conversation=conversation):
             doc.kind, doc.pinned, doc.sort_at = kind, (kind, doc.pk) in pinned, doc.updated_at
+            doc.can_delete = can(request.member, Action.DELETE_DOCUMENT, doc)
             items.append(doc)
     uploads = (
         Upload.objects.select_related("workspace", "uploaded_by", "message")
@@ -394,6 +398,7 @@ async def conversation_files(request: WorkspaceRequest, conversation_id: str) ->
     )
     async for upload in uploads:
         upload.kind, upload.sort_at = "upload", upload.created_at
+        upload.can_delete = can(request.member, Action.DELETE_UPLOAD, upload)
         items.append(upload)
     items.sort(key=lambda i: i.sort_at, reverse=True)
     shown = request.GET.get("type", "all")

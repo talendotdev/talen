@@ -22,6 +22,7 @@ from django.db.models import Q
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
@@ -370,8 +371,13 @@ async def document_delete(request: WorkspaceRequest, kind: str, doc_id: int) -> 
         return HttpResponseForbidden("Only its creator and admins can delete it.")
     conversation = doc.conversation
     pinned_in = await tab_conversations(doc)
+    own_url = doc.get_absolute_url()
     await doc.adelete()
     tabs_changed(request, pinned_in)
+    # Back where the delete came from (the Files tab, the rail's Files), unless that was the document.
+    back = request.POST.get("next", "")
+    if back and url_has_allowed_host_and_scheme(back, {request.get_host()}) and not back.startswith(own_url):
+        return redirect(back)
     if conversation is not None:
         return redirect(conversation)
     return redirect("chat:files", slug=request.workspace.slug)
@@ -414,6 +420,34 @@ async def document_share(request: WorkspaceRequest, kind: str, doc_id: int) -> H
 
 
 # The Files tab and message cards ---------------------------------------------------------------
+
+
+@workspace_view
+async def file_menu(request: WorkspaceRequest, kind: str, item_id: int) -> HttpResponse:
+    """The right-click menu on a canvas, drawing or file in the rail's Files list (htmx only)."""
+    from chat.uploads import can_see
+
+    if not request.htmx:
+        raise Http404
+    context = {"workspace": request.workspace, "member": request.member, "kind": kind, "here": request.headers.get("HX-Current-URL", "")}
+    if kind in KINDS:
+        item = await load_document(request, kind, item_id)
+        can_delete = can(request.member, Action.DELETE_DOCUMENT, item)
+        link = item.get_absolute_url()
+    elif kind == "upload":
+        item = await Upload.objects.select_related("workspace", "message__conversation__workspace").filter(pk=item_id, workspace=request.workspace).afirst()
+        if item is None or not await can_see(request.member, item):
+            raise Http404
+        can_delete = can(request.member, Action.DELETE_UPLOAD, item)
+        link = item.get_absolute_url()
+        if item.message_id:
+            from chat.notify import message_url
+
+            context["message_link"] = message_url(item.message, item.message.conversation)
+    else:
+        raise Http404
+    context.update(item=item, can_delete=can_delete, link=request.build_absolute_uri(link))
+    return render(request, "chat/menus.html#file", context)
 
 
 @workspace_view

@@ -15,11 +15,35 @@ other people's.
 
 {% block main %}
 {% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}
-<c-doc-toolbar :doc="doc" can_delete="{% if can_delete %}true{% endif %}" />
 {{ scene|json_script:"drawing-scene" }}
-<div class="relative min-h-0 flex-1" data-drawing data-doc-id="{{ doc.pk }}"
-    data-scene-url="{% url 'chat:drawing_scene' workspace.slug doc.pk %}" data-bundle="{% static 'vendor/excalidraw/excalidraw.js' %}"
-    data-name="{{ doc.title }}" {% if not doc.can_edit %}data-view-only{% endif %}>
-    <p class="absolute inset-0 flex items-center justify-center text-[15px] text-muted" data-drawing-loading>Loading the drawing…</p>
+{# Excalidraw's own UI carries the document's controls: Share at the top right, Copy link, Rename and Delete in its menu (drawing.js). #}
+<div class="relative min-h-0 flex-1">
+    <div class="absolute inset-0" data-drawing data-doc-id="{{ doc.pk }}"
+        data-scene-url="{% url 'chat:drawing_scene' workspace.slug doc.pk %}" data-bundle="{% static 'vendor/excalidraw/excalidraw.js' %}"
+        data-libraries="{% static 'chat/excalidraw-libraries/basic-ux-wireframing-elements.excalidrawlib' %} {% static 'chat/excalidraw-libraries/forms.excalidrawlib' %}"
+        data-name="{{ doc.title }}" data-link="{{ request.scheme }}://{{ request.get_host }}{{ doc.get_absolute_url }}"
+        data-share-url="{% url 'chat:document_share' workspace.slug 'drawing' doc.pk %}" {% if not doc.can_edit %}data-view-only{% endif %}>
+        <p class="absolute inset-0 flex items-center justify-center text-[15px] text-muted" data-drawing-loading>Loading the drawing…</p>
+    </div>
+    {# The title and save status, placed next to Excalidraw's menu button (drawing.js keeps it clear of the toolbar). #}
+    <div data-drawing-title hidden class="pointer-events-none absolute top-4 left-[4.25rem] z-10 min-w-0">
+        <div class="pointer-events-auto min-w-0">
+            {% if doc.can_edit %}
+                <label class="sr-only" for="doc-title">Title</label>
+                <input id="doc-title" value="{{ doc.title }}" maxlength="200" autocomplete="off" data-doc-title
+                    data-rename-url="{% url 'chat:document_rename' workspace.slug doc.kind doc.pk %}"
+                    class="block w-full truncate rounded-md border border-transparent bg-transparent px-1.5 py-0 text-lg font-bold text-fg-strong hover:border-line focus:border-focus focus:bg-app focus:outline-none">
+            {% else %}
+                <h1 class="truncate px-1.5 text-lg font-bold text-fg-strong">{{ doc.title }}</h1>
+            {% endif %}
+            <p class="truncate px-1.5 text-xs text-muted">
+                {% if doc.conversation %}In {% if doc.conversation.is_channel %}{% if doc.conversation.is_private %}🔒{% else %}#{% endif %}{{ doc.conversation.name }}{% else %}a direct message{% endif %}{% else %}Shared with everyone{% endif %}
+                · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|timesince }} ago</span>{% if not doc.can_edit %} · View only{% endif %}
+            </p>
+        </div>
+    </div>
+    {% if can_delete %}
+        <form method="post" action="{% url 'chat:document_delete' workspace.slug doc.kind doc.pk %}" data-doc-delete data-confirm="Delete {{ doc.title }}? This can't be undone." hidden>{% csrf_token %}</form>
+    {% endif %}
 </div>
 {% endblock %}

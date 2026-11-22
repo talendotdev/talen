@@ -71,3 +71,30 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
     {% endif %}{% endif %}
 </div>
 {% endpartialdef %}
+
+{% partialdef file %}
+{# A canvas, drawing or file in the rail's Files list (chat.documents.file_menu). #}
+<div role="menu" class="w-64 py-2">
+    {% if kind == "upload" %}
+        <c-menu-item href="{{ item.get_absolute_url }}" target="_blank" rel="noopener">Open</c-menu-item>
+        <c-menu-item href="{{ item.get_absolute_url }}?download=1">Download</c-menu-item>
+        {% if message_link %}<c-menu-item href="{{ message_link }}">View message</c-menu-item>{% endif %}
+    {% else %}
+        <c-menu-item href="{{ item.get_absolute_url }}">Open</c-menu-item>
+        <c-menu-item hx-get="{% url 'chat:document_share' workspace.slug kind item.pk %}" hx-target="#modal-root">Share…</c-menu-item>
+    {% endif %}
+    <c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>
+    {% if can_delete %}
+        <div class="my-2 border-t border-line"></div>
+        {% if kind == "upload" %}
+            <c-menu-item danger="true" hx-post="{% url 'chat:upload_delete' workspace.slug item.pk %}" hx-swap="none"
+                hx-confirm="Delete {{ item.name }}? It's removed from its message too.">Delete file</c-menu-item>
+        {% else %}
+            <form method="post" action="{% url 'chat:document_delete' workspace.slug kind item.pk %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ here }}">
+                <c-menu-item danger="true" data-confirm="Delete {{ item.title }}? This can't be undone." onclick="confirm(this.dataset.confirm) && this.form.submit()">Delete {{ kind }}</c-menu-item>
+            </form>
+        {% endif %}
+    {% endif %}
+</div>
+{% endpartialdef %}

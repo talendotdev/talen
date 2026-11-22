@@ -1,6 +1,13 @@
 // The drawing page (chat/drawing.html): mounts Excalidraw from the bundle built in
 // frontend/excalidraw, saves the elements that changed, and merges other people's changes with
 // Excalidraw's own reconcileElements. The server merges by element version too (chat/documents.py).
+//
+// The page has no toolbar of its own: Share sits in Excalidraw's top right, Copy link, Rename and
+// Delete in its menu, and the title and save status next to the menu button ([data-drawing-title],
+// hidden when the toolbar leaves no room; the tab and the menu's Rename still have it).
+//
+// The Library panel starts with the libraries in chat/static/chat/excalidraw-libraries
+// (data-libraries) and keeps what you add, per browser (localStorage).
 
 const root = document.querySelector("[data-drawing]");
 if (root) {
@@ -75,15 +82,106 @@ if (root) {
     version = remote.version;
   }
 
+  // The library: what this browser has, plus any bundled library it hasn't seen yet (so one
+  // you removed items from isn't added back).
+  async function loadLibrary() {
+    const { store } = window.Tether;
+    const saved = store.get("excalidraw-library", { items: [], bundles: [] });
+    const fresh = (root.dataset.libraries || "").split(" ").filter((url) => url && !saved.bundles.includes(url.split("/").pop()));
+    const added = await Promise.all(
+      fresh.map((url) =>
+        fetch(url)
+          .then((response) => response.json())
+          .then((data) => lib.restoreLibraryItems(data.libraryItems ?? data.library ?? [], "published"))
+          .catch(() => []),
+      ),
+    );
+    saved.bundles.push(...fresh.map((url) => url.split("/").pop()));
+    const items = [...saved.items, ...added.flat(), ...(await fromLibrarySite())];
+    store.set("excalidraw-library", { items, bundles: saved.bundles });
+    return items;
+  }
+  // "Browse libraries" in the Library panel goes to libraries.excalidraw.com, whose "Add to
+  // Excalidraw" comes back here with #addLibrary=<url of the .excalidrawlib>.
+  async function fromLibrarySite() {
+    const url = new URLSearchParams(location.hash.slice(1)).get("addLibrary");
+    if (!url) return [];
+    history.replaceState(null, "", location.pathname + location.search);
+    if (new URL(url, location.href).origin !== "https://libraries.excalidraw.com") return [];
+    try {
+      const data = await (await fetch(url)).json();
+      const items = lib.restoreLibraryItems(data.libraryItems ?? data.library ?? [], "published");
+      window.Tether.toast(`Added ${items.length} shapes to your library`);
+      return items;
+    } catch {
+      window.Tether.toast("Couldn't add that library");
+      return [];
+    }
+  }
+
+  const libraryItems = await loadLibrary();
+  const saveLibrary = (items) => {
+    const { store } = window.Tether;
+    store.set("excalidraw-library", { ...store.get("excalidraw-library", { bundles: [] }), items });
+  };
+
+  const titleInput = document.querySelector("[data-doc-title]");
+  const deleteForm = document.querySelector("[data-doc-delete]");
+  const share = () => htmx.ajax("GET", root.dataset.shareUrl, { target: "#modal-root", swap: "innerHTML" });
+  const menuItems = [
+    { label: "Share…", onSelect: share },
+    {
+      label: "Copy link",
+      onSelect: async () => {
+        await navigator.clipboard.writeText(root.dataset.link).catch(() => {});
+        window.Tether.toast("Copied");
+      },
+    },
+  ];
+  if (titleInput) {
+    menuItems.push({
+      label: "Rename…",
+      onSelect: () => {
+        const name = prompt("Rename the drawing", titleInput.value);
+        if (name === null || !name.trim()) return;
+        titleInput.value = name;
+        titleInput.dispatchEvent(new Event("blur")); // documents.js saves the title on blur.
+      },
+    });
+  }
+  if (deleteForm) {
+    menuItems.push(null, { label: "Delete drawing", danger: true, onSelect: () => confirm(deleteForm.dataset.confirm) && deleteForm.submit() });
+  }
+
   root.querySelector("[data-drawing-loading]")?.remove();
   const editor = lib.mount(root, {
-    initialData: { elements: scene.elements, scrollToContent: true },
+    initialData: { elements: scene.elements, scrollToContent: true, libraryItems },
     theme: theme(),
     viewModeEnabled: viewOnly,
     name: root.dataset.name,
     excalidrawAPI: (instance) => (api = instance),
     onChange: () => !viewOnly && schedule(),
+    onLibraryChange: saveLibrary,
+    libraryReturnUrl: location.origin + location.pathname,
+    onShare: share,
+    menuItems,
   });
+
+  // Keep the title clear of Excalidraw's toolbar, or hide it when there's no room.
+  const title = document.querySelector("[data-drawing-title]");
+  function placeTitle() {
+    const toolbar = root.querySelector(".App-menu_top .App-toolbar");
+    const mobile = root.querySelector(".excalidraw--mobile");
+    if (!title || !toolbar || mobile) return title && (title.hidden = true);
+    title.hidden = false;
+    const room = toolbar.getBoundingClientRect().left - title.getBoundingClientRect().left - 16;
+    title.hidden = room < 120;
+    title.style.width = `${Math.min(room, 360)}px`;
+  }
+  let placing = 0;
+  const placeSoon = () => (placing ||= requestAnimationFrame(() => ((placing = 0), placeTitle())));
+  new ResizeObserver(placeSoon).observe(root);
+  new MutationObserver(placeSoon).observe(root, { childList: true, subtree: true });
 
   // Follow Tether's theme (Preferences, or the OS for "Sync with OS").
   new MutationObserver(() => editor.render({ theme: theme() })).observe(document.documentElement, {

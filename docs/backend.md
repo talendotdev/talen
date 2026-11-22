@@ -82,6 +82,7 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Previews** are client-generated SVG. They're user-controlled markup, so `drawing_preview` serves them with `Content-Security-Policy: … sandbox` and `nosniff`, and pages only use them in `<img>`.
 - **Live:** saves publish a `doc.updated` Event with `payload` (kind, id, version, by). `events_view` sends it as a `doc` SSE event to viewers who can read the document's conversation.
 - **Cards:** links to `/w/<slug>/canvases/<id>/` or `/drawings/<id>/` in a message render as cards (`attach_documents`, part of `attach_details`). The title only shows when everyone who can read the message may read the document; otherwise the card says it's in a private conversation.
+- **Deleting:** from the document's own menu, a tab's right-click menu, the Files tab, or a right-click in the rail's Files list (`file_menu`, which covers uploads too). `document_delete` returns to `next` when given (and safe), so deleting from a list stays on that list.
 - **Sharing** (`document_share`) posts the document's link, with an optional note, as the member, in a conversation they're in.
 
 ## Conversation tabs
@@ -96,6 +97,7 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Messages:** the composer uploads as soon as a file is picked (`upload_new` with `conversation`), then sends the ids as `upload` with the message. `pending` only accepts the sender's own unsent uploads from that conversation, so ids can't be used to grab someone else's file. A message may have no text when it has files (`MessageForm.body` is optional; the views check). Until sent, only the uploader can fetch an upload.
 - **Canvases:** uploads with `canvas` go into the body as Markdown (`![name](url)` or a link). Access follows the canvas.
 - **Safety:** only files Pillow reads as PNG, JPEG, GIF or WebP get `width`/`height` and are served inline as images. Everything else is `application/octet-stream`, `Content-Disposition: attachment`, with a `sandbox` CSP and `nosniff`, so uploaded HTML or SVG never runs in Tether's origin. Names are cleaned (`clean_name`): no directories or control characters.
+- **Deleting a shared file** (`upload_delete`, `DELETE_UPLOAD`: whoever uploaded it, or admins) removes it from its message; a message left with no text and no files is deleted too (unless it has replies). htmx callers get `HX-Refresh`.
 - **Deleting** a message deletes its uploads (a soft-deleted one too), and a `post_delete` signal removes the file and its folder. Cascades (a workspace, a canvas) send the signal per row, so files go too.
 - `upload_file` streams the file with an async generator (reads in a thread): a `FileResponse` would be read whole into memory under ASGI, because Django consumes sync iterators with `sync_to_async(list)`.
 - Size limit: `MAX_UPLOAD_BYTES` (`DJANGO_MAX_UPLOAD_MB`, default 25), checked by the view and, before sending, by uploads.js. Unsent uploads that are never sent stay on disk (see TODOs).

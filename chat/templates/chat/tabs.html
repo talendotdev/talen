@@ -125,9 +125,18 @@ tether.js in #context-menu), and the Edit tabs modal.
         {% if item.kind == "folder" %}
             <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none"
                 hx-confirm="Delete the {{ item.title }} folder? What's in it leaves the tabs too. Canvases and drawings stay in Files.">Delete folder</c-menu-item>
+        {% elif item.kind == "link" %}
+            <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none">Delete link</c-menu-item>
         {% else %}
-            <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none">Remove from tabs</c-menu-item>
+            <c-menu-item hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none">Remove from tabs</c-menu-item>
         {% endif %}
+    {% endif %}
+    {% if can_delete_document %}
+        {% if not can_edit_tabs %}<div class="my-2 border-t border-line"></div>{% endif %}
+        <form method="post" action="{% url 'chat:document_delete' workspace.slug item.kind item.document.pk %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ conversation.get_absolute_url }}">
+            <c-menu-item danger="true" data-confirm="Delete {{ item.document.title }}? This can't be undone, and it leaves the tabs and Files." onclick="confirm(this.dataset.confirm) && this.form.submit()">Delete {{ item.get_kind_display|lower }}</c-menu-item>
+        </form>
     {% endif %}
 </div>
 {% endpartialdef %}
@@ -197,7 +206,7 @@ tether.js in #context-menu), and the Edit tabs modal.
     {% endif %}
     <button type="button" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id t.pk %}" hx-vals='{"action": "remove", "from": "edit"}' hx-target="#tabs-edit-body" hx-swap="outerHTML"
         {% if t.kind == "folder" %}hx-confirm="Delete the {{ t.title }} folder? What's in it leaves the tabs too."{% endif %}
-        class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-danger hover:text-white" title="{% if t.kind == 'folder' %}Delete folder{% else %}Remove from tabs{% endif %}" aria-label="Remove {{ t.label }}">
+        class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-danger hover:text-white" title="{% if t.kind == 'folder' %}Delete folder{% elif t.kind == 'link' %}Delete link{% else %}Remove from tabs (it stays in Files){% endif %}" aria-label="Remove {{ t.label }}">
         <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
     </button>
 </div>

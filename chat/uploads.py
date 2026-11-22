@@ -21,7 +21,7 @@ import unicodedata
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_POST
 
@@ -30,6 +30,7 @@ from chat.models import Canvas, Conversation, Message, Upload
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
+from workspaces.permissions import Action, can
 
 MAX_PER_MESSAGE = 10
 IMAGE_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
@@ -170,13 +171,32 @@ async def upload_file(request: WorkspaceRequest, upload_id: int, name: str) -> S
 
 @require_POST
 @workspace_view
-async def upload_delete(request: WorkspaceRequest, upload_id: int) -> JsonResponse:
-    """Remove a file from the composer before sending. Only the uploader, only while it's unsent."""
-    deleted, _ = await Upload.objects.filter(
-        pk=upload_id, workspace=request.workspace, uploaded_by=request.member, message=None, canvas=None
-    ).adelete()
-    if not deleted:
+async def upload_delete(request: WorkspaceRequest, upload_id: int) -> HttpResponse:
+    """
+    Delete a file: one in the composer before sending (JSON reply), or one already shared
+    (whoever uploaded it, or admins). A shared one leaves its message, and a message left with
+    nothing in it goes too. htmx requests get an `HX-Refresh` for the page they came from.
+    """
+    from chat.views import publish
+
+    upload = await Upload.objects.select_related("message__conversation").filter(pk=upload_id, workspace=request.workspace).afirst()
+    if upload is None or not await can_see(request.member, upload):
         raise Http404
+    if not can(request.member, Action.DELETE_UPLOAD, upload):
+        return HttpResponseForbidden("Only whoever shared a file, or an admin, can delete it.")
+    message = upload.message
+    await upload.adelete()
+    if message is not None:
+        empty = not message.body and not await message.uploads.aexists()
+        if empty and not await message.replies.aexists():
+            publish(request, "message.deleted", message)
+            await message.adelete()
+        else:
+            publish(request, "message.updated", message)
+    if request.htmx:
+        response = HttpResponse()
+        response["HX-Refresh"] = "true"
+        return response
     return JsonResponse({"deleted": upload_id})
 
 

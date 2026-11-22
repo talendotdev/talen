@@ -39,6 +39,10 @@ the tabs or not, and the files shared in its messages, newest first.
                             <a href="{{ f.get_absolute_url }}?download=1" class="shrink-0 rounded-md p-1.5 text-muted hover:bg-app hover:text-fg-strong" title="Download" aria-label="Download {{ f.name }}">
                                 <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.03 8.22a.75.75 0 0 0-1.06 1.06l4.5 4.5a.75.75 0 0 0 1.06 0l4.5-4.5a.75.75 0 0 0-1.06-1.06l-3.22 3.22V2.75ZM3.5 14.75a.75.75 0 0 0-1.5 0v1.5A1.75 1.75 0 0 0 3.75 18h12.5A1.75 1.75 0 0 0 18 16.25v-1.5a.75.75 0 0 0-1.5 0v1.5a.25.25 0 0 1-.25.25H3.75a.25.25 0 0 1-.25-.25v-1.5Z"/></svg>
                             </a>
+                            {% if f.can_delete %}
+                                <button type="button" hx-post="{% url 'chat:upload_delete' workspace.slug f.pk %}" hx-swap="none" hx-confirm="Delete {{ f.name }}? It's removed from its message too."
+                                    class="shrink-0 rounded-md p-1.5 text-muted hover:bg-danger hover:text-white" title="Delete" aria-label="Delete {{ f.name }}"><c-trash-icon /></button>
+                            {% endif %}
                         </li>
                     {% else %}
                         {% partialdef doc_row inline %}
@@ -55,6 +59,13 @@ the tabs or not, and the files shared in its messages, newest first.
                                 <c-button type="button" variant="secondary" class="shrink-0 px-2.5 py-1 text-[13px]"
                                     hx-post="{% url 'chat:tab_pin' workspace.slug conversation.public_id %}" hx-vals='{"kind": "{{ f.kind }}", "id": "{{ f.pk }}", "remove": "{% if f.pinned %}1{% endif %}"}'
                                     hx-target="#file-{{ f.kind }}-{{ f.pk }}" hx-swap="outerHTML">{% if f.pinned %}Remove from tabs{% else %}Add to tabs{% endif %}</c-button>
+                            {% endif %}
+                            {% if f.can_delete %}
+                                <form method="post" action="{% url 'chat:document_delete' workspace.slug f.kind f.pk %}" class="shrink-0">
+                                    {% csrf_token %}<input type="hidden" name="next" value="{% url 'chat:conversation_files' workspace.slug conversation.public_id %}">
+                                    <button type="button" data-confirm="Delete {{ f.title }}? This can't be undone." onclick="confirm(this.dataset.confirm) && this.form.submit()"
+                                        class="rounded-md p-1.5 text-muted hover:bg-danger hover:text-white" title="Delete" aria-label="Delete {{ f.title }}"><c-trash-icon /></button>
+                                </form>
                             {% endif %}
                         </li>
                         {% endpartialdef %}
