@@ -1893,7 +1893,8 @@ class EmbedTests(ChatTestCase):
             "https://other.example/w/acme/canvases/FABCDEFGHIJ/ https://b.example https://c.example"
         )
         with override_settings(ALLOWED_HOSTS=["tether.example"]):
-            self.assertEqual(embed_urls(body), ["https://example.com/a#one", "https://docs.example/x", "https://b.example"])
+            # Tether's own links never are (chat.links); the same path on another host is someone else's site.
+            self.assertEqual(embed_urls(body), ["https://example.com/a#one", "https://docs.example/x", "https://other.example/w/acme/canvases/FABCDEFGHIJ/"])
 
     async def test_only_public_addresses(self):
         import httpx
@@ -2044,3 +2045,86 @@ class EmbedTests(ChatTestCase):
         message = await Message.objects.aget(pk=embed.message_id)
         await self.async_client.post(reverse("chat:message_edit", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_ts": message.ts}), {"body": "look again https://example.com/x"}, **HTMX)
         self.assertNotContains(await self.async_client.get(self.url("conversation", self.side)), "Example X")
+
+
+class LinkCardTests(ChatTestCase):
+    """Cards for links to Tether itself (chat.links)."""
+
+    async def post(self, conversation, body, user=None):
+        await self.async_client.aforce_login(user or self.alice)
+        return await self.async_client.post(self.url("messages", conversation), {"body": body}, **HTMX)
+
+    def link(self, route, **kwargs):
+        return "http://testserver" + reverse(route, kwargs={"slug": "acme", **kwargs})
+
+    def permalink(self, message, conversation):
+        return self.link("chat:message", conversation_id=conversation.public_id, message_ts=message.ts)
+
+    async def test_message_links(self):
+        quoted = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body=f"Ship it, <@{self.alice_member.pk}> **today**")
+        reply = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="On it", parent=quoted)
+        thread = self.link("chat:thread", conversation_id=self.general.public_id, message_ts=quoted.ts) + f"?reply={reply.ts}"
+        response = await self.post(self.side, f"See {self.permalink(quoted, self.general)} and {thread}")
+        html = response.content.decode()
+        self.assertEqual(html.count('data-link-card="message"'), 2)
+        self.assertIn("Ship it", html)
+        self.assertIn("@Alice", html)  # Mentions are resolved in the quote.
+        self.assertIn("<strong>today</strong>", html)
+        self.assertIn("Posted in #general", html)
+        self.assertIn("Thread in #general", html)
+        self.assertIn(f"?message={quoted.ts}", html)
+
+        # A private channel's message, linked from a public one, shows nothing of it.
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.CHANNEL, name="secret", is_private=True)
+        hidden = await Message.objects.acreate(conversation=secret, author=self.alice_member, body="The launch code")
+        response = await self.post(self.side, self.permalink(hidden, secret))
+        self.assertContains(response, "A message in a private conversation")
+        self.assertNotContains(response, "launch code")
+
+    async def test_conversation_task_file_and_person_links(self):
+        from chat.models import Task, TaskList, Upload
+
+        sprint = await TaskList.objects.acreate(workspace=self.workspace, title="Sprint")
+        await Task.objects.acreate(task_list=sprint, number=1, title="Write **the** notes", done_at=timezone.now())
+        await Task.objects.acreate(task_list=sprint, number=2, title="Ship the beta")
+        upload = await Upload.objects.acreate(workspace=self.workspace, conversation=self.general, file="x/report.pdf", name="report.pdf", content_type="application/pdf", size=2048)
+        await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="")
+        await Upload.objects.filter(pk=upload.pk).aupdate(message=await Message.objects.alatest("id"))
+        await Conversation.objects.filter(pk=self.side.pk).aupdate(topic="Side projects")
+        body = " ".join([
+            self.link("chat:conversation", conversation_id=self.side.public_id),
+            self.link("chat:list", doc_id=sprint.public_id) + "?task=1",
+            self.link("chat:task", doc_id=sprint.public_id, number=2),
+            self.link("chat:upload", upload_id=upload.pk, name="report.pdf"),
+            self.link("workspaces:profile", member_id=self.bob_member.pk),
+            self.link("chat:list", doc_id=sprint.public_id),
+            "https://elsewhere.example" + reverse("chat:conversation", kwargs={"slug": "acme", "conversation_id": self.general.public_id}),
+        ])
+        html = (await self.post(self.general, body)).content.decode()
+        self.assertIn("#side", html)
+        self.assertIn("Side projects", html)
+        self.assertIn("1 member", html)
+        self.assertIn("Write the notes", html)
+        self.assertIn("#1 in Sprint", html)
+        self.assertIn("Done", html)
+        self.assertIn("#2 in Sprint", html)
+        self.assertIn("report.pdf", html)
+        self.assertIn('data-link-card="person"', html)
+        self.assertEqual(html.count("data-link-card="), 5)  # The sixth link, the list, is a document card; the last is another site's.
+        self.assertIn(sprint.get_absolute_url(), html)
+
+        # A DM linked from a channel is private.
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        html = (await self.post(self.general, self.link("chat:conversation", conversation_id=dm.public_id))).content.decode()
+        self.assertIn("A private conversation", html)
+
+    async def test_links_in_code_to_itself_and_other_workspaces_are_left_alone(self):
+        from chat.models import Embed
+
+        other = await sync_to_async(create_workspace)(user=self.bob, name="Other")
+        await self.post(self.general, "first")
+        message = await Message.objects.alatest("id")
+        body = f"`{self.permalink(message, self.general)}` http://testserver/w/{other.slug}/people/1/ http://testserver/w/acme/todo/"
+        html = (await self.post(self.general, body)).content.decode()
+        self.assertNotIn("data-link-card=", html)
+        self.assertFalse(await Embed.objects.aexists())  # Tether's own links are never fetched.

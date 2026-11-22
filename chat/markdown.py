@@ -112,21 +112,26 @@ def without_links(html: str) -> str:
     return re.sub(r' data-profile-card="[^"]*"', "", html)
 
 
-def link_urls(text: str) -> list[str]:
-    """The http(s) links in a body, in order, without repeats: written links and bare ones, not code."""
-    urls = []
+def link_hrefs(text: str) -> list[str]:
+    """Every link in a body, in order, without repeats: written links and bare ones, not code."""
+    hrefs = []
 
     def walk(tokens):
         for token in tokens:
             if token.type == "link_open":
                 href = token.attrGet("href") or ""
-                if href.startswith(("http://", "https://")) and href not in urls:
-                    urls.append(href)
+                if href and href not in hrefs:
+                    hrefs.append(href)
             if token.children:
                 walk(token.children)
 
     walk(_md.parse(text))
-    return urls
+    return hrefs
+
+
+def link_urls(text: str) -> list[str]:
+    """The http(s) links in a body (see link_hrefs)."""
+    return [h for h in link_hrefs(text) if h.startswith(("http://", "https://"))]
 
 
 def mentioned_ids(text: str) -> tuple[set[int], set[str]]:

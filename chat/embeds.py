@@ -8,8 +8,7 @@ How it fits together:
   links in its body (chat.markdown.link_urls), one `LinkPreview` per URL. A preview that's
   never been fetched, or is stale, is fetched in the background (`start`); when that's done,
   a `message.updated` event re-renders the message on every open page, the sender's too.
-- Links to Tether itself are skipped: canvases, lists and drawings have cards of their own
-  (chat.documents.attach_documents).
+- Links to Tether itself are never fetched: they get cards of their own (chat.links).
 - The author can remove a card (`embed_remove`); it stays removed through edits.
 
 Fetching is the dangerous part: the server requests URLs that anyone in a workspace typed.
@@ -25,8 +24,8 @@ someone clicks.
 
 import asyncio
 import hashlib
-import ipaddress
 import io
+import ipaddress
 import json
 import logging
 import re
@@ -39,14 +38,19 @@ import httpx
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.http import Http404, HttpResponse, HttpResponseForbidden, StreamingHttpResponse
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseForbidden,
+    StreamingHttpResponse,
+)
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from chat.access import can_read, is_participant
-from chat.documents import LINK_RE
+from chat.links import is_own_host
 from chat.live import Event, hub
-from chat.markdown import UPLOAD_SRC_RE, link_urls
+from chat.markdown import link_urls
 from chat.models import Conversation, Embed, LinkPreview, Message
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
@@ -91,10 +95,6 @@ def url_hash(url: str) -> str:
     return hashlib.sha256(url.encode()).hexdigest()
 
 
-def own_hosts() -> set[str]:
-    return {h.lower().lstrip(".") for h in settings.ALLOWED_HOSTS if h != "*"}
-
-
 def embeddable(url: str) -> bool:
     if len(url) > MAX_URL:
         return False
@@ -104,10 +104,8 @@ def embeddable(url: str) -> bool:
         return False
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
-    if parts.hostname.lower() in own_hosts():
-        return False
-    # Tether's own documents and files, wherever the link points, have cards of their own.
-    return not (LINK_RE.search(parts.path) or UPLOAD_SRC_RE.match(parts.path))
+    # Tether's own links have cards of their own (chat.links), and fetching ourselves is pointless.
+    return not is_own_host(parts.hostname)
 
 
 def embed_urls(body: str) -> list[str]:

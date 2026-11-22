@@ -42,9 +42,6 @@ DEFAULT_TITLES = {"canvas": "Untitled canvas", "list": "Untitled list", "drawing
 PATHS = {"canvas": "canvases", "list": "lists", "drawing": "drawings"}
 MAX_PREVIEW = 1_000_000  # Characters of SVG.
 MAX_ELEMENTS = 20_000
-# Links to documents in messages, which render as cards (attach_documents).
-# Old links used database ids; they still resolve (legacy_redirect).
-LINK_RE = re.compile(r"/w/([a-z0-9-]+)/(canvases|lists|drawings)/(F[0-9A-Z]{10}|\d+)/")
 
 
 # Access ----------------------------------------------------------------------------------------
@@ -500,45 +497,3 @@ async def files_list(member: Member, limit: int = 100) -> list:
         items.append(upload)
     items.sort(key=lambda i: i.sort_at, reverse=True)
     return items[:limit]
-
-
-async def attach_documents(messages: list[Message]) -> None:
-    """
-    Set `documents` on each message: the canvases and drawings it links to, shown as cards.
-    A document's title only shows when everyone who can read the message may also read it:
-    it's standalone, in a public channel, or in the same conversation (`hidden` otherwise).
-    """
-    wanted: dict[str, set[str]] = {path: set() for path in PATHS.values()}
-    links = {}
-    for m in messages:
-        m.documents = []
-        found = list(dict.fromkeys((kind, ident) for _slug, kind, ident in LINK_RE.findall(m.body)))[:3]
-        links[m.pk] = found
-        for kind, ident in found:
-            wanted[kind].add(ident)
-    if not any(wanted.values()):
-        return
-    conversation_ids = {m.conversation_id for m in messages}
-    loaded = {}
-    for doc_kind, path in PATHS.items():
-        kind, model = path, KINDS[doc_kind]
-        if wanted[kind]:
-            legacy = [int(i) for i in wanted[kind] if i.isdigit()]
-            qs = model.objects.select_related("workspace", "conversation").filter(
-                Q(public_id__in=wanted[kind]) | Q(pk__in=legacy), workspace__conversations__id__in=conversation_ids
-            ).distinct()
-            async for doc in qs:
-                doc.kind = doc_kind
-                loaded[(kind, doc.public_id)] = loaded[(kind, str(doc.pk))] = doc
-    for m in messages:
-        for key in links[m.pk]:
-            doc = loaded.get(key)
-            if doc is None:
-                continue
-            conversation = doc.conversation
-            doc.hidden = not (
-                conversation is None
-                or conversation.pk == m.conversation_id
-                or (conversation.is_channel and not conversation.is_private)
-            )
-            m.documents.append(doc)

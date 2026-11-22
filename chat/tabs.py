@@ -376,6 +376,7 @@ FILE_FILTERS = [("all", "All"), ("canvas", "Canvases"), ("list", "Lists"), ("dra
 @workspace_view
 async def conversation_files(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """A conversation's Files tab: its canvases and drawings (pinned or not) and the files shared in it."""
+    from chat.notify import message_url
     from chat.views import get_conversation, header_context, shell_context
 
     conversation = await get_conversation(request, conversation_id)
@@ -396,12 +397,13 @@ async def conversation_files(request: WorkspaceRequest, conversation_id: str) ->
             doc.can_delete = can(request.member, Action.DELETE_DOCUMENT, doc)
             items.append(doc)
     uploads = (
-        Upload.objects.select_related("workspace", "uploaded_by", "message")
+        Upload.objects.select_related("workspace", "uploaded_by", "message__parent")
         .filter(message__conversation=conversation, message__deleted_at=None)
         .order_by("-id")[:200]
     )
     async for upload in uploads:
         upload.kind, upload.sort_at = "upload", upload.created_at
+        upload.message_link = message_url(upload.message, conversation)
         upload.can_delete = can(request.member, Action.DELETE_UPLOAD, upload)
         items.append(upload)
     items.sort(key=lambda i: i.sort_at, reverse=True)

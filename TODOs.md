@@ -170,6 +170,8 @@ Second round of feedback.
 - [x] File uploads: attach files and images to messages (button, paste, drag and drop; image previews, file cards), and put images and files in canvases. Access follows the conversation or canvas; only real images show inline.
 - [x] The rail's Files tab lists every canvas, drawing and shared file you can see. Create from there, the rail's + menu, or a conversation's tabs.
 - [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).
+- [x] Cards for every link to Tether in a message: quoted messages and thread replies, channels and DMs, canvases, lists, drawings, tasks, files and people. Nothing from a private conversation shows outside it.
+  - [ ] Follow-ups: show a private target's card to viewers who can see it (needs per-viewer rendering of message lists); live updates of a quoted message when it's edited.
 - [ ] Follow-ups: character-level co-editing for canvases (a CRDT such as Yjs), with presence; images in drawings (Excalidraw's `files`); comments on canvases; Activity for mentions in canvases; private standalone documents; an agent API for documents and uploads; Slack's Lists and Workflows tabs; dragging tabs to reorder them; image thumbnails and a lightbox; cleaning up uploads that were never sent; a workspace-wide Excalidraw library (it's per browser); deleting files that a canvas no longer uses (they're kept, so undo can bring an image back); removing an attachment when editing a message.
 
 ## Later

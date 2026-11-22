@@ -83,7 +83,7 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Saving drawings** merges per element: the higher `version` wins, and on a tie the lower `versionNonce`, which is what Excalidraw's collaboration does. The write is compare-and-set too, retried a few times if another save lands in between.
 - **Previews** are client-generated SVG. They're user-controlled markup, so `drawing_preview` serves them with `Content-Security-Policy: … sandbox` and `nosniff`, and pages only use them in `<img>`.
 - **Live:** saves publish a `doc.updated` Event with `payload` (kind, id, version, by). `events_view` sends it as a `doc` SSE event to viewers who can read the document's conversation.
-- **Cards:** links to `/w/<slug>/canvases/<id>/` or `/drawings/<id>/` in a message render as cards (`attach_documents`, part of `attach_details`). The title only shows when everyone who can read the message may read the document; otherwise the card says it's in a private conversation.
+- **Cards:** links to canvases, lists and drawings in a message render as cards. See [Link cards](#link-cards).
 - **Deleting:** from the document's own menu, a tab's right-click menu, the Files tab, or a right-click in the rail's Files list (`file_menu`, which covers uploads too). `document_delete` returns to `next` when given (and safe), so deleting from a list stays on that list.
 - **Sharing** (`document_share`) posts the document's link, with an optional note, as the member, in a conversation they're in.
 
@@ -123,6 +123,13 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Deleting** a message deletes its uploads (a soft-deleted one too), and a `post_delete` signal removes the file and its folder. Cascades (a workspace, a canvas) send the signal per row, so files go too.
 - `upload_file` streams the file with an async generator (reads in a thread): a `FileResponse` would be read whole into memory under ASGI, because Django consumes sync iterators with `sync_to_async(list)`.
 - Size limit: `MAX_UPLOAD_BYTES` (`DJANGO_MAX_UPLOAD_MB`, default 25), checked by the view and, before sending, by uploads.js. Unsent uploads that are never sent stay on disk (see TODOs).
+
+## Link cards (links to Tether)
+
+- `chat.links.attach_links` (part of `attach_details`) sets `message.link_cards`: a `Card` for each link to Tether in the body, in order, at most 5. A quoted message (permalink, thread link with `?reply=`, or `?message=<ts>`), a channel or DM, a canvas, list or drawing, a task (`/lists/<id>/?task=N` or `/tasks/N/`), a file, or a person. A few queries per kind, whatever the number of messages.
+- **What counts as Tether's:** the path resolves (`django.urls.resolve`) to one of those routes **in the message's own workspace**, and the host is one we serve (`is_own_host`: `ALLOWED_HOSTS`, or Django's local defaults when it's empty, as in development). The same path on another host is someone else's site and gets a link embed. Our own links are never fetched.
+- **Access:** cards are rendered once per message for everyone who can read it (live events reuse the same rendering), so a card shows its target only when *all* of them may see it: same conversation, a public channel, or a workspace-level document. Otherwise it says what kind of thing it is ("A message in a private conversation"). Pass `hidden` from the card, not from the shared object: one document can be hidden under one message and shown under another.
+- A message linking to itself, an upload already attached to the message, and unsent uploads get no card. Links inside code are ignored (links come from markdown-it's tokens, `chat.markdown.link_hrefs`).
 
 ## Link embeds
 

@@ -37,7 +37,7 @@ the tabs or not, and the files shared in its messages, newest first.
                                 <a href="{{ f.get_absolute_url }}" target="_blank" rel="noopener" class="block truncate text-[15px] font-bold text-fg-strong hover:underline">{{ f.name }}</a>
                                 <span class="block truncate text-xs text-muted">{{ f.size|filesizeformat }} · Shared by {{ f.uploaded_by.display_name|default:"someone" }} · {% if f.created_at|date:"Ymd" == today %}{{ f.created_at|time:"g:i A" }}{% else %}{{ f.created_at|date:"M j" }}{% endif %}</span>
                             </span>
-                            <a href="{{ conversation.get_absolute_url }}?message={{ f.message.parent_id|default:f.message_id }}" class="shrink-0 rounded-md px-2 py-1 text-[13px] font-bold text-muted hover:bg-app hover:text-fg-strong">View message</a>
+                            <a href="{{ f.message_link }}" class="shrink-0 rounded-md px-2 py-1 text-[13px] font-bold text-muted hover:bg-app hover:text-fg-strong">View message</a>
                             <a href="{{ f.get_absolute_url }}?download=1" class="shrink-0 rounded-md p-1.5 text-muted hover:bg-app hover:text-fg-strong" title="Download" aria-label="Download {{ f.name }}">
                                 <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.03 8.22a.75.75 0 0 0-1.06 1.06l4.5 4.5a.75.75 0 0 0 1.06 0l4.5-4.5a.75.75 0 0 0-1.06-1.06l-3.22 3.22V2.75ZM3.5 14.75a.75.75 0 0 0-1.5 0v1.5A1.75 1.75 0 0 0 3.75 18h12.5A1.75 1.75 0 0 0 18 16.25v-1.5a.75.75 0 0 0-1.5 0v1.5a.25.25 0 0 1-.25.25H3.75a.25.25 0 0 1-.25-.25v-1.5Z"/></svg>
                             </a>

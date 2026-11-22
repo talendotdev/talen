@@ -54,7 +54,9 @@ for the copy of the parent at the top of the thread pane.
         {% endif %}
         {% if not editing and not message.deleted_at %}
             <c-attachments :message="message" />
-            {% for doc in message.documents %}<c-doc-card :doc="doc" />{% endfor %}
+            {% for card in message.link_cards %}
+                {% if card.kind == "document" %}<c-doc-card :doc="card.obj" :hidden="card.hidden" />{% else %}<c-link-card :card="card" :conversation="conversation" :viewer="viewer" />{% endif %}
+            {% endfor %}
             {% if message.link_embeds %}
                 {% can viewer "message.edit" message as can_remove_embeds %}
                 {% for embed in message.link_embeds %}

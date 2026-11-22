@@ -21,21 +21,37 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect, reswap, trigger_client_event
 
+from chat import embeds
 from chat.access import can_read, is_participant
 from chat.display import decorate
-from chat.documents import attach_documents, files_list
-from chat.tasks import todo_context
-from chat.uploads import attach_to_message, attach_uploads, pending
-from chat import embeds
 from chat.documents import event_payload as document_event_payload
+from chat.documents import files_list
 from chat.emoji import is_emoji
-from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
+from chat.forms import CHANNEL_FIELDS, ChannelFieldForm, ChannelForm, MessageForm
+from chat.links import attach_links
 from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
-from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction, SidebarSection
-from chat.notify import message_url, notification_for, permalink, record_message, record_reaction, unread_count
+from chat.models import (
+    GENERAL_CHANNEL,
+    Activity,
+    Conversation,
+    ConversationMember,
+    Message,
+    Reaction,
+    SidebarSection,
+)
+from chat.notify import (
+    message_url,
+    notification_for,
+    permalink,
+    record_message,
+    record_reaction,
+    unread_count,
+)
 from chat.services import create_channel, ensure_general, get_or_create_dm
+from chat.tasks import todo_context
+from chat.uploads import attach_to_message, attach_uploads, pending
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
@@ -216,7 +232,7 @@ async def load_thread(parent: Message) -> list[Message]:
 async def attach_details(messages: list[Message]) -> None:
     """Everything a message shows besides itself: mentions, reactions, and thread summaries for top-level ones."""
     await attach_mentions(messages)
-    await attach_documents(messages)
+    await attach_links(messages)
     await attach_uploads(messages)
     await embeds.attach_embeds(messages)
     await attach_reactions(messages)

@@ -1,0 +1,89 @@
+{% load chat %}
+{% comment %}
+A card for a link to Tether itself (chat.links.Card): a quoted message, a channel or DM, a task,
+a file, or a person. Canvases, lists and drawings use <c-doc-card>. `card.hidden`: the target is
+somewhere not everyone who can read this message may look, so only its kind shows.
+{% endcomment %}
+<c-vars card conversation viewer />
+{% with o=card.obj %}
+{% if card.hidden %}
+    <div class="mt-1.5 flex max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 text-[13px] text-muted">
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0" aria-hidden="true"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clip-rule="evenodd"/></svg>
+        {% if card.kind == "message" %}A message in a private conversation{% elif card.kind == "conversation" %}A private conversation{% elif card.kind == "task" %}A task in a private conversation{% else %}A file in a private conversation{% endif %}
+    </div>
+
+{% elif card.kind == "message" %}
+    <div class="mt-1.5 max-w-xl border-l-4 border-line-strong pl-3" data-link-card="message">
+        {% if card.extra.deleted %}
+            <p class="text-[15px] text-subtle italic">This message was deleted.</p>
+        {% else %}
+            <div class="flex items-center gap-2">
+                <button type="button" class="rounded" data-profile-card="{% url 'workspaces:profile_card' o.conversation.workspace.slug o.author_id %}"><c-avatar :member="o.author" size="xs" /></button>
+                <button type="button" class="truncate text-[15px] font-bold text-fg-strong hover:underline" data-profile-card="{% url 'workspaces:profile_card' o.conversation.workspace.slug o.author_id %}">{{ o.author.display_name }}</button>
+                {% if o.author.is_agent %}<c-agent-badge />{% endif %}
+            </div>
+            {% if o.body %}<div class="message-body mt-0.5 line-clamp-6 text-[15px] leading-[22px] text-fg">{% message_html o viewer conversation %}</div>{% endif %}
+            {% if o.file_count %}<p class="mt-0.5 text-[13px] text-muted">{{ o.file_count }} file{{ o.file_count|pluralize }}</p>{% endif %}
+        {% endif %}
+        <p class="mt-1 text-xs text-muted">
+            {% if o.parent_id %}Thread in{% else %}Posted in{% endif %} {% if o.conversation.is_channel %}#{{ o.conversation.name }}{% else %}a direct message{% endif %}
+            · <time datetime="{{ o.created_at|date:'c' }}" title="{{ o.created_at|date:'l, F j, Y g:i A' }}">{{ o.created_at|date:"M j" }} at {{ o.created_at|time:"g:i A" }}</time>
+            · <a href="{{ card.url }}" class="font-bold text-link hover:underline">{% if o.parent_id %}View reply{% else %}View message{% endif %}</a>
+        </p>
+    </div>
+
+{% elif card.kind == "conversation" %}
+    <a href="{{ card.url }}" class="mt-1.5 flex max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 hover:border-line-strong hover:bg-hover" data-link-card="conversation">
+        {% if o.is_channel %}
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-lg font-bold text-muted">#</span>
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-[15px] font-bold text-fg-strong">#{{ o.name }}{% if o.archived_at %} <span class="font-normal text-muted">(archived)</span>{% endif %}</span>
+                <span class="block truncate text-xs text-muted">{{ o.member_count }} member{{ o.member_count|pluralize }}{% if o.topic %} · {{ o.topic }}{% endif %}</span>
+            </span>
+        {% else %}
+            {% with first=o.people.0 %}{% if first %}<c-avatar :member="first" size="md" />{% endif %}{% endwith %}
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-[15px] font-bold text-fg-strong">{% for p in o.people %}{{ p.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                <span class="block text-xs text-muted">Direct message</span>
+            </span>
+        {% endif %}
+    </a>
+
+{% elif card.kind == "task" %}
+    <a href="{{ card.url }}" class="mt-1.5 flex max-w-md items-start gap-3 rounded-lg border border-line px-3 py-2 hover:border-line-strong hover:bg-hover" data-link-card="task">
+        <span class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-link"><c-doc-icon kind="list" class="size-5" /></span>
+        <span class="min-w-0 flex-1">
+            <span class="line-clamp-2 text-[15px] font-bold break-words text-fg-strong {% if o.status == 'done' %}line-through decoration-muted{% endif %}">{{ o.title_text }}</span>
+            <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if o.status == 'claimed' %}bg-link/15 text-link{% elif o.status == 'ready' %}bg-accent/15 text-accent{% elif o.status == 'blocked' %}bg-[#f2c744]/20 text-[#a8740f] dark:text-[#e8b34a]{% else %}bg-badge text-muted{% endif %}">{{ o.status_label }}</span>
+                <span class="truncate">#{{ o.number }} in {{ o.task_list.title }}{% if o.status == 'claimed' and o.claimed_by %} · {{ o.claimed_by.display_name }}{% endif %}</span>
+            </span>
+        </span>
+    </a>
+
+{% elif card.kind == "upload" %}
+    {% if o.is_image %}
+        <a href="{{ card.url }}" target="_blank" rel="noopener" title="{{ o.name }}" class="mt-1.5 block w-fit overflow-hidden rounded-lg border border-line hover:border-line-strong" data-link-card="upload">
+            <img src="{{ card.url }}" alt="{{ o.name }}" width="{{ o.width }}" height="{{ o.height }}" loading="lazy" class="block h-auto max-h-[300px] w-auto max-w-full bg-hover">
+        </a>
+    {% else %}
+        <a href="{{ card.url }}?download=1" title="Download {{ o.name }}" class="mt-1.5 flex w-72 max-w-full items-center gap-3 rounded-lg border border-line bg-app p-2 pr-3 hover:border-line-strong hover:bg-hover" data-link-card="upload">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-link/15 text-link"><c-doc-icon kind="upload" class="size-5" /></span>
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-[15px] font-bold text-fg-strong">{{ o.name }}</span>
+                <span class="block truncate text-xs text-muted">{{ o.size|filesizeformat }}</span>
+            </span>
+        </a>
+    {% endif %}
+
+{% elif card.kind == "person" %}
+    <button type="button" data-profile-card="{% url 'workspaces:profile_card' o.workspace.slug o.pk %}"
+        class="mt-1.5 flex w-full max-w-md items-center gap-3 rounded-lg border border-line px-3 py-2 text-left hover:border-line-strong hover:bg-hover" data-link-card="person">
+        <c-avatar :member="o" size="md" />
+        <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-1.5"><span class="truncate text-[15px] font-bold text-fg-strong">{{ o.display_name }}</span>{% if o.is_agent %}<c-agent-badge />{% endif %}</span>
+            <span class="block truncate text-xs text-muted">{% if o.deactivated_at %}Deactivated{% else %}{{ o.title|default:o.full_name|default:"View profile" }}{% endif %}</span>
+        </span>
+    </button>
+{% endif %}
+{% endwith %}
