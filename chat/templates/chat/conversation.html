@@ -10,7 +10,7 @@
 
 {# column-reverse keeps the view anchored to the newest message: it opens at the bottom, #}
 {# stays there as messages are appended, and doesn't jump when older pages load above. #}
-<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden" data-drop-zone>
     {# The day you're reading, pinned at the top while its divider is scrolled past (tether.js). #}
     <div class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" data-day-float hidden aria-hidden="true">
         <span class="rounded-full border border-line bg-app px-4 py-1 text-[13px] font-bold text-fg-strong shadow-sm"></span>
@@ -51,7 +51,7 @@
             {% endif %}
         </div>
     {% elif conversation.is_member %}
-        <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" target="#messages" mentions_all="{% if conversation.is_channel %}true{% endif %}"
+        <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" conversation="{{ conversation.public_id }}" target="#messages" mentions_all="{% if conversation.is_channel %}true{% endif %}"
             placeholder="{% if conversation.is_channel %}Message {% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}{% else %}Message {{ conversation.partner.display_name }}{% endif %}" />
     {% else %}
         <form method="post" action="{% url 'chat:join' workspace.slug conversation.public_id %}"

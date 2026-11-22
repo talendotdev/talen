@@ -12,6 +12,14 @@ register = template.Library()
 
 
 @register.simple_tag
+def max_upload_bytes() -> int:
+    """The upload size limit (settings.MAX_UPLOAD_BYTES), for uploads.js to check before sending."""
+    from django.conf import settings
+
+    return settings.MAX_UPLOAD_BYTES
+
+
+@register.simple_tag
 def quick_reactions() -> list[str]:
     """`{% quick_reactions as choices %}`: the one-click reactions in the message toolbar."""
     return QUICK_REACTIONS

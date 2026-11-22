@@ -8,7 +8,7 @@ conversation not everyone here can read, so its title isn't shown.
         <c-doc-icon kind="{{ doc.kind }}" class="size-5 shrink-0" />A {{ doc.kind }} in a private conversation
     </div>
 {% else %}
-    <a href="{% if doc.kind == 'canvas' and doc.is_conversation_canvas %}{% url 'chat:conversation_canvas' doc.workspace.slug doc.conversation.public_id %}{% else %}{{ doc.get_absolute_url }}{% endif %}"
+    <a href="{{ doc.get_absolute_url }}"
         class="mt-1.5 flex max-w-md overflow-hidden rounded-lg border border-line hover:border-line-strong">
         {% if doc.kind == "drawing" and doc.preview_svg %}
             <span class="flex w-28 shrink-0 items-center justify-center bg-white p-1.5"><img src="{% url 'chat:drawing_preview' doc.workspace.slug doc.pk %}?v={{ doc.version }}" alt="" class="max-h-16 max-w-full"></span>

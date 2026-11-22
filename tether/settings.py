@@ -156,6 +156,11 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Uploaded files (chat.uploads). There's no MEDIA_URL on purpose: files are only served through
+# chat.uploads.upload_file, which checks that the viewer may see them.
+MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media'))
+MAX_UPLOAD_BYTES = int(os.environ.get('DJANGO_MAX_UPLOAD_MB', '25')) * 1024 * 1024
+
 
 # Tailwind (django-tailwind, standalone CLI, no Node.js)
 

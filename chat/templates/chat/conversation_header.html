@@ -1,6 +1,6 @@
 {% comment %}
-A conversation's header and its tabs, shared by the messages page and its Canvas and Drawings
-tabs. Context from chat.views.header_context. `channel_title` and `notify_menu` are also
+A conversation's header and its tabs, shared by the messages page, its Files tab, and the
+canvases and drawings in it. Context from chat.views.header_context. `channel_title` and `notify_menu` are also
 re-rendered on their own, out of band.
 {% endcomment %}
 <header class="flex h-[49px] shrink-0 items-center gap-2 border-b border-line px-3 md:px-4">
@@ -45,16 +45,45 @@ re-rendered on their own, out of band.
     {% endif %}
 </header>
 
-{# Messages, Canvas and Drawings, as in Slack's channel tabs (chat.views.header_context). #}
-<nav class="flex shrink-0 items-center gap-1 border-b border-line px-3 md:px-4" aria-label="Conversation">
+{% comment %}
+The tabs: Messages, the conversation's pinned canvases, drawings, links and folders
+(chat.tabs), Files, and + to add one. `tab` is the open one. Re-fetched alone (chat.tabs.tab_bar)
+after any change, keeping `data-active-tab` (tether.js).
+{% endcomment %}
+{% partialdef tabs inline %}
+<nav id="conversation-tabs" aria-label="Conversation tabs" data-active-tab="{{ tab }}" data-conversation="{{ conversation.public_id }}"
+    data-refresh-url="{% url 'chat:tab_bar' workspace.slug conversation.public_id %}"
+    class="flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 shadow-[inset_0_-1px_0_var(--line)] [scrollbar-width:none] md:px-4">
     <c-conversation-tab href="{{ conversation.get_absolute_url }}" active="{% if tab == 'messages' %}true{% endif %}">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4" aria-hidden="true"><path stroke-linejoin="round" d="M3.5 5.5A2.5 2.5 0 0 1 6 3h8a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 14 13h-3.5L6.5 16.5V13H6a2.5 2.5 0 0 1-2.5-2.5v-5Z"/></svg>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4 shrink-0" aria-hidden="true"><path stroke-linejoin="round" d="M3.5 5.5A2.5 2.5 0 0 1 6 3h8a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 14 13h-3.5L6.5 16.5V13H6a2.5 2.5 0 0 1-2.5-2.5v-5Z"/></svg>
         Messages
     </c-conversation-tab>
-    <c-conversation-tab href="{% url 'chat:conversation_canvas' workspace.slug conversation.public_id %}" active="{% if tab == 'canvas' %}true{% endif %}">
-        <c-doc-icon kind="canvas" />{% if has_canvas %}Canvas{% else %}Add canvas{% endif %}
+    {% for t in tabs %}
+        {% if t.kind == "folder" %}
+            <c-conversation-tab active="{% if tab == t.key %}true{% endif %}" data-dropdown="{% url 'chat:tab_folder' workspace.slug conversation.public_id t.pk %}"
+                data-context-menu="{% url 'chat:tab_menu' workspace.slug conversation.public_id t.pk %}" aria-haspopup="menu" data-tab="{{ t.pk }}">
+                <c-doc-icon kind="folder" class="size-4 shrink-0" /><span class="truncate">{{ t.title }}</span>
+                <svg viewBox="0 0 20 20" fill="currentColor" class="size-3.5 shrink-0" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+            </c-conversation-tab>
+        {% elif t.kind == "link" %}
+            <c-conversation-tab href="{{ t.url }}" external="true" title="{{ t.url }}" data-context-menu="{% url 'chat:tab_menu' workspace.slug conversation.public_id t.pk %}" data-tab="{{ t.pk }}">
+                <span class="shrink-0 text-sm leading-none">{{ t.emoji|default:"🔗" }}</span><span class="truncate">{{ t.title }}</span>
+            </c-conversation-tab>
+        {% else %}
+            <c-conversation-tab href="{{ t.document.get_absolute_url }}" active="{% if tab == t.key %}true{% endif %}" data-context-menu="{% url 'chat:tab_menu' workspace.slug conversation.public_id t.pk %}" data-tab="{{ t.pk }}">
+                <c-doc-icon kind="{{ t.kind }}" class="size-4 shrink-0" /><span class="truncate">{{ t.label }}</span>
+            </c-conversation-tab>
+        {% endif %}
+    {% endfor %}
+    <c-conversation-tab href="{% url 'chat:conversation_files' workspace.slug conversation.public_id %}" active="{% if tab == 'files' %}true{% endif %}">
+        <c-doc-icon kind="upload" class="size-4 shrink-0" />Files
     </c-conversation-tab>
-    <c-conversation-tab href="{% url 'chat:conversation_drawings' workspace.slug conversation.public_id %}" active="{% if tab == 'drawings' %}true{% endif %}">
-        <c-doc-icon kind="drawing" />Drawings{% if drawing_count %}<span class="text-muted">{{ drawing_count }}</span>{% endif %}
-    </c-conversation-tab>
+    {% if can_edit_tabs %}
+        <button type="button" data-dropdown="{% url 'chat:tab_add_menu' workspace.slug conversation.public_id %}" aria-haspopup="menu"
+            class="ml-0.5 flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong aria-expanded:bg-hover aria-expanded:text-fg-strong"
+            title="Add a canvas, drawing, link or folder" aria-label="Add a tab">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-[18px]" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
+        </button>
+    {% endif %}
 </nav>
+{% endpartialdef %}

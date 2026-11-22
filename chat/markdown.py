@@ -10,8 +10,9 @@ On top of CommonMark (plus strikethrough, tables and bare links):
 - `- [ ] item` and `- [x] item` are checklists (read-only checkboxes).
 
 Safe by construction: raw HTML in a message is escaped (`html: False`), and markdown-it's link
-validation drops `javascript:` and similar URLs. Images are off so a message can't make every
-viewer's browser fetch a remote URL.
+validation drops `javascript:` and similar URLs. Images only show from Tether's own uploads
+(`/w/<slug>/uploads/…`, chat.uploads), so a message can't make every viewer's browser fetch a
+remote URL. Any other image is left as its alt text.
 """
 
 import re
@@ -24,11 +25,11 @@ from chat.emoji import shortcodes
 
 MENTION_RE = re.compile(r"<(?:@(\d{1,18})|!(channel|here))>")
 SHORTCODE_RE = re.compile(r":([a-z0-9_+\-]{1,60}):")
+UPLOAD_SRC_RE = re.compile(r"^/w/[a-z0-9-]+/uploads/\d+/[^/?#]+$")
 
 _md = (
     MarkdownIt("commonmark", {"html": False, "linkify": True, "breaks": True})
     .enable(["strikethrough", "table", "linkify"])
-    .disable(["image"])
     .use(tasklists_plugin)  # "- [ ] item": checklists, mostly for canvases.
 )
 
@@ -37,6 +38,15 @@ def _link_open(self, tokens, idx, options, env):
     tokens[idx].attrSet("target", "_blank")
     tokens[idx].attrSet("rel", "noopener noreferrer nofollow")
     return self.renderToken(tokens, idx, options, env)
+
+
+def _image(self, tokens, idx, options, env):
+    token = tokens[idx]
+    src = token.attrGet("src") or ""
+    alt = self.renderInlineAsText(token.children or [], options, env)
+    if not UPLOAD_SRC_RE.match(src):
+        return escape(alt)
+    return f'<img src="{escape(src)}" alt="{escape(alt)}" loading="lazy" data-upload-image>'
 
 
 def _mention_rule(state, silent):
@@ -78,6 +88,7 @@ def _shortcodes(state):
 _md.inline.ruler.before("autolink", "mention", _mention_rule)
 _md.core.ruler.after("inline", "shortcodes", _shortcodes)
 _md.add_render_rule("link_open", _link_open)
+_md.add_render_rule("image", _image)
 _md.add_render_rule("mention", _render_mention)
 
 

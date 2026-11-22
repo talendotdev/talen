@@ -28,7 +28,7 @@ from django_htmx.http import HttpResponseClientRedirect
 from chat.access import can_read, is_participant
 from chat.live import Event, hub
 from chat.markdown import render as render_markdown
-from chat.models import Canvas, Conversation, ConversationMember, Drawing, Message
+from chat.models import Canvas, Conversation, Drawing, Message, Tab, Upload
 from chat.notify import record_message
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
@@ -115,8 +115,9 @@ async def page_context(request: WorkspaceRequest, doc) -> dict:
         await attach_partners([conversation], request.member)
     context = await shell_context(request, current=conversation)
     if conversation is not None:
-        tab = "canvas" if doc.kind == "canvas" and doc.is_conversation_canvas else "drawings" if doc.kind == "drawing" else "messages"
-        context.update(await header_context(request, conversation, tab=tab))
+        from chat.tabs import active_tab_key
+
+        context.update(await header_context(request, conversation, tab=await active_tab_key(conversation, doc)))
     context.update(doc=doc, can_delete=can(request.member, Action.DELETE_DOCUMENT, doc))
     return context
 
@@ -127,42 +128,33 @@ async def page_context(request: WorkspaceRequest, doc) -> dict:
 @require_POST
 @workspace_view
 async def document_new(request: WorkspaceRequest, kind: str) -> HttpResponse:
-    """A new canvas or drawing: standalone, or in `conversation` (a public id) if given."""
+    """
+    A new canvas or drawing: standalone, or in `conversation` (a public id) if given. With
+    `tab=1` it's also added to the conversation's tabs (into `folder`, if given).
+    """
+    from chat.tabs import add_tab, get_folder
+
     if kind not in KINDS:
         raise Http404
     conversation = None
     if public_id := request.POST.get("conversation"):
-        conversation = await Conversation.objects.filter(workspace=request.workspace, public_id=public_id).afirst()
+        conversation = await Conversation.objects.select_related("workspace").filter(workspace=request.workspace, public_id=public_id).afirst()
         if conversation is None or not await is_participant(request.member, conversation) or conversation.archived_at:
             return HttpResponseForbidden("You can only add to conversations you're in.")
-    is_conversation_canvas = kind == "canvas" and request.POST.get("conversation_canvas") == "1" and conversation is not None
-    if is_conversation_canvas:
-        existing = await Canvas.objects.filter(conversation=conversation, is_conversation_canvas=True).afirst()
-        if existing:
-            url = conversation_canvas_url(request, conversation)
-            return HttpResponseClientRedirect(url) if request.htmx else redirect(url)
+    folder = await get_folder(conversation, request.POST.get("folder")) if conversation and request.POST.get("tab") == "1" else None
     title = request.POST.get("title", "").strip()[:200]
-    if not title and is_conversation_canvas:
-        title = f"#{conversation.name}" if conversation.is_channel else "Canvas"
     doc = await KINDS[kind].objects.acreate(
         workspace=request.workspace,
         conversation=conversation,
         title=title or DEFAULT_TITLES[kind],
         created_by=request.member,
         updated_by=request.member,
-        **({"is_conversation_canvas": True} if is_conversation_canvas else {}),
     )
     doc.workspace = request.workspace
+    if conversation is not None and request.POST.get("tab") == "1":
+        await add_tab(request, conversation, folder, kind=kind, **{kind: doc})
     url = doc.get_absolute_url()
-    if is_conversation_canvas:
-        url = conversation_canvas_url(request, conversation)
     return HttpResponseClientRedirect(url) if request.htmx else redirect(url)
-
-
-def conversation_canvas_url(request: WorkspaceRequest, conversation: Conversation) -> str:
-    from django.urls import reverse
-
-    return reverse("chat:conversation_canvas", kwargs={"slug": request.workspace.slug, "conversation_id": conversation.public_id})
 
 
 # Canvases --------------------------------------------------------------------------------------
@@ -175,8 +167,6 @@ async def canvas_view(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
     doc = await load_document(request, "canvas", doc_id)
     if request.method == "POST":
         return await save_canvas(request, doc)
-    if doc.is_conversation_canvas:
-        return redirect(conversation_canvas_url(request, doc.conversation))
     return await render_canvas(request, doc)
 
 
@@ -238,25 +228,6 @@ async def canvas_content(request: WorkspaceRequest, doc_id: int) -> HttpResponse
     """The canvas as JSON, for pages to pick up someone else's save."""
     doc = await load_document(request, "canvas", doc_id)
     return JsonResponse(await canvas_state(request, doc))
-
-
-@require_http_methods(["GET", "POST"])
-@workspace_view
-async def conversation_canvas(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """A conversation's Canvas tab: its canvas, or a prompt to create one."""
-    from chat.views import get_conversation, header_context, shell_context
-
-    conversation = await get_conversation(request, conversation_id)
-    canvas = await Canvas.objects.select_related("workspace", "conversation__workspace", "updated_by").filter(
-        conversation=conversation, is_conversation_canvas=True
-    ).afirst()
-    if canvas is not None:
-        canvas.kind = "canvas"
-        canvas.can_edit = await can_edit(request.member, canvas)
-        return await render_canvas(request, canvas)
-    context = await shell_context(request, current=conversation)
-    context.update(await header_context(request, conversation, tab="canvas"))
-    return render(request, "chat/canvas_empty.html", context)
 
 
 # Drawings --------------------------------------------------------------------------------------
@@ -359,20 +330,6 @@ async def drawing_preview(request: WorkspaceRequest, doc_id: int) -> HttpRespons
     return response
 
 
-@workspace_view
-async def conversation_drawings(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """A conversation's Drawings tab: its drawings, and a button for a new one."""
-    from chat.views import get_conversation, header_context, shell_context
-
-    conversation = await get_conversation(request, conversation_id)
-    context = await shell_context(request, current=conversation)
-    context.update(await header_context(request, conversation, tab="drawings"))
-    context["drawings"] = [
-        d async for d in Drawing.objects.select_related("workspace", "updated_by").filter(conversation=conversation)
-    ]
-    return render(request, "chat/drawings.html", context)
-
-
 # Renaming, deleting, sharing -------------------------------------------------------------------
 
 
@@ -386,7 +343,21 @@ async def document_rename(request: WorkspaceRequest, kind: str, doc_id: int) -> 
         return HttpResponseForbidden("You can't edit this.")
     doc.title = request.POST.get("title", "").strip()[:200] or DEFAULT_TITLES[kind]
     await KINDS[kind].objects.filter(pk=doc.pk).aupdate(title=doc.title)
+    tabs_changed(request, await tab_conversations(doc))
     return JsonResponse({"title": doc.title})
+
+
+async def tab_conversations(doc) -> list[Conversation]:
+    """The conversations that have the document as a tab."""
+    return [c async for c in Conversation.objects.filter(tabs__in=Tab.objects.filter(**{doc.kind: doc})).distinct()]
+
+
+def tabs_changed(request: WorkspaceRequest, conversations: list[Conversation]) -> None:
+    """Their tab bars need re-fetching (chat.tabs)."""
+    from chat.tabs import changed
+
+    for conversation in conversations:
+        changed(request, conversation)
 
 
 @require_POST
@@ -398,7 +369,9 @@ async def document_delete(request: WorkspaceRequest, kind: str, doc_id: int) -> 
     if not can(request.member, Action.DELETE_DOCUMENT, doc):
         return HttpResponseForbidden("Only its creator and admins can delete it.")
     conversation = doc.conversation
+    pinned_in = await tab_conversations(doc)
     await doc.adelete()
+    tabs_changed(request, pinned_in)
     if conversation is not None:
         return redirect(conversation)
     return redirect("chat:files", slug=request.workspace.slug)
@@ -453,16 +426,32 @@ async def files_home(request: WorkspaceRequest) -> HttpResponse:
 
 
 async def files_list(member: Member, limit: int = 100) -> list:
-    """Canvases and drawings the member can read, most recently edited first."""
-    docs = []
+    """
+    Canvases and drawings the member can read, and files shared in conversations they can
+    read, newest first (by last edit, for documents).
+    """
+    items = []
     for kind, model in KINDS.items():
         async for doc in readable_documents(model, member).select_related(
             "workspace", "conversation", "updated_by"
         ).order_by("-updated_at")[:limit]:
-            doc.kind = kind
-            docs.append(doc)
-    docs.sort(key=lambda d: d.updated_at, reverse=True)
-    return docs[:limit]
+            doc.kind, doc.sort_at = kind, doc.updated_at
+            items.append(doc)
+    readable = Q(message__conversation__kind=Conversation.Kind.CHANNEL, message__conversation__is_private=False) | Q(
+        message__conversation__memberships__member=member
+    )
+    uploads = (
+        Upload.objects.filter(workspace_id=member.workspace_id, message__isnull=False, message__deleted_at=None)
+        .filter(readable)
+        .distinct()
+        .select_related("workspace", "message__conversation")
+        .order_by("-id")[:limit]
+    )
+    async for upload in uploads:
+        upload.kind, upload.sort_at, upload.conversation = "upload", upload.created_at, upload.message.conversation
+        items.append(upload)
+    items.sort(key=lambda i: i.sort_at, reverse=True)
+    return items[:limit]
 
 
 async def attach_documents(messages: list[Message]) -> None:

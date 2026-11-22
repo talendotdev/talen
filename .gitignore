@@ -20,3 +20,6 @@ theme/static/css/dist/
 # Excalidraw bundle (build with `npm ci && npm run build` in frontend/excalidraw)
 node_modules/
 theme/static/vendor/
+
+# Uploaded files (DJANGO_MEDIA_ROOT)
+media/

@@ -1290,22 +1290,17 @@ class CanvasTests(ChatTestCase):
         await self.async_client.aforce_login(user)
         return await self.async_client.post(reverse("chat:document_new", kwargs={"slug": "acme", "kind": "canvas"}), data)
 
-    async def test_conversation_canvas_save_and_conflict(self):
-        from chat.models import Canvas
+    async def test_new_canvas_tab_save_and_conflict(self):
+        from chat.models import Canvas, Tab
 
-        empty = await self.async_client.get(self.url("conversation_canvas", self.side))
-        self.assertEqual(empty.status_code, 302)  # Logged out.
         await self.async_client.aforce_login(self.alice)
-        self.assertContains(await self.async_client.get(self.url("conversation_canvas", self.side)), "Create canvas")
-        response = await self.create(self.alice, conversation=self.side.public_id, conversation_canvas="1")
-        self.assertRedirects(response, self.url("conversation_canvas", self.side), fetch_redirect_response=False)
+        response = await self.create(self.alice, conversation=self.side.public_id, tab="1")
         canvas = await Canvas.objects.aget(conversation=self.side)
-        self.assertEqual((canvas.title, canvas.is_conversation_canvas), ("#side", True))
-        again = await self.create(self.alice, conversation=self.side.public_id, conversation_canvas="1")
-        self.assertEqual(await Canvas.objects.filter(conversation=self.side).acount(), 1)  # One per conversation.
-        self.assertEqual(again.status_code, 302)
-
         save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.pk})
+        self.assertRedirects(response, save, fetch_redirect_response=False)
+        tab = await Tab.objects.aget(conversation=self.side)
+        self.assertEqual((tab.kind, tab.canvas_id, canvas.title), ("canvas", canvas.pk, "Untitled canvas"))
+
         ok = await self.async_client.post(save, {"body": "# Plan\n\n- [ ] ship", "version": canvas.version})
         self.assertEqual(ok.json(), {"version": 2})
         stale = await self.async_client.post(save, {"body": "mine", "version": 1})
@@ -1314,9 +1309,10 @@ class CanvasTests(ChatTestCase):
         forced = await self.async_client.post(save, {"body": "mine", "version": 1, "force": "1"})
         self.assertEqual(forced.json(), {"version": 3})
 
-        page = await self.async_client.get(self.url("conversation_canvas", self.side))
+        page = await self.async_client.get(save)
         self.assertContains(page, "data-editor")
-        self.assertContains(page, "data-mode=\"document\"")
+        self.assertContains(page, 'data-mode="document"')
+        self.assertContains(page, f'data-active-tab="tab-{tab.pk}"')  # Its tab is the open one.
 
     async def test_access(self):
         from chat.models import Canvas
@@ -1438,3 +1434,164 @@ class DocumentCardTests(ChatTestCase):
         self.assertEqual(message.body, f"Please review\nhttp://testserver/w/acme/canvases/{canvas.pk}/")
         refused = await self.async_client.post(share, {"conversation": "CNOTMINE000"}, **HTMX)
         self.assertEqual(refused.status_code, 400)
+
+
+class TabTests(ChatTestCase):
+    def tab_url(self, name, **kwargs):
+        return reverse(f"chat:{name}", kwargs={"slug": "acme", "conversation_id": self.side.public_id, **kwargs})
+
+    async def test_links_folders_and_moving(self):
+        from chat.models import Drawing, Tab
+
+        await self.async_client.aforce_login(self.alice)
+        new_link = self.tab_url("tab_new", kind="link")
+        self.assertContains(await self.async_client.get(new_link, **HTMX), "Add a link")
+        bad = await self.async_client.post(new_link, {"url": "javascript:alert(1)"}, **HTMX)
+        self.assertContains(bad, "Enter a web address")
+        response = await self.async_client.post(new_link, {"url": "www.example.com/docs", "emoji": "📘"}, **HTMX)
+        self.assertIn("tether:tabs-changed", response["HX-Trigger"])
+        link = await Tab.objects.aget(kind="link")
+        self.assertEqual((link.url, link.title, link.emoji), ("https://www.example.com/docs", "example.com", "📘"))
+        await self.async_client.post(self.tab_url("tab_new", kind="folder"), {"title": "Plans"}, **HTMX)
+        folder = await Tab.objects.aget(kind="folder")
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, conversation=self.side, title="Flow")
+
+        bar = await self.async_client.get(self.tab_url("tab_bar") + "?active=files", **HTMX)
+        self.assertContains(bar, "example.com")
+        self.assertContains(bar, "Plans")
+        self.assertContains(bar, 'data-active-tab="files"')
+
+        action = self.tab_url("tab_action", tab_id=link.pk)
+        await self.async_client.post(action, {"action": "move", "folder": folder.pk})
+        await link.arefresh_from_db()
+        self.assertEqual((link.folder_id, link.position), (folder.pk, 0))
+        menu = await self.async_client.get(self.tab_url("tab_folder", tab_id=folder.pk), **HTMX)
+        self.assertContains(menu, "https://www.example.com/docs")
+        self.assertEqual((await self.async_client.post(self.tab_url("tab_action", tab_id=folder.pk), {"action": "move", "folder": folder.pk})).status_code, 400)
+
+        pin = await self.async_client.post(self.tab_url("tab_pin"), {"kind": "drawing", "id": drawing.pk})
+        self.assertContains(pin, "Remove from tabs")
+        drawing_tab = await Tab.objects.aget(kind="drawing")
+        await self.async_client.post(self.tab_url("tab_action", tab_id=drawing_tab.pk), {"action": "left"})
+        order = [t async for t in Tab.objects.filter(folder=None).values_list("kind", flat=True)]
+        self.assertEqual(order, ["drawing", "folder"])
+
+        edit = await self.async_client.post(self.tab_url("tab_action", tab_id=folder.pk), {"action": "remove", "from": "edit"})
+        self.assertContains(edit, "tabs-edit-body")
+        self.assertFalse(await Tab.objects.filter(kind__in=["folder", "link"]).aexists())  # The link went with its folder.
+        await drawing.adelete()
+        self.assertFalse(await Tab.objects.aexists())
+
+    async def test_only_members_change_tabs(self):
+        await self.async_client.aforce_login(self.bob)  # Not in #side, but it's public.
+        response = await self.async_client.post(self.tab_url("tab_new", kind="link"), {"url": "https://example.com"}, **HTMX)
+        self.assertEqual(response.status_code, 403)
+        page = await self.async_client.get(self.tab_url("conversation_files"))
+        self.assertContains(page, "conversation-tabs")
+        self.assertNotContains(page, "Add a tab")
+
+    async def test_changes_reach_open_pages(self):
+        import json
+
+        stream = await LiveEventTests.open_stream(self, self.bob, self.side)
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.tab_url("tab_new", kind="folder"), {"title": "Plans"}, **HTMX)
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertTrue(chunk.startswith("event: tabs\n"))
+        self.assertEqual(json.loads(chunk.split("data: ")[1]), {"conversation": self.side.public_id})
+
+
+def png(width=40, height=20) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    out = BytesIO()
+    Image.new("RGB", (width, height), "red").save(out, "PNG")
+    return out.getvalue()
+
+
+class UploadTests(ChatTestCase):
+    def setUp(self):
+        import tempfile
+
+        from django.test import override_settings
+
+        self.media = tempfile.TemporaryDirectory()
+        self.settings_override = override_settings(MEDIA_ROOT=self.media.name)
+        self.settings_override.enable()
+
+    def tearDown(self):
+        self.settings_override.disable()
+        self.media.cleanup()
+
+    async def upload(self, name, content, **target):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        file = SimpleUploadedFile(name, content)
+        return await self.async_client.post(reverse("chat:upload_new", kwargs={"slug": "acme"}), {"file": file, **target})
+
+    async def body(self, response) -> bytes:
+        return b"".join([chunk async for chunk in response.streaming_content])
+
+    async def test_attach_to_message_and_access(self):
+        import os
+
+        from chat.models import Upload
+
+        await self.async_client.aforce_login(self.alice)
+        image = (await self.upload("shot.png", png(800, 400), conversation=self.side.public_id)).json()
+        self.assertEqual((image["is_image"], image["width"], image["height"]), (True, 800, 400))
+        page = await self.upload("../evil.html", b"<script>alert(1)</script>", conversation=self.side.public_id)
+        evil = page.json()
+        self.assertEqual(evil["name"], "evil.html")
+        self.assertFalse(evil["is_image"])
+
+        # Unsent: only the uploader can see it.
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.async_client.get(image["url"])).status_code, 404)
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(image["url"])
+        self.assertEqual((response["Content-Type"], await self.body(response)), ("image/png", png(800, 400)))
+
+        # A message with files and no text; other people's uploads can't be attached.
+        sent = await self.async_client.post(self.url("messages", self.side), {"body": "", "upload": [image["id"], evil["id"]]}, **HTMX)
+        self.assertContains(sent, 'width="360" height="180"')  # Scaled to fit under the message.
+        self.assertContains(sent, "evil.html")
+        message = await Message.objects.alatest("id")
+        self.assertEqual(await message.uploads.acount(), 2)
+        empty = await self.async_client.post(self.url("messages", self.side), {"body": "", "upload": [image["id"]]}, **HTMX)
+        self.assertEqual(empty.status_code, 400)  # Already sent: nothing to attach.
+
+        await self.async_client.aforce_login(self.bob)  # Can read #side, a public channel.
+        download = await self.async_client.get(evil["url"])
+        self.assertEqual(download["Content-Type"], "application/octet-stream")
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.assertIn("sandbox", download["Content-Security-Policy"])
+        files = await self.async_client.get(self.url("conversation_files", self.side))
+        self.assertContains(files, "shot.png")
+
+        path = (await Upload.objects.aget(pk=image["id"])).file.path
+        self.assertTrue(os.path.exists(path))
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(reverse("chat:message_delete", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_id": message.pk}), **HTMX)
+        self.assertFalse(os.path.exists(path))  # Deleting the message deletes its files.
+
+    async def test_private_and_canvas_uploads(self):
+        from chat.models import Canvas
+
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        await ConversationMember.objects.acreate(conversation=secret, member=self.alice_member)
+        await self.async_client.aforce_login(self.bob)
+        refused = await self.upload("a.txt", b"hi", conversation=secret.public_id)
+        self.assertEqual(refused.status_code, 403)
+
+        canvas = await Canvas.objects.acreate(workspace=self.workspace, conversation=secret, title="Plan")
+        await self.async_client.aforce_login(self.alice)
+        image = (await self.upload("diagram.png", png(), canvas=canvas.pk)).json()
+        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.pk})
+        await self.async_client.post(save, {"body": f"![diagram]({image['url']})", "version": 1})
+        page = await self.async_client.get(save)
+        self.assertContains(page, f'<img src="{image["url"]}" alt="diagram"')
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.async_client.get(image["url"])).status_code, 404)

@@ -1,5 +1,10 @@
+import os
+from uuid import uuid4
+
 from django.db import models
 from django.db.models import Q
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.urls import reverse
 
 from chat.ids import LENGTH as PUBLIC_ID_LENGTH
@@ -223,15 +228,6 @@ class Canvas(Document):
     """A rich-text document, like a Slack canvas. The body is Markdown, like messages."""
 
     body = models.TextField(blank=True, max_length=200_000)
-    # A conversation's own canvas (the Canvas tab). Other canvases can still be shared in it.
-    is_conversation_canvas = models.BooleanField(default=False)
-
-    class Meta(Document.Meta):
-        constraints = [
-            models.UniqueConstraint(
-                fields=["conversation"], condition=Q(is_conversation_canvas=True), name="one_canvas_per_conversation"
-            ),
-        ]
 
     def get_absolute_url(self) -> str:
         return reverse("chat:canvas", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})
@@ -246,3 +242,118 @@ class Drawing(Document):
 
     def get_absolute_url(self) -> str:
         return reverse("chat:drawing", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})
+
+
+class Tab(models.Model):
+    """
+    A tab in a conversation's header, after Messages (Slack's channel tabs): one of the
+    conversation's canvases or drawings, a link (an emoji, a name and a URL), or a folder of
+    those. Folders hold items one level deep. Everything else the conversation has is in its
+    Files tab. See chat.tabs.
+    """
+
+    class Kind(models.TextChoices):
+        CANVAS = "canvas", "Canvas"
+        DRAWING = "drawing", "Drawing"
+        LINK = "link", "Link"
+        FOLDER = "folder", "Folder"
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="tabs")
+    # In a folder, the folder. Ordered by `position` among the folder's items (or the top-level tabs).
+    folder = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="items")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    canvas = models.ForeignKey(Canvas, on_delete=models.CASCADE, null=True, blank=True, related_name="tabs")
+    drawing = models.ForeignKey(Drawing, on_delete=models.CASCADE, null=True, blank=True, related_name="tabs")
+    # Links and folders. Canvases and drawings show their own title.
+    title = models.CharField(max_length=200, blank=True)
+    url = models.URLField(max_length=2000, blank=True)
+    emoji = models.CharField(max_length=32, blank=True)
+    position = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "canvas"], condition=Q(canvas__isnull=False), name="tab_canvas_once"),
+            models.UniqueConstraint(fields=["conversation", "drawing"], condition=Q(drawing__isnull=False), name="tab_drawing_once"),
+            models.CheckConstraint(
+                condition=Q(kind="canvas", canvas__isnull=False, drawing__isnull=True)
+                | Q(kind="drawing", drawing__isnull=False, canvas__isnull=True)
+                | Q(kind__in=["link", "folder"], canvas__isnull=True, drawing__isnull=True),
+                name="tab_kind_matches_target",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.label
+
+    @property
+    def document(self):
+        return self.canvas if self.kind == self.Kind.CANVAS else self.drawing if self.kind == self.Kind.DRAWING else None
+
+    @property
+    def key(self) -> str:
+        """How the tab bar names the open tab (chat.tabs.active_tab_key)."""
+        return f"tab-{self.pk}"
+
+    @property
+    def label(self) -> str:
+        doc = self.document
+        return doc.title if doc is not None else self.title
+
+
+def upload_path(instance: "Upload", filename: str) -> str:
+    # A random folder per file: names can repeat, and paths can't be guessed (not that they're
+    # served directly).
+    return f"uploads/{instance.workspace_id}/{uuid4().hex}/{filename}"
+
+
+class Upload(models.Model):
+    """
+    A file someone uploaded: attached to a message (listed under it), or put in a canvas (an
+    image or a link in its body). Until its message is sent, only the uploader can see it.
+    Served by chat.uploads.upload_file, which checks access, never straight from MEDIA_ROOT.
+    """
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="+")
+    # For message attachments: the conversation it was uploaded in, and the message once sent.
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, null=True, blank=True, related_name="uploads")
+    canvas = models.ForeignKey(Canvas, on_delete=models.CASCADE, null=True, blank=True, related_name="uploads")
+    uploaded_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    file = models.FileField(upload_to=upload_path, max_length=500)
+    name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveBigIntegerField()
+    # Images only: set when Pillow could read the file as PNG, JPEG, GIF or WebP. Anything else
+    # is served as a download.
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def is_image(self) -> bool:
+        return self.width is not None
+
+    def get_absolute_url(self) -> str:
+        return reverse("chat:upload", kwargs={"slug": self.workspace.slug, "upload_id": self.pk, "name": self.name})
+
+
+@receiver(post_delete, sender=Upload)
+def delete_upload_file(sender, instance: Upload, **kwargs) -> None:
+    """Rows go with their message, canvas or workspace; take the file (and its folder) with them."""
+    if not instance.file:
+        return
+    storage, folder = instance.file.storage, os.path.dirname(instance.file.name)
+    instance.file.delete(save=False)
+    try:
+        os.rmdir(storage.path(folder))  # Each file has a folder of its own (upload_path).
+    except (NotImplementedError, OSError):
+        pass

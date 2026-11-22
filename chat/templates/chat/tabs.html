@@ -1,0 +1,204 @@
+{% comment %}
+A conversation's tabs (chat.tabs). The page itself is the modal to add or edit a link or a
+folder; the partials are the "+" menu, a folder's menu, a tab's right-click menu (all shown by
+tether.js in #context-menu), and the Edit tabs modal.
+{% endcomment %}
+<c-modal title="{% if item %}Edit {% if kind == 'link' %}link{% else %}folder{% endif %}{% elif kind == 'link' %}Add a link{% else %}New folder{% endif %}">
+    {% partialdef form inline %}
+        <form hx-post="{% if item %}{% url 'chat:tab_edit' workspace.slug conversation.public_id item.pk kind %}{% else %}{% url 'chat:tab_new' workspace.slug conversation.public_id kind %}{% endif %}"
+            hx-target="this" hx-swap="outerHTML" class="space-y-5">
+            {% if folder %}<input type="hidden" name="folder" value="{{ folder.pk }}">{% endif %}
+            {% if kind == "link" %}
+                <c-field :field="form.url" />
+                <div class="flex items-end gap-3">
+                    <div class="space-y-1.5">
+                        <span class="block text-[15px] font-bold text-fg-strong">Emoji</span>
+                        {{ form.emoji }}
+                        <button type="button" data-emoji-picker="field" data-emoji-input="#{{ form.emoji.id_for_label }}" aria-label="Choose an emoji"
+                            class="flex size-[42px] items-center justify-center rounded-lg border border-line-strong bg-input text-xl hover:bg-hover">
+                            <span data-emoji-value>{{ form.emoji.value|default:"🔗" }}</span>
+                        </button>
+                    </div>
+                    <div class="flex-1"><c-field :field="form.title" /></div>
+                </div>
+                {% if folder %}<p class="text-[13px] text-muted">Adds it to the {{ folder.title }} folder.</p>{% endif %}
+            {% else %}
+                <c-field :field="form.title" />
+                {% if not item %}<p class="text-[13px] text-muted">Group canvases, drawings and links under one tab. Add to it from the folder's menu, or right-click a tab and pick Move to folder.</p>{% endif %}
+            {% endif %}
+            <div class="flex justify-end gap-3">
+                <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
+                <c-button type="submit">{% if item %}Save{% else %}Add{% endif %}</c-button>
+            </div>
+        </form>
+    {% endpartialdef %}
+</c-modal>
+
+{% partialdef add_menu %}
+<div role="menu" class="w-60 py-2">
+    {% with vals_folder=folder.pk|default:"" %}
+    <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ vals_folder }}"}'>
+        <c-doc-icon kind="canvas" class="size-5 shrink-0" />Canvas
+    </c-menu-item>
+    <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ vals_folder }}"}'>
+        <c-doc-icon kind="drawing" class="size-5 shrink-0" />Drawing
+    </c-menu-item>
+    <c-menu-item hx-get="{% url 'chat:tab_new' workspace.slug conversation.public_id 'link' %}{% if folder %}?folder={{ folder.pk }}{% endif %}" hx-target="#modal-root">
+        <c-doc-icon kind="link" class="size-5 shrink-0" />Link
+    </c-menu-item>
+    {% if not folder %}
+        <c-menu-item hx-get="{% url 'chat:tab_new' workspace.slug conversation.public_id 'folder' %}" hx-target="#modal-root">
+            <c-doc-icon kind="folder" class="size-5 shrink-0" />Folder
+        </c-menu-item>
+        <div class="my-2 border-t border-line"></div>
+        <c-menu-item hx-get="{% url 'chat:tabs_edit' workspace.slug conversation.public_id %}" hx-target="#modal-root">Edit tabs</c-menu-item>
+    {% endif %}
+    {% endwith %}
+</div>
+{% endpartialdef %}
+
+{% partialdef folder_menu %}
+<div role="menu" class="w-72 py-2">
+    <p class="truncate px-4 pt-1 pb-1.5 text-[13px] font-bold text-muted">{{ folder.title }}</p>
+    {% for t in items %}
+        {% if t.kind == "link" %}
+            <c-menu-item href="{{ t.url }}" target="_blank" rel="noopener noreferrer" title="{{ t.url }}" data-context-menu="{% url 'chat:tab_menu' workspace.slug conversation.public_id t.pk %}">
+                <span class="w-5 shrink-0 text-center">{{ t.emoji|default:"🔗" }}</span><span class="truncate">{{ t.title }}</span>
+            </c-menu-item>
+        {% else %}
+            <c-menu-item href="{{ t.document.get_absolute_url }}" data-context-menu="{% url 'chat:tab_menu' workspace.slug conversation.public_id t.pk %}">
+                <c-doc-icon kind="{{ t.kind }}" class="size-5 shrink-0" /><span class="truncate">{{ t.label }}</span>
+            </c-menu-item>
+        {% endif %}
+    {% empty %}
+        <p class="px-4 py-1.5 text-[15px] text-muted">Nothing in this folder yet.</p>
+    {% endfor %}
+    {% if can_edit_tabs %}
+        <div class="my-2 border-t border-line"></div>
+        <c-submenu label="Add to folder">
+            <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ folder.pk }}"}'><c-doc-icon kind="canvas" class="size-5 shrink-0" />New canvas</c-menu-item>
+            <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ folder.pk }}"}'><c-doc-icon kind="drawing" class="size-5 shrink-0" />New drawing</c-menu-item>
+            <c-menu-item hx-get="{% url 'chat:tab_new' workspace.slug conversation.public_id 'link' %}?folder={{ folder.pk }}" hx-target="#modal-root"><c-doc-icon kind="link" class="size-5 shrink-0" />Link…</c-menu-item>
+        </c-submenu>
+        <c-menu-item hx-get="{% url 'chat:tab_edit' workspace.slug conversation.public_id folder.pk 'folder' %}" hx-target="#modal-root">Rename folder…</c-menu-item>
+    {% endif %}
+</div>
+{% endpartialdef %}
+
+{% partialdef tab_menu %}
+<div role="menu" class="w-64 py-2">
+    {% if item.kind == "link" %}
+        <c-menu-item href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Open link</c-menu-item>
+    {% elif item.document %}
+        <c-menu-item href="{{ item.document.get_absolute_url }}">Open {{ item.get_kind_display|lower }}</c-menu-item>
+    {% endif %}
+    {% if link %}<c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>{% endif %}
+    {% if can_edit_tabs %}
+        <div class="my-2 border-t border-line"></div>
+        {% if item.kind == "link" %}
+            <c-menu-item hx-get="{% url 'chat:tab_edit' workspace.slug conversation.public_id item.pk 'link' %}" hx-target="#modal-root">Edit link…</c-menu-item>
+        {% elif item.kind == "folder" %}
+            <c-menu-item hx-get="{% url 'chat:tab_edit' workspace.slug conversation.public_id item.pk 'folder' %}" hx-target="#modal-root">Rename folder…</c-menu-item>
+        {% endif %}
+        {% if item.kind != "folder" %}{% if folders or item.folder_id %}
+            <c-submenu label="Move to folder">
+                {% for f in folders %}
+                    {% if f.pk != item.folder_id %}
+                        <c-menu-item hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "move", "folder": "{{ f.pk }}"}' hx-swap="none">
+                            <c-doc-icon kind="folder" class="size-4 shrink-0" /><span class="truncate">{{ f.title }}</span>
+                        </c-menu-item>
+                    {% endif %}
+                {% endfor %}
+                {% if item.folder_id %}
+                    <c-menu-item hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "move", "folder": ""}' hx-swap="none">Out of the folder</c-menu-item>
+                {% endif %}
+            </c-submenu>
+        {% endif %}{% endif %}
+        {% if not first %}
+            <c-menu-item hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "left"}' hx-swap="none">{% if item.folder_id %}Move up{% else %}Move left{% endif %}</c-menu-item>
+        {% endif %}
+        {% if not last %}
+            <c-menu-item hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "right"}' hx-swap="none">{% if item.folder_id %}Move down{% else %}Move right{% endif %}</c-menu-item>
+        {% endif %}
+        <c-menu-item hx-get="{% url 'chat:tabs_edit' workspace.slug conversation.public_id %}" hx-target="#modal-root">Edit tabs</c-menu-item>
+        <div class="my-2 border-t border-line"></div>
+        {% if item.kind == "folder" %}
+            <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none"
+                hx-confirm="Delete the {{ item.title }} folder? What's in it leaves the tabs too. Canvases and drawings stay in Files.">Delete folder</c-menu-item>
+        {% else %}
+            <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none">Remove from tabs</c-menu-item>
+        {% endif %}
+    {% endif %}
+</div>
+{% endpartialdef %}
+
+{% partialdef edit %}
+<c-modal title="Edit tabs" size="lg">
+    {% partialdef edit_body inline %}
+    <div id="tabs-edit-body" class="space-y-4">
+        <p class="text-[15px] text-muted">Tabs show after Messages for everyone in the conversation. Removing a canvas or drawing from the tabs keeps it in Files.</p>
+        {% if tabs %}
+            <ul class="divide-y divide-line rounded-lg border border-line">
+                {% for t in tabs %}
+                    <li>
+                        {% partial edit_row %}
+                        {% if t.kind == "folder" %}
+                            <ul class="border-t border-line bg-hover/40">
+                                {% for t in t.children %}
+                                    <li class="pl-6">{% partial edit_row %}</li>
+                                {% empty %}
+                                    <li class="py-2 pl-12 text-[13px] text-muted">Empty folder</li>
+                                {% endfor %}
+                            </ul>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="rounded-lg border border-dashed border-line px-4 py-6 text-center text-[15px] text-muted">No tabs yet. Use + next to Files to add a canvas, a drawing, a link or a folder.</p>
+        {% endif %}
+        <div class="flex justify-end"><c-button type="button" onclick="this.closest('dialog').close()">Done</c-button></div>
+    </div>
+    {% endpartialdef %}
+</c-modal>
+{% endpartialdef %}
+
+{% partialdef edit_row %}
+<div class="flex items-center gap-2 px-3 py-2">
+    {% if t.kind == "link" %}<span class="w-5 shrink-0 text-center">{{ t.emoji|default:"🔗" }}</span>{% else %}<c-doc-icon kind="{{ t.kind }}" class="size-5 shrink-0 text-muted" />{% endif %}
+    <span class="min-w-0 flex-1">
+        <span class="block truncate text-[15px] font-bold text-fg-strong">{{ t.label }}</span>
+        {% if t.kind == "link" %}<span class="block truncate text-xs text-muted">{{ t.url }}</span>{% else %}<span class="block text-xs text-muted">{{ t.get_kind_display }}</span>{% endif %}
+    </span>
+    {% if t.kind != "folder" %}
+        {% if folders %}
+            <label class="sr-only" for="tab-folder-{{ t.pk }}">Folder</label>
+            <select id="tab-folder-{{ t.pk }}" name="folder" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id t.pk %}" hx-vals='{"action": "move", "from": "edit"}'
+                hx-trigger="change" hx-target="#tabs-edit-body" hx-swap="outerHTML"
+                class="h-8 max-w-36 rounded-md border border-line-strong bg-input px-2 text-[13px] text-fg focus:border-focus focus:outline-none">
+                <option value="">No folder</option>
+                {% for f in folders %}<option value="{{ f.pk }}" {% if f.pk == t.folder_id %}selected{% endif %}>{{ f.title }}</option>{% endfor %}
+            </select>
+        {% endif %}
+    {% endif %}
+    <button type="button" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id t.pk %}" hx-vals='{"action": "left", "from": "edit"}' hx-target="#tabs-edit-body" hx-swap="outerHTML"
+        class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Move up" aria-label="Move {{ t.label }} up">
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M14.78 11.78a.75.75 0 0 1-1.06 0L10 8.06l-3.72 3.72a.75.75 0 1 1-1.06-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06Z" clip-rule="evenodd"/></svg>
+    </button>
+    <button type="button" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id t.pk %}" hx-vals='{"action": "right", "from": "edit"}' hx-target="#tabs-edit-body" hx-swap="outerHTML"
+        class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Move down" aria-label="Move {{ t.label }} down">
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+    </button>
+    {% if t.kind == "link" or t.kind == "folder" %}
+        <button type="button" hx-get="{% url 'chat:tab_edit' workspace.slug conversation.public_id t.pk t.kind %}" hx-target="#modal-root"
+            class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Edit" aria-label="Edit {{ t.label }}">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="m2.7 14.3-.67 3.04a.5.5 0 0 0 .6.6l3.05-.67 9.35-9.35-2.98-2.98L2.7 14.3ZM15.9 2.4a2.1 2.1 0 0 0-2.98 0l-.97.97 2.98 2.98.97-.97a2.1 2.1 0 0 0 0-2.98Z"/></svg>
+        </button>
+    {% endif %}
+    <button type="button" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id t.pk %}" hx-vals='{"action": "remove", "from": "edit"}' hx-target="#tabs-edit-body" hx-swap="outerHTML"
+        {% if t.kind == "folder" %}hx-confirm="Delete the {{ t.title }} folder? What's in it leaves the tabs too."{% endif %}
+        class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-danger hover:text-white" title="{% if t.kind == 'folder' %}Delete folder{% else %}Remove from tabs{% endif %}" aria-label="Remove {{ t.label }}">
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+    </button>
+</div>
+{% endpartialdef %}

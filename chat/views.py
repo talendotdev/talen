@@ -24,6 +24,7 @@ from django_htmx.http import HttpResponseClientRedirect, reswap, trigger_client_
 from chat.access import can_read, is_participant
 from chat.display import decorate
 from chat.documents import attach_documents, files_list
+from chat.uploads import attach_to_message, attach_uploads, pending
 from chat.documents import event_payload as document_event_payload
 from chat.emoji import is_emoji
 from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
@@ -213,6 +214,7 @@ async def attach_details(messages: list[Message]) -> None:
     """Everything a message shows besides itself: mentions, reactions, and thread summaries for top-level ones."""
     await attach_mentions(messages)
     await attach_documents(messages)
+    await attach_uploads(messages)
     await attach_reactions(messages)
     await attach_thread_summaries([m for m in messages if not m.parent_id])
 
@@ -522,9 +524,10 @@ async def conversation_view(
 async def header_context(request: WorkspaceRequest, conversation: Conversation, *, tab: str) -> dict:
     """
     What chat/conversation_header.html needs: the member count and avatars, the viewer's
-    notification preference, and the Messages, Canvas and Drawings tabs (`tab` is the open one).
+    notification preference, and the tabs (chat.tabs). `tab` is the open one: "messages",
+    "files", or "tab-<id>".
     """
-    from chat.models import Canvas, Drawing
+    from chat.tabs import tab_context
 
     conversation.notify = (
         await ConversationMember.objects.filter(conversation=conversation, member=request.member)
@@ -540,8 +543,7 @@ async def header_context(request: WorkspaceRequest, conversation: Conversation, 
         "header_members": [
             cm.member async for cm in conversation.memberships.select_related("member").order_by("joined_at")[:3]
         ],
-        "has_canvas": await Canvas.objects.filter(conversation=conversation, is_conversation_canvas=True).aexists(),
-        "drawing_count": await Drawing.objects.filter(conversation=conversation).acount(),
+        **await tab_context(request, conversation, tab),
     }
 
 
@@ -582,12 +584,14 @@ async def reply_view(request: WorkspaceRequest, conversation_id: str, message_id
     if parent.deleted_at:
         return HttpResponseForbidden("This message was deleted.")
     form = MessageForm(request.POST)
-    if not form.is_valid():
+    uploads = await pending(request, conversation)
+    if not form.is_valid() or not (form.cleaned_data["body"] or uploads):
         return HttpResponseBadRequest()
     reply = await Message.objects.acreate(
         conversation=conversation, author=request.member, body=form.cleaned_data["body"], parent=parent
     )
     reply.conversation = conversation
+    await attach_to_message(uploads, reply)
     publish(request, "message.created", reply, await record_message(reply, conversation))
     await decorate_one(reply)
     await decorate_one(parent)
@@ -623,12 +627,14 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
     if refusal := write_refusal(conversation):
         return refusal
     form = MessageForm(request.POST)
-    if not form.is_valid():
+    uploads = await pending(request, conversation)
+    if not form.is_valid() or not (form.cleaned_data["body"] or uploads):
         return HttpResponseBadRequest()
     message = await Message.objects.acreate(
         conversation=conversation, author=request.member, body=form.cleaned_data["body"]
     )
     message.conversation = conversation
+    await attach_to_message(uploads, message)
     await mark_read(request.member, conversation)
     publish(request, "message.created", message, await record_message(message, conversation))
     await decorate_one(message)
@@ -668,7 +674,7 @@ async def message_edit(request: WorkspaceRequest, conversation_id: str, message_
 
     if request.method == "POST":
         form = MessageForm(request.POST)
-        if not form.is_valid():
+        if not form.is_valid() or not (form.cleaned_data["body"] or await message.uploads.aexists()):
             return HttpResponseBadRequest()
         if form.cleaned_data["body"] != message.body:
             message.body = form.cleaned_data["body"]
@@ -694,6 +700,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
     if not message.parent_id and await message.replies.aexists():
         message.body, message.deleted_at = "", timezone.now()
         await message.asave(update_fields=["body", "deleted_at"])
+        await message.uploads.all().adelete()
         publish(request, "message.updated", message)
         await decorate_one(message)
         return render_message(request, message, conversation, request.member)
@@ -1361,6 +1368,10 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
                 if event.kind == "doc.updated":
                     if payload := await document_event_payload(event, viewer):
                         yield sse_message("doc", json.dumps(payload))
+                    continue
+                if event.kind == "tabs.changed":
+                    if await document_event_payload(event, viewer):
+                        yield sse_message("tabs", json.dumps(event.payload))
                     continue
                 with timezone.override(tz):
                     html = await render_event(request, event, viewer, open_conversation)

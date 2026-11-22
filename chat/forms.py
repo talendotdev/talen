@@ -80,4 +80,5 @@ class ChannelFieldForm(forms.Form):
 
 
 class MessageForm(forms.Form):
-    body = forms.CharField(max_length=8000, strip=True)
+    # May be empty when the message has files (chat.uploads); the views check.
+    body = forms.CharField(max_length=8000, strip=True, required=False)

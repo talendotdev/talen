@@ -49,10 +49,13 @@ for the copy of the parent at the top of the thread pane.
             </form>
         {% elif message.deleted_at %}
             <p class="text-[15px] text-subtle italic">This message was deleted.</p>
-        {% else %}
+        {% elif message.body %}
             <div class="message-body text-[15px] leading-[22px] text-fg">{% message_html message viewer conversation %}</div>
         {% endif %}
-        {% if not editing and not message.deleted_at %}{% for doc in message.documents %}<c-doc-card :doc="doc" />{% endfor %}{% endif %}
+        {% if not editing and not message.deleted_at %}
+            <c-attachments :message="message" />
+            {% for doc in message.documents %}<c-doc-card :doc="doc" />{% endfor %}
+        {% endif %}
         {% if not readonly and not editing and not message.deleted_at %}
             <c-reactions :message="message" :conversation="conversation" :viewer="viewer" />
         {% endif %}

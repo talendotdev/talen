@@ -1,6 +1,6 @@
 from django.urls import path, register_converter
 
-from chat import documents, views
+from chat import documents, tabs, uploads, views
 from chat.ids import ConversationIdConverter
 
 register_converter(ConversationIdConverter, "cid")
@@ -21,6 +21,9 @@ urlpatterns = [
     path("w/<slug:slug>/dms/", views.dms_home, name="dms"),
     path("w/<slug:slug>/activity/", views.activity_home, name="activity"),
     path("w/<slug:slug>/files/", documents.files_home, name="files"),
+    path("w/<slug:slug>/uploads/", uploads.upload_new, name="upload_new"),
+    path("w/<slug:slug>/uploads/<int:upload_id>/delete/", uploads.upload_delete, name="upload_delete"),
+    path("w/<slug:slug>/uploads/<int:upload_id>/<str:name>", uploads.upload_file, name="upload"),
     path("w/<slug:slug>/new/<str:kind>/", documents.document_new, name="document_new"),
     path("w/<slug:slug>/canvases/<int:doc_id>/", documents.canvas_view, name="canvas"),
     path("w/<slug:slug>/canvases/<int:doc_id>/content/", documents.canvas_content, name="canvas_content"),
@@ -44,8 +47,16 @@ urlpatterns = [
     path(conversation + "notify/", views.notify_view, name="notify"),
     path(conversation + "section/", views.move_to_section, name="move_to_section"),
     path(conversation + "menu/", views.conversation_menu, name="context_menu"),
-    path(conversation + "canvas/", documents.conversation_canvas, name="conversation_canvas"),
-    path(conversation + "drawings/", documents.conversation_drawings, name="conversation_drawings"),
+    path(conversation + "files/", tabs.conversation_files, name="conversation_files"),
+    path(conversation + "tabs/", tabs.tab_bar, name="tab_bar"),
+    path(conversation + "tabs/add/", tabs.add_menu, name="tab_add_menu"),
+    path(conversation + "tabs/edit/", tabs.tabs_edit, name="tabs_edit"),
+    path(conversation + "tabs/pin/", tabs.tab_pin, name="tab_pin"),
+    path(conversation + "tabs/new/<str:kind>/", tabs.tab_form, name="tab_new"),
+    path(conversation + "tabs/<int:tab_id>/", tabs.folder_menu, name="tab_folder"),
+    path(conversation + "tabs/<int:tab_id>/menu/", tabs.tab_menu, name="tab_menu"),
+    path(conversation + "tabs/<int:tab_id>/action/", tabs.tab_action, name="tab_action"),
+    path(conversation + "tabs/<int:tab_id>/edit/<str:kind>/", tabs.tab_form, name="tab_edit"),
     path(conversation + "details/", views.channel_details, name="channel_details"),
     path(conversation + "details/<str:field>/", views.channel_field, name="channel_field"),
     path(conversation + "archive/", views.channel_archive, name="channel_archive"),

@@ -10,6 +10,8 @@
 | `DJANGO_DEBUG` | `1` | Anything except `1` turns debug off, along with all dev-only tooling |
 | `DJANGO_ALLOWED_HOSTS` | empty | Comma-separated. Must be set when debug is off |
 | `DATABASE_URL` | `postgres://tether:tether@127.0.0.1:5432/tether` | Any URL that [dj-database-url](https://github.com/jazzband/dj-database-url) accepts |
+| `DJANGO_MEDIA_ROOT` | `media/` in the repo | Where uploaded files are stored (gitignored). Back it up with the database: rows point at files there |
+| `DJANGO_MAX_UPLOAD_MB` | `25` | Largest upload, in MB. A reverse proxy in front must allow request bodies at least this big |
 | `TETHER_DB_PORT` | `5432` | Read by `docker-compose.dev.yml` only. Host port for the dev Postgres |
 
 ## Database

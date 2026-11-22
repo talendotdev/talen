@@ -4,7 +4,7 @@ update responses (chat.views.reply_view, render_event, message_delete).
 {% endcomment %}
 
 {% partialdef pane %}
-<div class="flex h-full flex-col" data-scroll-root>
+<div class="flex h-full flex-col" data-scroll-root data-drop-zone>
     <header class="flex h-[49px] shrink-0 items-center gap-3 border-b border-line px-4">
         <div class="flex min-w-0 flex-1 items-baseline gap-2">
             <h2 class="text-lg font-black text-fg-strong">Thread</h2>
@@ -36,7 +36,7 @@ update responses (chat.views.reply_view, render_event, message_delete).
 
     <footer class="px-4 pb-4">
         {% if conversation.is_member and not parent.deleted_at %}
-            <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.id %}" mentions_all="{% if conversation.is_channel %}true{% endif %}"
+            <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.id %}" conversation="{{ conversation.public_id }}" mentions_all="{% if conversation.is_channel %}true{% endif %}"
                 target="#thread-replies-{{ parent.id }}" placeholder="Reply…" />
         {% endif %}
     </footer>

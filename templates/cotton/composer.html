@@ -1,14 +1,18 @@
+{% load chat %}
 {% comment %}
 Message input that posts over htmx and appends the response to `target`:
-<c-composer action="{% url … %}" target="#messages" placeholder="Message #general" mentions_all="true" />
+<c-composer action="{% url … %}" target="#messages" placeholder="Message #general" mentions_all="true" conversation="C123" />
+`conversation` (its public id) turns on attaching files: the paperclip, pasting and dropping
+upload at once and show as chips sent with the message as `upload` ids (theme/static/js/uploads.js).
 Like Slack's: one bordered box with a formatting bar ("Aa" shows or hides it), emoji and send.
 The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
 (theme/static/js/editor.js). `mentions_all` offers @channel and @here.
 {% endcomment %}
-<c-vars action target placeholder="Write a message" mentions_all="" />
+<c-vars action target placeholder="Write a message" mentions_all="" conversation="" />
 <form hx-post="{{ action }}" hx-target="{{ target }}" hx-swap="beforeend" data-composer-form
+    {% if conversation %}data-upload-url="{% url 'chat:upload_new' workspace.slug %}" data-upload-conversation="{{ conversation }}" data-upload-max="{% max_upload_bytes %}"{% endif %}
     data-format-bar="off" data-empty
-    class="group/composer relative rounded-lg border border-line-strong bg-input transition-colors focus-within:border-subtle">
+    class="group/composer relative rounded-lg border border-line-strong bg-input transition-colors focus-within:border-subtle data-dragging:border-focus data-dragging:ring-2 data-dragging:ring-focus/30">
     {# Pinned at the top with "Aa", or floating above the box while text is selected (`float`). #}
     <div class="flex items-center gap-0.5 border-b border-line px-1.5 py-1 group-data-[format-bar=off]/composer:hidden
         group-data-[format-bar=float]/composer:absolute group-data-[format-bar=float]/composer:bottom-full group-data-[format-bar=float]/composer:left-2 group-data-[format-bar=float]/composer:z-20 group-data-[format-bar=float]/composer:mb-1 group-data-[format-bar=float]/composer:rounded-lg group-data-[format-bar=float]/composer:border group-data-[format-bar=float]/composer:bg-raised group-data-[format-bar=float]/composer:shadow-lg"
@@ -25,8 +29,16 @@ The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
         <c-format-button format="code" label="Code" keys="Ctrl+Shift+C"><path d="M6.28 5.22a.75.75 0 0 1 0 1.06L2.56 10l3.72 3.72a.75.75 0 0 1-1.06 1.06L.97 10.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Zm7.44 0a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 0 1 0-1.06ZM11.38 2.27a.75.75 0 0 1 .35 1L8.63 17.2a.75.75 0 1 1-1.46-.35l3.1-13.94a.75.75 0 0 1 1.1-.64Z"/></c-format-button>
         <c-format-button format="codeblock" label="Code block" keys="Ctrl+Alt+Shift+C"><path d="M3.5 3A1.5 1.5 0 0 0 2 4.5v11A1.5 1.5 0 0 0 3.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 16.5 3h-13Zm0 1.5h13v11h-13v-11Zm4.03 2.72a.75.75 0 0 1 0 1.06L5.81 10l1.72 1.72a.75.75 0 1 1-1.06 1.06l-2.25-2.25a.75.75 0 0 1 0-1.06l2.25-2.25a.75.75 0 0 1 1.06 0Zm4.94 0a.75.75 0 0 1 1.06 0l2.25 2.25a.75.75 0 0 1 0 1.06l-2.25 2.25a.75.75 0 1 1-1.06-1.06L14.19 10l-1.72-1.72a.75.75 0 0 1 0-1.06Z"/></c-format-button>
     </div>
+    {% if conversation %}<div data-uploads class="flex flex-wrap gap-2 px-2.5 pt-2.5 empty:hidden"></div>{% endif %}
     <div class="flex items-end gap-1 px-1.5 py-1.5">
         <input type="hidden" name="body" value="">
+        {% if conversation %}
+            <input type="file" multiple hidden data-attach-input>
+            <button type="button" data-attach title="Attach files" aria-label="Attach files"
+                class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong">
+                <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
+            </button>
+        {% endif %}
         <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{ placeholder }}" data-placeholder="{{ placeholder }}"
             data-editor data-autofocus data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
             class="message-body max-h-80 min-h-8 min-w-0 flex-1 overflow-y-auto px-2 py-1 text-[15px] leading-6 break-words text-fg-strong focus:outline-none"></div>

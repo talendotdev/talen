@@ -93,10 +93,17 @@
         return wrap(inner(), "~~");
       case "CODE":
         return codeSpan(node.textContent);
+      case "IMG": {
+        // Only uploads render as images (chat/markdown.py); anything else would just be lost.
+        const src = node.getAttribute("src") || "";
+        const alt = (node.getAttribute("alt") || "").replace(/[[\]\\]/g, "\\$&");
+        return /^\/w\/[a-z0-9-]+\/uploads\//.test(src) ? `![${alt}](${src.replace(/[()\s]/g, encodeURIComponent)})` : "";
+      }
       case "A": {
         const href = node.getAttribute("href") || "";
         const text = inner();
-        if (!href || !/^(https?:|mailto:)/i.test(href)) return text;
+        // Relative links are uploads (uploads.js) and other Tether pages.
+        if (!href || !/^(https?:|mailto:|\/(?!\/))/i.test(href)) return text;
         if (node.textContent.trim() === href) return href;
         return `[${text}](${href.replace(/[()\s]/g, encodeURIComponent)})`;
       }
@@ -193,8 +200,11 @@
   const editorOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("[data-editor]");
 
   function isEmpty(editor) {
-    return !editor.textContent.replaceAll(ZWSP, "").trim() && !editor.querySelector(".mention, li, pre, blockquote");
+    return !editor.textContent.replaceAll(ZWSP, "").trim() && !editor.querySelector(".mention, li, pre, blockquote, img");
   }
+
+  // Files attached in the composer (uploads.js) are something to send, even with no text.
+  const hasAttachments = (form) => !!form?.querySelector("[data-upload-chip]");
 
   // Keep the hidden `body` input, the send button's state (data-empty) and the placeholder
   // (which needs a truly empty element) in step with the content.
@@ -207,7 +217,7 @@
       body.value = markdown;
       if (!silent) editor.dispatchEvent(new CustomEvent("tether:change", { bubbles: true, detail: { markdown } }));
     }
-    form.toggleAttribute("data-empty", isEmpty(editor));
+    form.toggleAttribute("data-empty", isEmpty(editor) && !hasAttachments(form));
   }
 
   function clear(editor) {
@@ -855,19 +865,20 @@
     }
     event.preventDefault();
     sync(editor);
-    if (!isEmpty(editor)) formOf(editor).requestSubmit();
+    if (!isEmpty(editor) || hasAttachments(formOf(editor))) formOf(editor).requestSubmit();
   });
 
-  // Paste as plain text: formatting from other apps isn't something Markdown can keep.
+  // Paste as plain text: formatting from other apps isn't something Markdown can keep. Pasted
+  // files are uploads.js's.
   document.addEventListener("paste", (event) => {
     const editor = event.target.closest?.("[data-editor]");
-    if (!editor) return;
+    if (!editor || event.clipboardData.files.length) return;
     event.preventDefault();
     document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
     sync(editor);
   });
   document.addEventListener("drop", (event) => {
-    if (event.target.closest?.("[data-editor]")) event.preventDefault();
+    if (event.target.closest?.("[data-editor]") && !event.dataTransfer.files.length) event.preventDefault();
   });
 
   document.addEventListener("focusout", (event) => {
@@ -885,10 +896,11 @@
     const form = event.detail.elt;
     if (!form.matches?.("form[data-composer-form]") || !event.detail.successful) return;
     const editor = form.querySelector("[data-editor]");
+    form.querySelector("[data-uploads]")?.replaceChildren();
     clear(editor);
     editor.focus();
     form.closest("[data-scroll-root]")?.querySelector("[data-scroller]")?.scrollTo({ top: 0 });
   });
 
-  window.TetherEditor = { toMarkdown, insertText, clear, init };
+  window.TetherEditor = { toMarkdown, insertText, insertNode, clear, init, sync };
 })();

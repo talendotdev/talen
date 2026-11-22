@@ -26,7 +26,9 @@ window.TetherDocuments = (() => {
       const form = new FormData();
       form.set("title", title.value);
       const response = await post(title.dataset.renameUrl, form);
-      if (response.ok) title.value = saved = (await response.json()).title;
+      if (!response.ok) return;
+      title.value = saved = (await response.json()).title;
+      document.dispatchEvent(new CustomEvent("tether:tabs-changed")); // Its tab shows the title.
     };
     title.addEventListener("blur", save);
     title.addEventListener("keydown", (event) => {

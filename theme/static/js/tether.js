@@ -22,7 +22,7 @@ const store = {
 };
 
 // Shared with editor.js, which loads after this file.
-window.Tether = { store, modKey, get emojiData() { return emojiData; } };
+window.Tether = { store, modKey, toast, get emojiData() { return emojiData; } };
 
 // Tell the server the browser's timezone so it renders local times (tether/middleware.py).
 (() => {
@@ -79,6 +79,7 @@ htmx.onLoad((root) => {
 // chat/static/chat/emoji.json. Buttons opt in with data-emoji-picker:
 //   "react":  data-react-url and data-react-target; picking toggles that reaction.
 //   "insert": inserts the emoji into the composer the button sits in.
+//   "field":  sets the input named by data-emoji-input, and shows it in the button's [data-emoji-value].
 
 const DEFAULT_FREQUENT = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "✅", "🚀", "🙌", "🔥", "💯", "👏"];
 const FREQUENT_SHOWN = 18;
@@ -148,6 +149,9 @@ const emojiPicker = {
     if (this.closedAnchor === anchor && performance.now() - this.closedAt < 300) return; // A second click closes.
     this.anchor = anchor;
     this.mode = { ...anchor.dataset, form: anchor.closest("form") };
+    // Outside an open modal everything is inert, so the picker moves into the modal it's used from.
+    const host = anchor.closest("dialog[open]") ?? document.body;
+    if (this.el.parentElement !== host) host.append(this.el);
     if (!this.data) {
       this.data = await emojiData.load();
       this.build();
@@ -264,6 +268,11 @@ const emojiPicker = {
       if (!target) return;
       // The target sits inside the page, so the request inherits the body's hx-headers.
       htmx.ajax("POST", mode.reactUrl, { source: target, target, swap: "outerHTML", values: { emoji } });
+    } else if (mode.emojiPicker === "field") {
+      const input = document.querySelector(mode.emojiInput);
+      if (input) input.value = emoji;
+      const shown = this.anchor.querySelector("[data-emoji-value]");
+      if (shown) shown.textContent = emoji;
     } else {
       window.TetherEditor.insertText(mode.form.querySelector("[data-editor]"), emoji);
     }
@@ -278,8 +287,9 @@ document.addEventListener("click", (event) => {
 });
 
 // Profile hover cards --------------------------------------------------------------------------
-// [data-profile-card="<card url>"] on names and avatars: hovering (after a short delay) or
-// clicking shows the member's card in #profile-card (chat/shell.html). Cards are cached per page.
+// [data-profile-card="<card url>"] on names and avatars: hovering (after a short delay) shows
+// the member's card in #profile-card (chat/shell.html), cached per page. Clicking opens their
+// full profile in the side pane, like the card's "View profile" (the card URL minus "card/").
 
 const profileCard = {
   el: null,
@@ -343,9 +353,11 @@ document.addEventListener("mouseout", (event) => {
 });
 document.addEventListener("click", (event) => {
   const anchor = event.target.closest?.("[data-profile-card]");
-  if (anchor) {
+  if (anchor && !anchor.closest("[data-editor]")) {
     clearTimeout(profileCard.showTimer);
-    profileCard.show(anchor);
+    profileCard.hide();
+    openProfile(anchor.dataset.profileCard.replace(/card\/$/, ""));
+    anchor.closest("dialog[open]")?.close();
   } else if (!event.target.closest?.("#profile-card")) {
     profileCard.hide();
   } else if (event.target.closest("a, button")) {
@@ -353,6 +365,11 @@ document.addEventListener("click", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => event.key === "Escape" && profileCard.hide());
+
+function openProfile(url) {
+  const pane = document.getElementById("thread-pane");
+  if (pane) htmx.ajax("GET", url, { target: pane, swap: "innerHTML" });
+}
 
 // The profile pane shares #thread-pane. Closing it empties the pane, and if a thread's URL
 // was showing, goes back to the conversation's.
@@ -371,9 +388,15 @@ document.addEventListener("click", (event) => {
 const contextMenu = {
   el: null,
 
-  async open(url, x, y) {
+  async open(url, x, y, anchor = null) {
     this.el ??= document.getElementById("context-menu");
     if (!this.el) return;
+    if (!this.watching) {
+      this.watching = true;
+      this.el.addEventListener("toggle", (event) => {
+        if (event.newState === "closed") this.setAnchor(null);
+      });
+    }
     const response = await fetch(url, { headers: { "HX-Request": "true", "HX-Current-URL": location.href } });
     if (!response.ok) return;
     this.el.innerHTML = await response.text();
@@ -385,6 +408,14 @@ const contextMenu = {
     Object.assign(this.el.style, { inset: "auto", left: `${left}px`, top: `${top}px` });
     this.el.querySelector("[role=menuitem]")?.focus({ preventScroll: true });
     this.openedAt = performance.now();
+    this.setAnchor(anchor);
+  },
+
+  // The button a dropdown hangs from shows it's open.
+  setAnchor(anchor) {
+    this.anchor?.removeAttribute("aria-expanded");
+    this.anchor = anchor;
+    anchor?.setAttribute("aria-expanded", "true");
   },
 
   close() {
@@ -397,11 +428,26 @@ document.addEventListener("contextmenu", (event) => {
   if (!target || event.target.closest("[data-editor], input, textarea") || getSelection().toString()) return;
   event.preventDefault();
   profileCard.hide();
+  contextMenu.close();
   contextMenu.open(target.dataset.contextMenu, event.clientX, event.clientY);
 });
 document.addEventListener("click", (event) => {
+  if (event.target.closest?.("[data-dropdown]:not(#context-menu *)")) return; // Handled below.
   const inMenu = event.target.closest?.("#context-menu");
   if (!inMenu || event.target.closest("a, button:not([aria-haspopup])")) contextMenu.close();
+});
+
+// [data-dropdown="<url>"] buttons (a conversation's + tab and its folders) open the same kind of
+// server-rendered menu, under the button. A second click closes it.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-dropdown]");
+  if (!button || button.closest("#context-menu")) return;
+  event.preventDefault();
+  const wasOpen = contextMenu.el?.matches(":popover-open") && contextMenu.anchor === button;
+  contextMenu.close();
+  if (wasOpen) return;
+  const rect = button.getBoundingClientRect();
+  contextMenu.open(button.dataset.dropdown, rect.left, rect.bottom + 4, button);
 });
 document.addEventListener("keydown", (event) => {
   if (!contextMenu.el?.matches(":popover-open")) return;
@@ -454,6 +500,16 @@ function toast(text) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.matches(":popover-open") && el.hidePopover(), 1600);
 }
+
+// A conversation's tabs changed (chat.tabs): here (HX-Trigger), or elsewhere (a live `tabs`
+// event naming the conversation). Re-fetch the bar, keeping the open tab highlighted.
+document.addEventListener("tether:tabs-changed", (event) => {
+  const nav = document.getElementById("conversation-tabs");
+  const changed = event.detail?.conversation;
+  if (!nav || (changed && changed !== nav.dataset.conversation)) return;
+  const url = `${nav.dataset.refreshUrl}?active=${encodeURIComponent(nav.dataset.activeTab)}`;
+  htmx.ajax("GET", url, { target: nav, swap: "outerHTML" });
+});
 
 // Modals close themselves when the server says the job is done (HX-Trigger: tether:close-modal).
 document.addEventListener("tether:close-modal", () => document.querySelector("dialog[data-modal][open]")?.close());
@@ -803,6 +859,9 @@ const live = {
     // A canvas or drawing was saved by someone else (documents.js and drawing.js listen).
     this.source.addEventListener("doc", (event) => {
       document.dispatchEvent(new CustomEvent("tether:doc", { detail: JSON.parse(event.data) }));
+    });
+    this.source.addEventListener("tabs", (event) => {
+      document.dispatchEvent(new CustomEvent("tether:tabs-changed", { detail: JSON.parse(event.data) }));
     });
   },
 
