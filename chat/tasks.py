@@ -353,3 +353,75 @@ def triggered(response: HttpResponse) -> HttpResponse:
 
 def task_url(task_list, task: Task) -> str:
     return reverse("chat:task", kwargs={"slug": task_list.workspace.slug, "doc_id": task_list.public_id, "number": task.number})
+
+
+# The rail's To-do tab --------------------------------------------------------------------------
+
+TODO_SHOWN = 50
+
+
+async def workspace_list(workspace, member):
+    """The workspace's own list (made the first time anyone opens To-do)."""
+    from django.db import IntegrityError as Conflict
+
+    from chat.models import TaskList
+
+    task_list = await TaskList.objects.select_related("workspace").filter(workspace=workspace, is_workspace_list=True).afirst()
+    if task_list is None:
+        try:
+            task_list = await TaskList.objects.acreate(
+                workspace=workspace, is_workspace_list=True, title="To-do", created_by=member, updated_by=member
+            )
+        except Conflict:  # Someone else opened To-do at the same moment.
+            task_list = await TaskList.objects.aget(workspace=workspace, is_workspace_list=True)
+    task_list.workspace = workspace
+    return task_list
+
+
+async def todo_context(request: WorkspaceRequest) -> dict:
+    """
+    The To-do sidebar (chat/shell.html#todo_panel): what you've claimed in any list you can
+    see, then the workspace list's open tasks, then how many are done.
+    """
+    from chat.documents import readable_documents
+    from chat.models import TaskList
+
+    task_list = await workspace_list(request.workspace, request.member)
+    now = timezone.now()
+    mine = [
+        decorate(t)
+        async for t in with_people(Task.objects.select_related("task_list__workspace"))
+        .filter(claimed_by=request.member, lease_until__gt=now, done_at=None, task_list__in=readable_documents(TaskList, request.member))
+        .order_by("lease_until")[:TODO_SHOWN]
+    ]
+    tasks = await load_tasks(task_list)
+    for t in tasks:
+        t.task_list = task_list  # Loaded already; the row links to it.
+    mine_ids = {t.pk for t in mine}
+    open_tasks = [t for t in visible(tasks, "all", "") if t.status != Task.Status.DONE]
+    return {
+        "todo_list": task_list,
+        "todo_mine": mine,
+        "todo_open": [t for t in open_tasks if t.pk not in mine_ids][:TODO_SHOWN],
+        "todo_done": sum(t.status == Task.Status.DONE for t in tasks),
+    }
+
+
+@workspace_view
+async def todo_home(request: WorkspaceRequest) -> HttpResponse:
+    """The rail's To-do: the sidebar shows the workspace list, and the page opens it in full."""
+    from django.shortcuts import redirect
+
+    from chat.views import SIDEBAR_TAB_KEY
+
+    await request.session.aset(SIDEBAR_TAB_KEY, "todo")
+    return redirect(await workspace_list(request.workspace, request.member))
+
+
+@workspace_view
+async def todo_panel(request: WorkspaceRequest) -> HttpResponse:
+    """The To-do sidebar alone (htmx only), re-fetched when any list changes (tether.js)."""
+    if not request.htmx:
+        raise Http404
+    context = {"workspace": request.workspace, "member": request.member, **await todo_context(request)}
+    return render(request, "chat/shell.html#todo_panel", context)

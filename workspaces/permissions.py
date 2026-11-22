@@ -36,7 +36,7 @@ class Action(StrEnum):
     DELETE_CHANNEL = "channel.delete"  # obj: the channel.
     CHANGE_PRIVACY = "channel.change_privacy"  # obj: the channel. Public to private and back.
     REMOVE_FROM_CHANNEL = "channel.remove_member"  # obj: the channel. Removing yourself is leaving.
-    DELETE_DOCUMENT = "document.delete"  # obj: a Canvas or Drawing. Its creator, or admins.
+    DELETE_DOCUMENT = "document.delete"  # obj: a Canvas, TaskList or Drawing. Its creator, or admins; nobody for the workspace's To-do list.
     DELETE_UPLOAD = "upload.delete"  # obj: an Upload. Whoever uploaded it, or admins.
     EDIT_MESSAGE = "message.edit"  # obj: the Message.
     DELETE_MESSAGE = "message.delete"  # obj: the Message.
@@ -75,6 +75,8 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
                 return False
             return member.is_admin or obj.created_by_id == member.pk
         case Action.DELETE_DOCUMENT:
+            if getattr(obj, "is_workspace_list", False):
+                return False  # The rail's To-do list (chat.tasks.workspace_list).
             return member.is_admin or obj.created_by_id == member.pk
         case Action.DELETE_UPLOAD:
             return member.is_admin or obj.uploaded_by_id == member.pk

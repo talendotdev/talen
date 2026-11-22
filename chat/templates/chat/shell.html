@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load permissions static %}
+{% load permissions static chat %}
 {% comment %}
 The workspace layout, after Slack's: a top bar (search), the rail (workspace, Home, DMs, you),
 and an inset card with the sidebar, the main pane (block `main`) and a thread pane slot.
@@ -66,6 +66,9 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 
             <c-rail-item href="{% url 'chat:files' workspace.slug %}" label="Files" active="{% if sidebar_tab == 'files' %}true{% endif %}">
                 <path fill-rule="evenodd" d="M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.62a1.5 1.5 0 0 0-.44-1.06l-4.12-4.12A1.5 1.5 0 0 0 11.38 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h4a.75.75 0 0 0 0-1.5h-4Z" clip-rule="evenodd"/>
+            </c-rail-item>
+            <c-rail-item href="{% url 'chat:todo' workspace.slug %}" label="To-do" active="{% if sidebar_tab == 'todo' %}true{% endif %}">
+                <path fill-rule="evenodd" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v13A1.5 1.5 0 0 0 3.5 18h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 16.5 2h-13Zm4.28 4.28a.75.75 0 0 0-1.06-1.06L5.25 6.69l-.47-.47a.75.75 0 0 0-1.06 1.06l1 1a.75.75 0 0 0 1.06 0l2-2ZM9.75 6a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5Zm-2 5.28a.75.75 0 0 0-1.06-1.06l-1.44 1.47-.47-.47a.75.75 0 0 0-1.06 1.06l1 1a.75.75 0 0 0 1.06 0l2-2ZM9.75 11a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5Z" clip-rule="evenodd"/>
             </c-rail-item>
 
             <div class="flex-1"></div>
@@ -147,6 +150,32 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                             <li class="px-4 py-6 text-sm">No canvases, drawings or files yet. Create one with + New, or from a channel's + tab button.</li>
                         {% endfor %}
                     </ul>
+                {% elif sidebar_tab == "todo" %}
+                    {# The workspace's own list (chat.tasks.todo_context). Re-fetched whenever a list changes (tether.js). #}
+                    {% partialdef todo_panel inline %}
+                    <div id="todo-panel" class="flex min-h-0 flex-1 flex-col" data-todo-panel data-refresh-url="{% url 'chat:todo_panel' workspace.slug %}">
+                        <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
+                            <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">To-do</h2>
+                            <a href="{{ todo_list.get_absolute_url }}" class="rounded-md px-2 py-1 text-[13px] font-bold text-sidebar-fg hover:bg-sidebar-hover hover:text-sidebar-strong">Open list</a>
+                        </div>
+                        <form hx-post="{% url 'chat:task_new' workspace.slug todo_list.public_id %}" hx-swap="none" hx-on::after-request="if (event.detail.successful) this.reset()" class="px-3 pb-2">
+                            <label for="todo-new" class="sr-only">Add a to-do</label>
+                            <input id="todo-new" name="title" maxlength="300" required autocomplete="off" placeholder="Add a to-do for everyone"
+                                class="block h-8 w-full rounded-md border border-sidebar-line bg-black/20 px-3 text-sm text-sidebar-strong placeholder:text-sidebar-fg focus:border-focus focus:outline-none">
+                        </form>
+                        <div class="flex-1 overflow-y-auto pb-3">
+                            {% if todo_mine %}
+                                <h3 class="px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">Claimed by you</h3>
+                                <ul>{% for t in todo_mine %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% endfor %}</ul>
+                            {% endif %}
+                            <h3 class="px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">{{ todo_list.title }}</h3>
+                            <ul>
+                                {% for t in todo_open %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% empty %}<li class="px-4 py-2 text-sm">Nothing to do. Add something above: everyone in {{ workspace.name }} sees it.</li>{% endfor %}
+                            </ul>
+                            {% if todo_done %}<a href="{{ todo_list.get_absolute_url }}?show=done" class="block px-4 pt-2 text-[13px] hover:text-sidebar-strong hover:underline">{{ todo_done }} done</a>{% endif %}
+                        </div>
+                    </div>
+                    {% endpartialdef %}
                 {% elif sidebar_tab == "activity" %}
                     <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
                         <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Activity</h2>

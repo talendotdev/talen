@@ -1766,3 +1766,32 @@ class TaskListTests(ChatTestCase):
         self.assertIn("tether:close-pane", deleted["HX-Trigger"])
         files = await self.async_client.get(self.url("conversation_files", self.side) + "?type=list")
         self.assertContains(files, task_list.title)
+
+
+class TodoTabTests(ChatTestCase):
+    async def test_workspace_list_in_the_sidebar(self):
+        from chat.models import Task, TaskList
+
+        await self.async_client.aforce_login(self.alice)
+        opened = await self.async_client.get(self.url("todo"))
+        todo = await TaskList.objects.select_related("workspace").aget(is_workspace_list=True)
+        self.assertRedirects(opened, todo.get_absolute_url(), fetch_redirect_response=False)
+        page = await self.async_client.get(todo.get_absolute_url())
+        self.assertContains(page, 'id="todo-panel"')
+        self.assertContains(page, "Add a to-do for everyone")
+        self.assertNotContains(page, "Delete list")  # The workspace's list can't be deleted.
+        delete = reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "list", "doc_id": todo.public_id})
+        self.assertEqual((await self.async_client.post(delete)).status_code, 403)
+
+        # Bob (in no channels) adds one from the sidebar; a task he claims elsewhere shows as his.
+        await self.async_client.aforce_login(self.bob)
+        await self.async_client.post(reverse("chat:task_new", kwargs={"slug": "acme", "doc_id": todo.public_id}), {"title": "Book the venue"}, **HTMX)
+        other = await TaskList.objects.acreate(workspace=self.workspace, title="Ops")
+        claimed = await Task.objects.acreate(task_list=other, number=1, title="Rotate keys", claimed_by=self.bob_member, lease_until=timezone.now() + timedelta(hours=1))
+        panel = await self.async_client.get(self.url("todo_panel"), **HTMX)
+        self.assertContains(panel, "Book the venue")
+        self.assertContains(panel, "Claimed by you")
+        self.assertContains(panel, "Ops · You · 59m left")
+        await Task.objects.filter(pk=claimed.pk).aupdate(done_at=timezone.now())
+        self.assertNotContains(await self.async_client.get(self.url("todo_panel"), **HTMX), "Rotate keys")
+        self.assertEqual(await TaskList.objects.filter(is_workspace_list=True).acount(), 1)

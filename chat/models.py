@@ -257,6 +257,15 @@ class TaskList(Document):
     under a lease while they work on it, and complete it. Tasks can wait on others. See chat.tasks.
     """
 
+    # The workspace's own list: the rail's To-do tab (chat.tasks.workspace_list). One per
+    # workspace, standalone (everyone in it can see and edit it), and never deleted.
+    is_workspace_list = models.BooleanField(default=False)
+
+    class Meta(Document.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["workspace"], condition=Q(is_workspace_list=True), name="one_workspace_list"),
+        ]
+
     def get_absolute_url(self) -> str:
         return reverse("chat:list", kwargs={"slug": self.workspace.slug, "doc_id": self.public_id})
 

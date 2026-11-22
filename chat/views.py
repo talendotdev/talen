@@ -24,6 +24,7 @@ from django_htmx.http import HttpResponseClientRedirect, reswap, trigger_client_
 from chat.access import can_read, is_participant
 from chat.display import decorate
 from chat.documents import attach_documents, files_list
+from chat.tasks import todo_context
 from chat.uploads import attach_to_message, attach_uploads, pending
 from chat.documents import event_payload as document_event_payload
 from chat.emoji import is_emoji
@@ -426,6 +427,7 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         "sidebar_tab": tab,
         "activity": await activity_feed(request.member) if tab == "activity" else [],
         "files": await files_list(request.member) if tab == "files" else [],
+        **(await todo_context(request) if tab == "todo" else {}),
         "activity_filters": [("all", "All"), ("mention", "Mentions"), ("reply", "Threads"), ("reaction", "Reactions")],
         "activity_unread": await unread_count(request.member),
         "dms_unread": sum(1 for d in dms if d.unread),
