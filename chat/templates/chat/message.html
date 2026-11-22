@@ -1,0 +1,2 @@
+{# One message on its own: after an edit, a delete that leaves a placeholder, or a live update. #}
+<c-message :message="message" :conversation="conversation" :viewer="member" editing="{% if editing %}true{% endif %}" oob="{% if oob %}true{% endif %}" />

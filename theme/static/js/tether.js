@@ -28,3 +28,33 @@ document.addEventListener("htmx:load", (event) => {
     if (!dialog.open) dialog.showModal();
   }
 });
+
+// Inline message edit: focus the textarea with the caret at the end; Escape cancels.
+document.addEventListener("htmx:load", (event) => {
+  const textarea = event.detail.elt.querySelector?.("textarea[data-edit]");
+  if (!textarea) return;
+  textarea.focus();
+  textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+});
+document.addEventListener("keydown", (event) => {
+  const textarea = event.target.closest?.("textarea[data-edit]");
+  if (!textarea || event.key !== "Escape") return;
+  event.preventDefault();
+  textarea.form.querySelector("[data-cancel]")?.click();
+});
+
+// Live updates: after the event stream reconnects, fetch messages posted while it was down.
+// Edits and deletes made in that window show up on the next page load.
+document.addEventListener("htmx:sseOpen", (event) => {
+  const live = event.target.closest?.("[data-live]");
+  if (!live) return;
+  if (!live.dataset.connected) {
+    live.dataset.connected = "true";
+    return;
+  }
+  const list = document.getElementById("messages");
+  if (!list?.dataset.messagesUrl) return;
+  const articles = list.querySelectorAll("article[id^='message-']");
+  const lastId = articles.length ? articles[articles.length - 1].id.replace("message-", "") : "0";
+  htmx.ajax("GET", `${list.dataset.messagesUrl}?after=${lastId}`, { target: list, swap: "beforeend" });
+});

@@ -7,10 +7,19 @@ register_converter(ConversationIdConverter, "cid")
 
 app_name = "chat"
 
+conversation = "w/<slug:slug>/<cid:conversation_id>/"
+message = conversation + "messages/<int:message_id>/"
+
 urlpatterns = [
     path("w/<slug:slug>/", views.workspace_home, name="workspace_home"),
+    path("w/<slug:slug>/events/", views.events_view, name="events"),
+    path("w/<slug:slug>/channels/", views.channel_browse, name="channel_browse"),
     path("w/<slug:slug>/channels/new/", views.channel_new, name="channel_new"),
-    path("w/<slug:slug>/<cid:conversation_id>/", views.conversation_view, name="conversation"),
-    path("w/<slug:slug>/<cid:conversation_id>/messages/", views.messages_view, name="messages"),
-    path("w/<slug:slug>/<cid:conversation_id>/join/", views.join_view, name="join"),
+    path(conversation, views.conversation_view, name="conversation"),
+    path(conversation + "messages/", views.messages_view, name="messages"),
+    path(conversation + "join/", views.join_view, name="join"),
+    path(conversation + "leave/", views.leave_view, name="leave"),
+    path(message, views.message_view, name="message"),
+    path(message + "edit/", views.message_edit, name="message_edit"),
+    path(message + "delete/", views.message_delete, name="message_delete"),
 ]

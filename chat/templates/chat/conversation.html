@@ -7,16 +7,30 @@
     <label for="nav-toggle" class="-ml-1 cursor-pointer rounded-md p-1 text-gray-500 hover:bg-gray-100 md:hidden" aria-label="Show navigation">
         <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path fill-rule="evenodd" d="M2 4.75A.75.75 0 0 1 2.75 4h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 4.75ZM2 10a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 10Zm0 5.25a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z" clip-rule="evenodd"/></svg>
     </label>
-    <div class="min-w-0">
+    <div class="min-w-0 flex-1">
         <h1 class="truncate font-bold text-gray-900"><span class="text-gray-400">#</span> {{ conversation.name }}</h1>
         {% if conversation.topic %}<p class="truncate text-xs text-gray-500">{{ conversation.topic }}</p>{% endif %}
     </div>
+    <span class="hidden text-xs text-gray-500 sm:inline">{{ member_count }} member{{ member_count|pluralize }}</span>
+    {% if conversation.is_member and conversation.name != "general" %}
+        <details class="relative">
+            <summary class="cursor-pointer list-none rounded-md p-1 text-gray-500 hover:bg-gray-100" aria-label="Channel options">
+                <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
+            </summary>
+            <div class="absolute right-0 z-20 mt-1 w-48 rounded-lg bg-white p-1 shadow-lg ring-1 ring-gray-200">
+                <form method="post" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="w-full rounded-md px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50">Leave #{{ conversation.name }}</button>
+                </form>
+            </div>
+        </details>
+    {% endif %}
 </header>
 
 {# column-reverse keeps the view anchored to the newest message: it opens at the bottom, #}
 {# stays there as messages are appended, and doesn't jump when older pages load above. #}
 <div class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto" data-scroller>
-    <div id="messages" class="pb-4">
+    <div id="messages" class="pb-4" data-messages-url="{% url 'chat:messages' workspace.slug conversation.public_id %}">
         {% partialdef history inline %}
             {% if has_more %}
                 <div hx-get="{% url 'chat:messages' workspace.slug conversation.public_id %}?before={{ messages.0.id }}"
@@ -28,7 +42,7 @@
             {% partialdef message_list inline %}
                 {% for message in messages %}
                     {% if message.day_label %}<c-day-divider label="{{ message.day_label }}" />{% endif %}
-                    <c-message :message="message" />
+                    <c-message :message="message" :conversation="conversation" :viewer="member" />
                 {% endfor %}
             {% endpartialdef %}
         {% endpartialdef %}

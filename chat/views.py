@@ -1,23 +1,40 @@
+import asyncio
+import secrets
+
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
-from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.db.models import Count, OuterRef, Q, Subquery
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_POST
-from django_htmx.http import HttpResponseClientRedirect
+from django.template.loader import render_to_string
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+from django_htmx.http import HttpResponseClientRedirect, reswap
 
+from chat.access import can_read, is_participant
 from chat.display import decorate
 from chat.forms import ChannelForm, MessageForm
+from chat.live import Event, hub, sse_message
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
 from chat.services import create_channel, ensure_general
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
+from workspaces.models import Member
 from workspaces.views import user_workspaces
 
 PAGE_SIZE = 50
+CATCH_UP_LIMIT = 200
+# Each page load gets a random client id, sent with htmx requests (see chat/shell.html) and with
+# the SSE connection, so a page isn't sent live events for changes it made itself.
+CLIENT_HEADER = "X-Tether-Client"
+SSE_PING_SECONDS = 20
 
 
 def last_conversation_key(workspace_id: int) -> str:
     return f"last_conversation:{workspace_id}"
+
+
+# Loading -------------------------------------------------------------------------------------
 
 
 async def get_conversation(request: WorkspaceRequest, conversation_id: str) -> Conversation:
@@ -29,13 +46,22 @@ async def get_conversation(request: WorkspaceRequest, conversation_id: str) -> C
     )
     if conversation is None:
         raise Http404
-    conversation.is_member = await ConversationMember.objects.filter(
-        conversation=conversation, member=request.member
-    ).aexists()
-    # Any workspace member can read a channel. DMs are visible only to their participants.
-    if not conversation.is_channel and not conversation.is_member:
+    conversation.is_member = await is_participant(request.member, conversation)
+    if not await can_read(request.member, conversation, is_member=conversation.is_member):
         raise Http404
     return conversation
+
+
+async def get_message(conversation: Conversation, message_id: int) -> Message:
+    message = await conversation.messages.select_related("author").filter(pk=message_id, parent=None).afirst()
+    if message is None:
+        raise Http404
+    message.conversation = conversation  # Already loaded; avoids a sync query from async code.
+    return message
+
+
+def top_level(conversation: Conversation):
+    return conversation.messages.filter(parent=None).select_related("author")
 
 
 async def load_page(conversation: Conversation, before_id: int | None = None) -> tuple[list[Message], bool]:
@@ -44,7 +70,7 @@ async def load_page(conversation: Conversation, before_id: int | None = None) ->
     and whether there are older ones. Fetches one extra message so the first message on the
     page is decorated relative to the one before it.
     """
-    qs = conversation.messages.filter(parent=None).select_related("author").order_by("-id")
+    qs = top_level(conversation).order_by("-id")
     if before_id is not None:
         qs = qs.filter(id__lt=before_id)
     rows = [m async for m in qs[: PAGE_SIZE + 1]]
@@ -53,22 +79,70 @@ async def load_page(conversation: Conversation, before_id: int | None = None) ->
     return list(decorate(page, previous=rows[PAGE_SIZE] if has_more else None)), has_more
 
 
-async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
-    """Context for chat/shell.html: the sidebar and workspace switcher."""
+async def load_after(conversation: Conversation, after_id: int) -> list[Message]:
+    """Messages newer than `after_id`, for a page catching up after its live connection dropped."""
+    messages = [m async for m in top_level(conversation).filter(id__gt=after_id).order_by("id")[:CATCH_UP_LIMIT]]
+    previous = await top_level(conversation).filter(id__lte=after_id).order_by("-id").afirst()
+    return list(decorate(messages, previous=previous))
+
+
+async def decorate_one(message: Message) -> Message:
+    """Decorate a single message relative to the one before it, for rendering it on its own."""
+    previous = (
+        await top_level(message.conversation).filter(id__lt=message.id).order_by("-id").afirst()
+    )
+    decorate([message], previous=previous)
+    return message
+
+
+async def mark_read(member: Member, conversation: Conversation) -> None:
+    await ConversationMember.objects.filter(conversation=conversation, member=member).aupdate(
+        last_read_at=timezone.now()
+    )
+
+
+async def sidebar_channels(member: Member) -> list[Conversation]:
+    """Channels the member is in, each with `unread`: someone else posted since they last read it."""
+    latest_from_others = (
+        Message.objects.filter(conversation=OuterRef("pk"), parent=None, deleted_at=None)
+        .exclude(author=member)
+        .order_by("-created_at")
+        .values("created_at")[:1]
+    )
+    last_read = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("last_read_at")[:1]
     channels = [
         c
         async for c in Conversation.objects.select_related("workspace")
-        .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, memberships__member=request.member)
+        .filter(workspace_id=member.workspace_id, kind=Conversation.Kind.CHANNEL, memberships__member=member)
+        .annotate(latest_from_others=Subquery(latest_from_others), last_read=Subquery(last_read))
         .order_by("name")
     ]
+    for c in channels:
+        c.unread = c.latest_from_others is not None and (c.last_read is None or c.latest_from_others > c.last_read)
+    return channels
+
+
+async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
+    """Context for chat/shell.html: the sidebar, workspace switcher and live connection."""
     return {
         "workspace": request.workspace,
         "member": request.member,
         "workspaces": await user_workspaces(await request.auser()),
-        "channels": channels,
+        "channels": await sidebar_channels(request.member),
         "dms": [],
         "current": current,
+        "client_id": secrets.token_urlsafe(9),
     }
+
+
+def publish(request: WorkspaceRequest, kind: str, message: Message) -> None:
+    hub.publish(
+        request.workspace.pk,
+        Event(kind, message.conversation_id, message.pk, origin=request.headers.get(CLIENT_HEADER)),
+    )
+
+
+# Pages ---------------------------------------------------------------------------------------
 
 
 @workspace_view
@@ -77,60 +151,145 @@ async def workspace_home(request: WorkspaceRequest) -> HttpResponse:
     conversations = Conversation.objects.select_related("workspace").filter(workspace=request.workspace)
     last_pk = await request.session.aget(last_conversation_key(request.workspace.pk))
     if last_pk and (conversation := await conversations.filter(pk=last_pk).afirst()):
-        return redirect(conversation)
-    general = await conversations.filter(kind=Conversation.Kind.CHANNEL, name=GENERAL_CHANNEL).afirst()
+        if await can_read(request.member, conversation):
+            return redirect(conversation)
+    return redirect(await get_general(request))
+
+
+async def get_general(request: WorkspaceRequest) -> Conversation:
+    general = (
+        await Conversation.objects.select_related("workspace")
+        .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=GENERAL_CHANNEL)
+        .afirst()
+    )
     if general is None:
         # Workspaces made outside workspaces.services.create_workspace (admin, shell) lack it.
         general = await sync_to_async(ensure_general)(request.workspace)
         general.workspace = request.workspace
-    return redirect(general)
+    return general
 
 
 @workspace_view
 async def conversation_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
     await request.session.aset(last_conversation_key(request.workspace.pk), conversation.pk)
+    await mark_read(request.member, conversation)
     messages, has_more = await load_page(conversation)
     context = await shell_context(request, current=conversation)
-    context.update(conversation=conversation, messages=messages, has_more=has_more)
+    context.update(
+        conversation=conversation,
+        messages=messages,
+        has_more=has_more,
+        member_count=await conversation.memberships.acount(),
+    )
     return render(request, "chat/conversation.html", context)
 
 
+# Messages ------------------------------------------------------------------------------------
+
+
+@require_http_methods(["GET", "POST"])
 @workspace_view
 async def messages_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
-    """GET ?before=<id>: an older page of history. POST: send a message."""
+    """
+    GET ?before=<id>: an older page of history.
+    GET ?after=<id>: messages missed while the live connection was down.
+    POST: send a message.
+    """
     conversation = await get_conversation(request, conversation_id)
+    context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
 
     if request.method == "GET":
         try:
+            if "after" in request.GET:
+                messages = await load_after(conversation, int(request.GET["after"]))
+                return render(request, "chat/conversation.html#message_list", {**context, "messages": messages})
             before_id = int(request.GET["before"])
         except (KeyError, ValueError):
-            return HttpResponseBadRequest("`before` must be a message id.")
+            return HttpResponseBadRequest("Pass a message id as `before` or `after`.")
         messages, has_more = await load_page(conversation, before_id=before_id)
-        return render(
-            request,
-            "chat/conversation.html#history",
-            {"workspace": request.workspace, "conversation": conversation, "messages": messages, "has_more": has_more},
-        )
+        return render(request, "chat/conversation.html#history", {**context, "messages": messages, "has_more": has_more})
 
-    if request.method != "POST":
-        return HttpResponse(status=405)
     if not conversation.is_member:
-        return HttpResponse("Join the channel to post.", status=403)
+        return HttpResponseForbidden("Join the channel to post.")
     form = MessageForm(request.POST)
     if not form.is_valid():
         return HttpResponseBadRequest()
     message = await Message.objects.acreate(
         conversation=conversation, author=request.member, body=form.cleaned_data["body"]
     )
-    previous = (
-        await conversation.messages.filter(parent=None, id__lt=message.id).order_by("-id").afirst()
-    )
+    message.conversation = conversation
+    await mark_read(request.member, conversation)
+    publish(request, "message.created", message)
+    await decorate_one(message)
+    return render(request, "chat/conversation.html#message_list", {**context, "messages": [message]})
+
+
+def render_message(request, message: Message, conversation: Conversation, member: Member, **flags) -> HttpResponse:
+    # A message rendered on its own never repeats its day divider.
+    message.day_label = None
     return render(
         request,
-        "chat/conversation.html#message_list",
-        {"messages": decorate([message], previous=previous)},
+        "chat/message.html",
+        {"message": message, "conversation": conversation, "member": member, **flags},
     )
+
+
+@workspace_view
+async def message_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """One message, as shown in the list. Used to cancel an edit."""
+    conversation = await get_conversation(request, conversation_id)
+    message = await decorate_one(await get_message(conversation, message_id))
+    return render_message(request, message, conversation, request.member)
+
+
+@require_http_methods(["GET", "POST"])
+@workspace_view
+async def message_edit(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """GET: the message with an inline edit form. POST: save the new body."""
+    conversation = await get_conversation(request, conversation_id)
+    message = await get_message(conversation, message_id)
+    if message.author_id != request.member.pk or message.deleted_at:
+        return HttpResponseForbidden("You can only edit your own messages.")
+
+    if request.method == "POST":
+        form = MessageForm(request.POST)
+        if not form.is_valid():
+            return HttpResponseBadRequest()
+        if form.cleaned_data["body"] != message.body:
+            message.body = form.cleaned_data["body"]
+            message.edited_at = timezone.now()
+            await message.asave(update_fields=["body", "edited_at"])
+            publish(request, "message.updated", message)
+        await decorate_one(message)
+        return render_message(request, message, conversation, request.member)
+
+    await decorate_one(message)
+    return render_message(request, message, conversation, request.member, editing=True)
+
+
+@require_POST
+@workspace_view
+async def message_delete(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """Delete outright, or leave a placeholder if the message has thread replies."""
+    conversation = await get_conversation(request, conversation_id)
+    message = await get_message(conversation, message_id)
+    if message.author_id != request.member.pk:
+        return HttpResponseForbidden("You can only delete your own messages.")
+
+    if await message.replies.aexists():
+        message.body, message.deleted_at = "", timezone.now()
+        await message.asave(update_fields=["body", "deleted_at"])
+        publish(request, "message.updated", message)
+        await decorate_one(message)
+        return render_message(request, message, conversation, request.member)
+
+    publish(request, "message.deleted", message)
+    await message.adelete()
+    return reswap(HttpResponse(), "delete")
+
+
+# Channels ------------------------------------------------------------------------------------
 
 
 @require_POST
@@ -140,6 +299,32 @@ async def join_view(request: WorkspaceRequest, conversation_id: str) -> HttpResp
     if conversation.is_channel:
         await ConversationMember.objects.aget_or_create(conversation=conversation, member=request.member)
     return redirect(conversation)
+
+
+@require_POST
+@workspace_view
+async def leave_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    conversation = await get_conversation(request, conversation_id)
+    if not conversation.is_channel or conversation.name == GENERAL_CHANNEL:
+        return HttpResponseForbidden("You can't leave #general or a DM.")
+    await ConversationMember.objects.filter(conversation=conversation, member=request.member).adelete()
+    return redirect(await get_general(request))
+
+
+@workspace_view
+async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
+    """A modal listing every channel in the workspace, joined or not (htmx only)."""
+    if not request.htmx:
+        return redirect("chat:workspace_home", slug=request.workspace.slug)
+    joined = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=request.member)
+    channels = [
+        c
+        async for c in Conversation.objects.select_related("workspace")
+        .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL)
+        .annotate(member_count=Count("memberships"), joined=Subquery(joined.values("pk")[:1]))
+        .order_by("name")
+    ]
+    return render(request, "chat/channel_browse.html", {"workspace": request.workspace, "channels": channels})
 
 
 @workspace_view
@@ -165,3 +350,88 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     # The whole dialog on GET; only the form when re-rendering errors into the open dialog.
     template = "chat/channel_new.html#form" if request.method == "POST" else "chat/channel_new.html"
     return render(request, template, {"form": form, "workspace": request.workspace})
+
+
+# Live updates --------------------------------------------------------------------------------
+
+
+@workspace_view
+async def events_view(request: WorkspaceRequest) -> HttpResponse:
+    """
+    Server-sent events for one page: `?open=<conversation id>&client=<client id>`.
+
+    Every event is named `oob` and carries HTML with hx-swap-oob attributes: new and changed
+    messages for the open conversation, and unread markers for the member's other channels.
+    """
+    viewer = request.member
+    client_id = request.GET.get("client")
+    open_conversation = None
+    if open_id := request.GET.get("open"):
+        open_conversation = (
+            await Conversation.objects.select_related("workspace")
+            .filter(workspace=request.workspace, public_id=open_id)
+            .afirst()
+        )
+        if open_conversation and not await can_read(viewer, open_conversation):
+            open_conversation = None
+    # The middleware's timezone isn't guaranteed to be active while the stream is iterated.
+    tz = timezone.get_current_timezone()
+
+    async def stream():
+        with hub.subscribe(request.workspace.pk) as queue:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=SSE_PING_SECONDS)
+                except TimeoutError:
+                    yield ": ping\n\n"  # Keeps proxies from closing an idle connection.
+                    continue
+                if client_id and event.origin == client_id:
+                    continue
+                with timezone.override(tz):
+                    html = await render_event(request, event, viewer, open_conversation)
+                if html:
+                    yield sse_message("oob", html)
+
+    response = StreamingHttpResponse(stream(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"  # Stops nginx from buffering the stream.
+    return response
+
+
+async def render_event(request, event: Event, viewer: Member, open_conversation: Conversation | None) -> str:
+    is_open = open_conversation is not None and event.conversation_id == open_conversation.pk
+
+    if event.kind == "message.deleted":
+        return f'<div id="message-{event.message_id}" hx-swap-oob="delete"></div>' if is_open else ""
+
+    message = (
+        await Message.objects.select_related("author", "conversation__workspace")
+        .filter(pk=event.message_id, parent=None)
+        .afirst()
+    )
+    if message is None:
+        return ""
+    conversation = message.conversation
+    context = {"workspace": conversation.workspace, "conversation": conversation, "member": viewer}
+
+    if is_open:
+        await decorate_one(message)
+        if event.kind == "message.created":
+            await mark_read(viewer, conversation)
+            html = render_to_string("chat/conversation.html#message_list", {**context, "messages": [message]}, request)
+            return f'<div hx-swap-oob="beforeend:#messages">{html}</div>'
+        message.day_label = None
+        return render_to_string("chat/message.html", {**context, "message": message, "oob": True}, request)
+
+    # Another conversation: mark it unread in the sidebar, if the viewer is in it.
+    if event.kind != "message.created" or message.author_id == viewer.pk:
+        return ""
+    if not conversation.is_channel or not await is_participant(viewer, conversation):
+        return ""  # DMs join the sidebar in section 3.
+    conversation.unread = True
+    return render_to_string(
+        "chat/shell.html#sidebar_channel",
+        {"channel": conversation, "current": open_conversation, "oob": True},
+        request,
+    )

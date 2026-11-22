@@ -31,7 +31,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
   - `agent_badge`: the "Agent" pill.
   - `centered_card`: a page with one centered card, plus an optional `footer` slot.
   - `sidebar_item`: a link in the dark sidebar. `active` is a string (`active="{% if … %}true{% endif %}"`).
-  - `message`: one message. Needs `author` loaded and `continues` set by `chat.display.decorate`.
+  - `message`: one message, with a hover toolbar (edit and delete on your own messages) and an inline edit mode (`editing`). Needs `author` loaded, `continues` set by `chat.display.decorate`, plus `conversation` (with `workspace`) and `viewer`.
   - `day_divider`: the sticky "Today" / "Yesterday" / date separator.
   - `composer`: the message input. Posts over htmx and appends the response to `target`.
   - `modal`: a `<dialog>` that opens when swapped in (see below).
@@ -56,6 +56,9 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - **History paging.** A sentinel at the top of the list (`hx-trigger="intersect once"`) loads the previous 50 messages and replaces itself with them, plus a new sentinel or the channel intro.
 - **Grouping and dates** are decided server-side in `chat/display.py`, in the viewer's timezone. `theme/static/js/tether.js` stores the browser's timezone in a `tz` cookie, and `tether.middleware.timezone_middleware` activates it. Use the `date`/`time` filters (which convert to that timezone), not raw `.isoformat()`, for anything shown to people.
 - **Modals.** Load a `<c-modal>` into `#modal-root` with `hx-get`. `tether.js` opens it with `showModal()`, closes it on backdrop click and Escape, and removes it from the DOM on close. Forms inside re-render themselves with `hx-target="this" hx-swap="outerHTML"`. On success, respond with `HttpResponseClientRedirect`.
+- **Live updates.** `chat/shell.html` opens one SSE connection per page (`hx-ext="sse"`, extension loaded through `{% htmx_script extensions="hx-sse" %}`). Its only listener is `<div sse-swap="oob" hx-swap="none">`: events carry `hx-swap-oob` HTML, which htmx applies even with `hx-swap="none"`. To update something live, give it a stable `id` and have the server send a replacement with `hx-swap-oob="true"` (or `beforeend:#target`, `delete`). Out-of-band elements whose target isn't on the page are ignored.
+- **Message actions.** The toolbar shows on hover and on focus-within. In development, the debug toolbar's handle on the right edge can cover it, so hide the debug toolbar if it gets in the way.
+- **Inline edit.** Enter saves, Escape cancels (the textarea's `data-cancel` button refetches the message), and the caret starts at the end.
 - **Composer.** Enter submits, Shift+Enter adds a newline, and IME composition is respected. The handler lives in `tether.js` and applies to any `textarea[data-composer]`. The textarea grows with its content through `field-sizing: content`.
 
 ## Debug toolbar and htmx

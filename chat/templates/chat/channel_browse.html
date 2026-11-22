@@ -1,0 +1,25 @@
+<c-modal title="Browse channels">
+    <ul class="-mx-2 max-h-96 divide-y divide-gray-100 overflow-y-auto">
+        {% for channel in channels %}
+            <li class="flex items-center gap-3 px-2 py-3">
+                <a href="{{ channel.get_absolute_url }}" class="min-w-0 flex-1 rounded-md hover:text-indigo-600">
+                    <p class="truncate text-sm font-semibold text-gray-900"><span class="text-gray-400">#</span> {{ channel.name }}</p>
+                    <p class="truncate text-xs text-gray-500">
+                        {{ channel.member_count }} member{{ channel.member_count|pluralize }}{% if channel.topic %} · {{ channel.topic }}{% endif %}
+                    </p>
+                </a>
+                {% if channel.joined %}
+                    <span class="text-xs font-medium text-gray-500">Joined</span>
+                {% else %}
+                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}">
+                        {% csrf_token %}
+                        <c-button type="submit" variant="secondary" class="px-3 py-1.5 text-xs">Join</c-button>
+                    </form>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+    <div class="mt-5 flex justify-end">
+        <c-button type="button" variant="secondary" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root">Create a channel</c-button>
+    </div>
+</c-modal>

@@ -85,6 +85,9 @@ class Message(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     edited_at = models.DateTimeField(null=True, blank=True)
+    # Messages with thread replies are soft-deleted (body cleared) so the thread survives.
+    # Others are deleted outright.
+    deleted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [

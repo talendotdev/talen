@@ -49,17 +49,17 @@ These are needed by every task below.
 - [x] `#general` is created with every workspace, and new members join it.
 - [x] Create a channel from a modal.
 - [x] Join a channel you're viewing but not in. Non-members can read but not post.
-- [ ] Browse all channels (so channels you haven't joined are reachable), and leave a channel.
+- [x] Browse all channels (so channels you haven't joined are reachable), and leave a channel.
 - [x] Channel view: the latest 50 messages, with older ones loaded over htmx when scrolling up.
 - [x] Send a message.
-- [ ] Live updates over SSE: an open channel receives new, edited and deleted messages without a reload.
-  - [ ] In-process broadcaster (one `asyncio.Queue` per connected client, keyed by workspace) and an async SSE view per workspace. Clients ignore events for conversations they don't have open.
-  - [ ] Wire up htmx's SSE extension in `base.html` (`{% htmx_script extensions="hx-sse" %}`, bundled with django-htmx) and swap rendered message partials in.
-  - [ ] Reconnect handling: when the stream reconnects, fetch the messages missed since the last seen ID.
+- [x] Live updates over SSE: an open channel receives new, edited and deleted messages without a reload.
+  - [x] In-process broadcaster (`chat.live.hub`, one `asyncio.Queue` per connected page, keyed by workspace) and an async SSE view per workspace. The server renders each event for its viewer and drops events for conversations they can't read.
+  - [x] Wire up htmx's SSE extension in `base.html` (`{% htmx_script extensions="hx-sse" %}`, bundled with django-htmx) and swap rendered message partials in.
+  - [x] Reconnect handling: when the stream reconnects, fetch the messages missed since the last seen ID. Edits and deletes missed while disconnected show on reload.
   - [ ] Check scrolled-up behaviour: the `flex-col-reverse` scroller anchors to the bottom, so a message arriving while you read history shifts the view by its height. Decide whether to compensate in JS and show a "New messages" pill.
   - [ ] Later: swap the broadcaster for Postgres `LISTEN/NOTIFY` so multiple processes work.
-- [ ] Unread state: bold sidebar entries for channels with messages newer than `last_read_at`, cleared when the channel is opened.
-- [ ] Edit and delete your own messages.
+- [x] Unread state: bold sidebar entries for channels with messages newer than `last_read_at`, cleared when the channel is opened.
+- [x] Edit and delete your own messages. Messages with thread replies leave a "This message was deleted" placeholder.
 
 ## 3. DMs
 

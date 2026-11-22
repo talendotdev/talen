@@ -7,6 +7,9 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
 
 {% block body_class %}h-dvh overflow-hidden bg-white{% endblock %}
 
+{# The client id ties this page's htmx requests to its live connection (chat.views.CLIENT_HEADER). #}
+{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}", "X-Tether-Client": "{{ client_id }}"}{% endblock %}
+
 {% block content %}
 <div class="flex h-dvh">
     <input type="checkbox" id="nav-toggle" class="peer sr-only" aria-label="Show navigation">
@@ -42,10 +45,23 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
                 </div>
                 <ul class="space-y-0.5">
                     {% for channel in channels %}
-                        <li><c-sidebar-item href="{{ channel.get_absolute_url }}" active="{% if channel.pk == current.pk %}true{% endif %}">
-                            <span class="w-4 text-center text-gray-500" aria-hidden="true">#</span><span class="truncate">{{ channel.name }}</span>
-                        </c-sidebar-item></li>
+                        {# Also rendered alone, out of band, to mark a channel unread live (chat.views.render_event). #}
+                        {% partialdef sidebar_channel inline %}
+                            <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
+                                <c-sidebar-item href="{{ channel.get_absolute_url }}"
+                                    active="{% if channel.pk == current.pk %}true{% endif %}"
+                                    unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}">
+                                    <span class="w-4 text-center text-gray-500" aria-hidden="true">#</span><span class="truncate">{{ channel.name }}</span>
+                                </c-sidebar-item>
+                            </li>
+                        {% endpartialdef %}
                     {% endfor %}
+                    <li>
+                        <button type="button" hx-get="{% url 'chat:channel_browse' workspace.slug %}" hx-target="#modal-root"
+                            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[15px] text-gray-400 hover:bg-white/10 hover:text-white">
+                            <span class="w-4 text-center" aria-hidden="true">⌕</span>Browse channels
+                        </button>
+                    </li>
                 </ul>
             </section>
 
@@ -80,4 +96,9 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
     <aside id="thread-pane" class="hidden"></aside>
 </div>
 <div id="modal-root"></div>
+
+{# Live updates: each event is HTML with hx-swap-oob targets, so the sink itself swaps nothing. #}
+<div hx-ext="sse" sse-connect="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}" data-live>
+    <div sse-swap="oob" hx-swap="none"></div>
+</div>
 {% endblock %}

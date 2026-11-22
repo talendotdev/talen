@@ -35,11 +35,25 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Paging** is by message id, not time: `id < before` and `-id` ordering, served by the `message_page_idx` index. `load_page` fetches one extra row, so it knows whether older messages exist and can decorate the first message on the page relative to the one before it.
 - **Thread replies** (`parent` set) never appear in a conversation's main list. Always filter `parent=None` for it.
 - `Message.created_at` is `auto_now_add`, so set a different timestamp with `.update()` after creating (`seed` does this).
+- **Editing and deleting:** authors edit and delete their own messages. A message with thread replies is soft-deleted (`deleted_at` set, body cleared) and shows as "This message was deleted.", so the thread survives. Other messages are deleted outright, and the response tells htmx to remove the element (`HX-Reswap: delete`).
+- **Unread:** a channel is unread when someone else posted a top-level message after the viewer's `ConversationMember.last_read_at`. It's marked read on open, on posting, and when a live message arrives while it's open.
+- In async views, attach already-loaded objects to related fields (`message.conversation = conversation`) before calling code that reads them. Otherwise the attribute access is a sync query and raises `SynchronousOnlyOperation`.
+
+## Live updates (SSE)
+
+- **Flow:** a view that changes a message calls `publish()` (`chat/views.py`). That puts an `Event` (kind, conversation id, message id, origin) on the in-process `chat.live.hub` for the workspace. Each open page holds one SSE connection (`events_view`, `/w/<slug>/events/?open=<cid>&client=<id>`) subscribed to that workspace. The connection renders the event **for its own viewer** (timezone, own-message actions) and sends it as an `oob` event: HTML with `hx-swap-oob` targets.
+- **What a viewer gets:** for the open conversation, appended, replaced or deleted messages. For another channel they're in, the sidebar item re-rendered as unread. Everything else gets nothing, and `chat.access.can_read` gates all of it. Any new event kind (thread replies, reactions) must check access the same way, because the hub broadcasts to the whole workspace.
+- **No echo:** each page load gets a random client id. It's sent as the `X-Tether-Client` header on htmx requests (set in `chat/shell.html`) and as `?client=` on the stream, and events whose `origin` matches are skipped. That's why the sender sees a message once (from its POST response) and other tabs, even the sender's own, see it once (from SSE).
+- **Read state:** delivering a new message to a page that has that conversation open marks it read for the viewer.
+- **Reconnects:** the extension reconnects on its own. `tether.js` then fetches `messages/?after=<last id>` to fill the gap. Edits and deletes missed in the gap only show up on reload.
+- **Limits:** the hub is in-process, so it only works with **one server process**. Each open stream also holds a worker thread and a database connection for its lifetime, because the async ORM runs queries in a per-request thread. That's fine for development and small teams. Postgres `LISTEN/NOTIFY` (see TODOs.md) is the path to more processes. Watch connection counts against Postgres `max_connections`.
+- Under the dev server, every reload drops all streams. Uvicorn's `--timeout-graceful-shutdown 1` cuts them so the restart isn't blocked (see dev-server.md).
 
 ## Tests
 
 - Tests live in each app's `tests.py`. Use `TestCase` with `async def test_…` methods and `self.async_client`. `await self.async_client.aforce_login(user)` logs in.
 - `setUpTestData` is sync: create fixtures with the sync ORM there.
+- To test SSE, read `response.streaming_content` with `anext()` and publish to `chat.live.hub` between reads (see `chat.tests.LiveEventTests`). Wrap reads in `asyncio.wait_for` so a missing event fails instead of hanging.
 - `AsyncClient` takes request headers as `headers={"HX-Request": "true"}`. Unlike the sync client, `HTTP_*` keyword arguments are **not** turned into headers, so they're silently ignored.
 - The debug toolbar is off in tests. django-browser-reload stays installed, because `DEBUG` is read from the environment before the test runner forces it off.
 - `seed` refuses to run unless `DEBUG` is on, because it creates users with a known password. Tests use `@override_settings(DEBUG=True)`.

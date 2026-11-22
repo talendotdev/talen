@@ -6,11 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Tether{% endblock %}</title>
     {% tailwind_css %}
-    {% htmx_script %}
+    {% htmx_script extensions="hx-sse" %}
     {% django_htmx_script %}
     <script src="{% static 'js/tether.js' %}" defer></script>
 </head>
-<body class="{% block body_class %}min-h-screen bg-gray-50{% endblock %} text-gray-900 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% block body_class %}min-h-screen bg-gray-50{% endblock %} text-gray-900 antialiased" hx-headers='{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}"}{% endblock %}'>
     {% block content %}{% endblock %}
 </body>
 </html>

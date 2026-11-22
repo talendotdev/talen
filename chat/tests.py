@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from chat.display import decorate
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
+from chat.live import Event, hub, sse_message
 from chat.views import PAGE_SIZE
 from tether.middleware import activate_timezone
 from workspaces.models import Member
@@ -253,3 +254,176 @@ class PublicIdTests(ChatTestCase):
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.get(f"/w/acme/{other_general.public_id}/")
         self.assertEqual(response.status_code, 404)
+
+
+class EditDeleteTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.mine = Message.objects.create(conversation=cls.general, author=cls.alice_member, body="original")
+        cls.theirs = Message.objects.create(conversation=cls.general, author=cls.bob_member, body="bob's")
+
+    def message_url(self, name: str, message: Message) -> str:
+        return reverse(
+            f"chat:{name}",
+            kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_id": message.pk},
+        )
+
+    async def test_edit_own_message(self):
+        await self.async_client.aforce_login(self.alice)
+        form = await self.async_client.get(self.message_url("message_edit", self.mine), **HTMX)
+        self.assertContains(form, "data-edit")
+        response = await self.async_client.post(self.message_url("message_edit", self.mine), {"body": "fixed"}, **HTMX)
+        self.assertContains(response, "fixed")
+        self.assertContains(response, "(edited)")
+        await self.mine.arefresh_from_db()
+        self.assertEqual(self.mine.body, "fixed")
+        self.assertIsNotNone(self.mine.edited_at)
+
+    async def test_unchanged_edit_is_not_marked_edited(self):
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.message_url("message_edit", self.mine), {"body": "original"}, **HTMX)
+        await self.mine.arefresh_from_db()
+        self.assertIsNone(self.mine.edited_at)
+
+    async def test_cannot_edit_or_delete_others(self):
+        await self.async_client.aforce_login(self.alice)
+        for name in ("message_edit", "message_delete"):
+            response = await self.async_client.post(self.message_url(name, self.theirs), {"body": "x"}, **HTMX)
+            self.assertEqual(response.status_code, 403, name)
+        self.assertTrue(await Message.objects.filter(pk=self.theirs.pk, body="bob's").aexists())
+
+    async def test_only_own_messages_get_actions(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(response, self.message_url("message_edit", self.mine))
+        self.assertNotContains(response, self.message_url("message_edit", self.theirs))
+
+    async def test_delete_removes_message(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.message_url("message_delete", self.mine), **HTMX)
+        self.assertEqual(response["HX-Reswap"], "delete")
+        self.assertFalse(await Message.objects.filter(pk=self.mine.pk).aexists())
+
+    async def test_delete_with_replies_leaves_placeholder(self):
+        await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="reply", parent=self.mine)
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.message_url("message_delete", self.mine), **HTMX)
+        self.assertContains(response, "This message was deleted.")
+        await self.mine.arefresh_from_db()
+        self.assertEqual(self.mine.body, "")
+        self.assertIsNotNone(self.mine.deleted_at)
+        self.assertEqual(await self.mine.replies.acount(), 1)
+
+
+class ChannelMembershipTests(ChatTestCase):
+    async def test_leave_channel(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.url("leave", self.side))
+        self.assertRedirects(response, self.url("conversation", self.general), fetch_redirect_response=False)
+        self.assertFalse(await self.side.memberships.filter(member=self.alice_member).aexists())
+
+    async def test_cannot_leave_general(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.url("leave", self.general))
+        self.assertEqual(response.status_code, 403)
+
+    async def test_browse_lists_all_channels(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.get(self.url("channel_browse"), **HTMX)
+        self.assertContains(response, "#</span> side")
+        self.assertContains(response, self.url("join", self.side))  # Bob isn't in #side.
+
+
+class UnreadTests(ChatTestCase):
+    async def sidebar(self, user) -> str:
+        await self.async_client.aforce_login(user)
+        response = await self.async_client.get(self.url("conversation", self.general))
+        return response.content.decode()
+
+    def side_item(self, html: str) -> str:
+        start = html.index(f'id="sidebar-{self.side.public_id}"')
+        return html[start : start + 600]
+
+    async def test_unread_until_opened(self):
+        await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="ping")
+        self.assertIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+        await self.async_client.get(self.url("conversation", self.side))
+        self.assertNotIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+
+    async def test_own_messages_and_thread_replies_dont_count(self):
+        top = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="mine")
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.get(self.url("conversation", self.side))
+        await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="reply", parent=top)
+        self.assertNotIn("font-bold", self.side_item(await self.sidebar(self.alice)))
+
+
+class CatchUpTests(ChatTestCase):
+    async def test_after_returns_newer_messages_only(self):
+        old = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="old")
+        new = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="new")
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("messages", self.general), {"after": old.pk}, **HTMX)
+        self.assertContains(response, f'id="message-{new.pk}"')
+        self.assertNotContains(response, f'id="message-{old.pk}"')
+
+
+class LiveEventTests(ChatTestCase):
+    """Drive events_view directly: read its stream, publish to the hub, read what each viewer gets."""
+
+    async def open_stream(self, user, conversation, client="page-1"):
+        await self.async_client.aforce_login(user)
+        response = await self.async_client.get(
+            self.url("events"), {"open": conversation.public_id, "client": client}
+        )
+        self.assertEqual(response["Content-Type"], "text/event-stream")
+        stream = aiter(response.streaming_content)
+        self.assertEqual(await anext(stream), b": connected\n\n")
+        return stream
+
+    async def next_event(self, stream) -> str:
+        import asyncio
+
+        return (await asyncio.wait_for(anext(stream), timeout=2)).decode()
+
+    async def test_new_message_in_open_conversation_is_appended(self):
+        stream = await self.open_stream(self.alice, self.general)
+        message = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="live!")
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, message.pk, origin="other-page"))
+        chunk = await self.next_event(stream)
+        self.assertTrue(chunk.startswith("event: oob\n"))
+        self.assertIn('hx-swap-oob="beforeend:#messages"', chunk)
+        self.assertIn("live!", chunk)
+
+    async def test_message_elsewhere_marks_sidebar_unread(self):
+        stream = await self.open_stream(self.alice, self.general)
+        message = await Message.objects.acreate(conversation=self.side, author=self.bob_member, body="psst")
+        hub.publish(self.workspace.pk, Event("message.created", self.side.pk, message.pk))
+        chunk = await self.next_event(stream)
+        self.assertIn(f'id="sidebar-{self.side.public_id}"', chunk)
+        self.assertIn("font-bold", chunk)
+        self.assertNotIn("psst", chunk)
+
+    async def test_origin_page_and_private_dms_get_nothing(self):
+        stream = await self.open_stream(self.bob, self.general, client="bobs-page")
+        dm = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.DM)
+        await ConversationMember.objects.acreate(conversation=dm, member=self.alice_member)
+        secret = await Message.objects.acreate(conversation=dm, author=self.alice_member, body="secret")
+        own = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="own")
+        hub.publish(self.workspace.pk, Event("message.created", dm.pk, secret.pk))
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, own.pk, origin="bobs-page"))
+        # Neither produces output, so the next thing on the stream is this marker event.
+        marker = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="marker")
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, marker.pk))
+        chunk = await self.next_event(stream)
+        self.assertIn("marker", chunk)
+        self.assertNotIn("secret", chunk)
+
+    async def test_delete_event_removes_message(self):
+        stream = await self.open_stream(self.alice, self.general)
+        hub.publish(self.workspace.pk, Event("message.deleted", self.general.pk, 12345))
+        self.assertIn('id="message-12345" hx-swap-oob="delete"', await self.next_event(stream))
+
+    def test_sse_message_format(self):
+        self.assertEqual(sse_message("oob", "<a>\n<b>"), "event: oob\ndata: <a>\ndata: <b>\n\n")
