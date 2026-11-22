@@ -403,6 +403,37 @@ const contextMenu = {
     if (!response.ok) return;
     this.el.innerHTML = await response.text();
     htmx.process(this.el);
+    this.place(x, y, anchor);
+  },
+
+  // A menu built on the page rather than fetched: `items` are { label, onSelect, danger } or
+  // null for a divider (documents.js: an image in a canvas).
+  show(items, x, y) {
+    this.el ??= document.getElementById("context-menu");
+    if (!this.el) return;
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    menu.className = "w-56 py-2";
+    for (const item of items) {
+      if (!item) {
+        menu.insertAdjacentHTML("beforeend", '<div class="my-2 border-t border-line"></div>');
+        continue;
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "menuitem");
+      button.textContent = item.label;
+      button.className = `flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] outline-none ${
+        item.danger ? "text-danger hover:bg-danger hover:text-white focus:bg-danger focus:text-white" : "hover:bg-link hover:text-white focus:bg-link focus:text-white"
+      }`;
+      button.addEventListener("click", item.onSelect);
+      menu.append(button);
+    }
+    this.el.replaceChildren(menu);
+    this.place(x, y, null);
+  },
+
+  place(x, y, anchor) {
     if (!this.el.matches(":popover-open")) this.el.showPopover();
     const { offsetWidth: width, offsetHeight: height } = this.el;
     const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
@@ -425,7 +456,10 @@ const contextMenu = {
   },
 };
 
+window.Tether.contextMenu = contextMenu;
+
 document.addEventListener("contextmenu", (event) => {
+  if (event.defaultPrevented) return; // A page script showed its own menu (documents.js).
   const target = event.target.closest?.("[data-context-menu]");
   if (!target || event.target.closest("[data-editor], input, textarea") || getSelection().toString()) return;
   event.preventDefault();

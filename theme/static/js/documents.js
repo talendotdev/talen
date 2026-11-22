@@ -158,3 +158,67 @@ window.TetherDocuments = (() => {
 
   return { post, setStatus };
 })();
+
+// Images in a canvas (uploaded ones, chat/uploads.py). Right-click for Open, Download, Copy link
+// and, when you can edit, Delete. Clicking one in the editor selects it, so Delete or Backspace
+// removes it as well. Removing an image changes the body, which autosaves like any edit. The
+// file stays stored: undo can bring the image back.
+(() => {
+  const IMAGE = ".canvas-body img[data-upload-image]";
+
+  function select(img) {
+    const range = document.createRange();
+    range.selectNode(img);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    img.dataset.selected = ""; // Outlined (styles.css) until the selection moves on.
+  }
+
+  document.addEventListener("selectionchange", () => {
+    const selection = getSelection();
+    for (const img of document.querySelectorAll("[data-editor] img[data-selected]")) {
+      if (!selection.rangeCount || !selection.containsNode(img)) delete img.dataset.selected;
+    }
+  });
+
+  function remove(img) {
+    const editor = img.closest("[data-editor]");
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    select(img);
+    document.execCommand("delete"); // Through the editor's history, so Ctrl+Z brings it back.
+    if (img.isConnected) img.remove();
+    window.TetherEditor.sync(editor);
+  }
+
+  document.addEventListener(
+    "contextmenu",
+    (event) => {
+      const img = event.target.closest?.(IMAGE);
+      if (!img) return;
+      event.preventDefault();
+      const url = new URL(img.getAttribute("src"), location.href);
+      const download = new URL(url);
+      download.searchParams.set("download", "1");
+      const items = [
+        { label: "Open image", onSelect: () => window.open(url, "_blank", "noopener") },
+        { label: "Download", onSelect: () => (location.href = download) },
+        {
+          label: "Copy link",
+          onSelect: async () => {
+            await navigator.clipboard.writeText(url.href).catch(() => {});
+            window.Tether.toast("Copied");
+          },
+        },
+      ];
+      if (img.closest("[data-editor]")) items.push(null, { label: "Delete image", danger: true, onSelect: () => remove(img) });
+      window.Tether.contextMenu.show(items, event.clientX, event.clientY);
+    },
+    true, // Before tether.js's own right-click handler, which then leaves it alone.
+  );
+
+  document.addEventListener("click", (event) => {
+    const img = event.target.closest?.(`[data-editor] ${IMAGE.replace(".canvas-body ", "")}`);
+    if (img) select(img);
+  });
+})();

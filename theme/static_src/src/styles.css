@@ -265,7 +265,8 @@
     & img { display: inline-block; max-width: 100%; max-height: 24rem; border-radius: 6px; border: 1px solid var(--line); vertical-align: top; }
   }
   [data-editor] img { cursor: default; }
-  [data-editor] img:hover { outline: 2px solid var(--focus); }
+  [data-editor] img:hover { outline: 2px solid color-mix(in srgb, var(--focus) 50%, transparent); }
+  [data-editor] img[data-selected] { outline: 2px solid var(--focus); outline-offset: 1px; }
   .canvas-body img { max-height: none; }
 }
 
