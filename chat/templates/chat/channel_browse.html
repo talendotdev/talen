@@ -3,7 +3,7 @@
         {% for channel in channels %}
             <li class="flex items-center gap-3 px-2 py-3">
                 <a href="{{ channel.get_absolute_url }}" class="min-w-0 flex-1 rounded-md hover:text-indigo-600">
-                    <p class="truncate text-sm font-semibold text-gray-900"><span class="text-gray-400">#</span> {{ channel.name }}</p>
+                    <p class="flex items-center gap-1 truncate text-sm font-semibold text-gray-900"><c-channel-icon :channel="channel" class="text-gray-400" /> {{ channel.name }}</p>
                     <p class="truncate text-xs text-gray-500">
                         {{ channel.member_count }} member{{ channel.member_count|pluralize }}{% if channel.topic %} · {{ channel.topic }}{% endif %}
                     </p>

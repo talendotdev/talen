@@ -59,7 +59,7 @@ On narrow screens the sidebar slides in behind #nav-toggle, a CSS-only checkbox 
                                 <c-sidebar-item href="{{ channel.get_absolute_url }}"
                                     active="{% if channel.pk == current.pk %}true{% endif %}"
                                     unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}">
-                                    <span class="w-4 text-center text-gray-500" aria-hidden="true">#</span><span class="truncate">{{ channel.name }}</span>
+                                    <span class="inline-flex w-4 justify-center text-gray-500"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
                                 </c-sidebar-item>
                             </li>
                         {% endpartialdef %}

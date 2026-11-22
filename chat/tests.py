@@ -345,7 +345,7 @@ class ChannelMembershipTests(ChatTestCase):
     async def test_browse_lists_all_channels(self):
         await self.async_client.aforce_login(self.bob)
         response = await self.async_client.get(self.url("channel_browse"), **HTMX)
-        self.assertContains(response, "#</span> side")
+        self.assertContains(response, self.url("conversation", self.side))
         self.assertContains(response, self.url("join", self.side))  # Bob isn't in #side.
 
 
@@ -748,3 +748,94 @@ class ChannelSettingsTests(ChatTestCase):
         self.assertRedirects(response, self.url("conversation", self.general), fetch_redirect_response=False)
         self.assertFalse(await Conversation.objects.filter(pk=self.bobs.pk).aexists())
         self.assertFalse(await Message.objects.filter(body="x").aexists())
+
+
+class PrivateChannelTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.secret = Conversation.objects.create(
+            workspace=cls.workspace, kind=Conversation.Kind.CHANNEL, name="secret", is_private=True, created_by=cls.alice_member
+        )
+        ConversationMember.objects.create(conversation=cls.secret, member=cls.alice_member)
+        cls.message = Message.objects.create(conversation=cls.secret, author=cls.alice_member, body="classified")
+
+    def message_url(self, name: str) -> str:
+        return reverse(
+            f"chat:{name}",
+            kwargs={"slug": "acme", "conversation_id": self.secret.public_id, "message_id": self.message.pk},
+        )
+
+    async def test_invisible_to_non_members_everywhere(self):
+        await self.async_client.aforce_login(self.bob)
+        for url, method in [
+            (self.url("conversation", self.secret), "get"),
+            (self.url("messages", self.secret) + "?before=999", "get"),
+            (self.url("channel_members", self.secret), "get"),
+            (self.message_url("thread"), "get"),
+            (self.message_url("react"), "post"),
+            (self.url("join", self.secret), "post"),
+        ]:
+            response = await getattr(self.async_client, method)(url, {"emoji": "👍"} if method == "post" else None, **HTMX)
+            self.assertEqual(response.status_code, 404, url)
+        browse = await self.async_client.get(self.url("channel_browse"), **HTMX)
+        self.assertNotContains(browse, "secret")
+
+    async def test_members_see_it_with_a_lock(self):
+        await self.async_client.aforce_login(self.alice)
+        page = await self.async_client.get(self.url("conversation", self.secret))
+        self.assertContains(page, "classified")
+        self.assertContains(page, 'aria-label="Private channel"')
+        self.assertContains(page, "Only people who've been added can see it.")
+        browse = await self.async_client.get(self.url("channel_browse"), **HTMX)
+        self.assertContains(browse, self.url("conversation", self.secret))
+
+    async def test_members_add_people(self):
+        await self.async_client.aforce_login(self.alice)
+        modal = await self.async_client.get(self.url("channel_members", self.secret), **HTMX)
+        self.assertContains(modal, "Add people")
+        response = await self.async_client.post(self.url("channel_add", self.secret), {"member": self.bob_member.pk}, **HTMX)
+        self.assertContains(response, 'id="channel-members-body"')
+        await self.async_client.aforce_login(self.bob)
+        self.assertContains(await self.async_client.get(self.url("conversation", self.secret)), "classified")
+
+    async def test_last_member_cannot_leave(self):
+        await self.async_client.aforce_login(self.alice)
+        self.assertEqual((await self.async_client.post(self.url("leave", self.secret))).status_code, 403)
+
+    async def test_create_private_and_make_private(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.post(self.url("channel_new"), {"name": "hush", "is_private": "on"}, **HTMX)
+        hush = await Conversation.objects.aget(name="hush")
+        self.assertTrue(hush.is_private)
+        self.assertEqual(response["HX-Redirect"], self.url("conversation", hush))
+
+        bobs = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="bobs", created_by=self.bob_member)
+        await ConversationMember.objects.acreate(conversation=bobs, member=self.bob_member)
+        await self.async_client.post(self.url("channel_make_private", bobs))
+        await bobs.arefresh_from_db()
+        self.assertTrue(bobs.is_private)
+        # #general can never be private.
+        self.assertEqual((await self.async_client.post(self.url("channel_make_private", self.general))).status_code, 403)
+
+    async def test_no_live_events_for_non_members(self):
+        stream = await LiveEventTests.open_stream(self, self.bob, self.general)
+        hub.publish(self.workspace.pk, Event("message.created", self.secret.pk, self.message.pk))
+        hub.publish(self.workspace.pk, Event("reaction.changed", self.secret.pk, self.message.pk))
+        marker = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="marker")
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, marker.pk))
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertIn("marker", chunk)
+        self.assertNotIn("classified", chunk)
+
+    async def test_open_stream_on_private_channel_requires_membership(self):
+        # A stream opened with ?open=<private id> by a non-member gets no open conversation.
+        await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member)
+        stream = await LiveEventTests.open_stream(self, self.bob, self.secret)
+        reply = await Message.objects.acreate(conversation=self.secret, author=self.alice_member, body="more secrets")
+        hub.publish(self.workspace.pk, Event("message.created", self.secret.pk, reply.pk))
+        marker = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="marker")
+        hub.publish(self.workspace.pk, Event("message.created", self.general.pk, marker.pk))
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertIn(f'id="sidebar-{self.general.public_id}"', chunk)  # The marker's unread update...
+        self.assertNotIn("more secrets", chunk)  # ...is the first event Bob gets.

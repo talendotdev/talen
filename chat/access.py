@@ -12,10 +12,10 @@ async def is_participant(member: Member, conversation: Conversation) -> bool:
 
 
 async def can_read(member: Member, conversation: Conversation, *, is_member: bool | None = None) -> bool:
-    """Any workspace member reads public channels. DMs are for their participants only."""
+    """Any workspace member reads public channels. Private channels and DMs are for their members only."""
     if conversation.workspace_id != member.workspace_id:
         return False
-    if conversation.is_channel:
+    if conversation.is_channel and not conversation.is_private:
         return True
     if is_member is None:
         is_member = await is_participant(member, conversation)

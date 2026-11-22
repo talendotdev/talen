@@ -12,6 +12,11 @@ class ChannelForm(forms.Form):
         help_text="Lowercase letters, numbers, hyphens and underscores. Spaces become hyphens.",
     )
     topic = forms.CharField(max_length=250, required=False, widget=forms.TextInput(attrs={"autocomplete": "off"}))
+    is_private = forms.BooleanField(
+        required=False,
+        label="Make private",
+        help_text="Only people you add can see a private channel. It can't be made public later.",
+    )
 
     def clean_name(self) -> str:
         name = "-".join(self.cleaned_data["name"].strip().lstrip("#").lower().split())
@@ -34,6 +39,7 @@ class ChannelSettingsForm(ChannelForm):
         super().__init__(*args, **kwargs)
         self.channel = channel
         self.fields["name"].widget.attrs.pop("autofocus", None)
+        del self.fields["is_private"]  # Changed with its own button (chat.views.channel_make_private).
         if channel.name == "general":
             self.fields["name"].disabled = True
             self.fields["name"].help_text = "#general can't be renamed."

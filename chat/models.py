@@ -36,6 +36,8 @@ class Conversation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Channels only. Archived channels are read-only and leave everyone's sidebar.
     archived_at = models.DateTimeField(null=True, blank=True)
+    # Channels only. Private channels are invisible to non-members (see chat.access.can_read).
+    is_private = models.BooleanField(default=False)
     members = models.ManyToManyField(Member, through="ConversationMember", related_name="conversations")
 
     class Meta:
@@ -53,6 +55,7 @@ class Conversation(models.Model):
                 condition=(Q(kind="dm") & ~Q(dm_key="")) | Q(kind="channel", dm_key=""),
                 name="dms_have_keys_channels_do_not",
             ),
+            models.CheckConstraint(condition=Q(kind="channel") | Q(is_private=False), name="only_channels_are_private"),
             models.UniqueConstraint(
                 fields=["workspace", "dm_key"],
                 condition=Q(kind="dm"),

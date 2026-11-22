@@ -3,7 +3,7 @@ import secrets
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
-from django.db.models import Count, F, Max, OuterRef, Subquery
+from django.db.models import Count, F, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import redirect, render
@@ -467,6 +467,8 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
 @workspace_view
 async def join_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
+    if conversation.is_private:
+        return HttpResponseForbidden("Private channels are join-by-invitation: ask a member to add you.")
     if conversation.is_channel and not conversation.archived_at:
         await ConversationMember.objects.aget_or_create(conversation=conversation, member=request.member)
     return redirect(conversation)
@@ -478,6 +480,9 @@ async def leave_view(request: WorkspaceRequest, conversation_id: str) -> HttpRes
     conversation = await get_conversation(request, conversation_id)
     if not conversation.is_channel or conversation.name == GENERAL_CHANNEL:
         return HttpResponseForbidden("You can't leave #general or a DM.")
+    if conversation.is_private and await conversation.memberships.acount() <= 1:
+        # Nobody could ever get back in. Archive or delete it instead.
+        return HttpResponseForbidden("You're the last member of this private channel.")
     await ConversationMember.objects.filter(conversation=conversation, member=request.member).adelete()
     return redirect(await get_general(request))
 
@@ -493,6 +498,7 @@ async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
         async for c in Conversation.objects.select_related("workspace")
         .filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL)
         .annotate(member_count=Count("memberships"), joined=Subquery(joined.values("pk")[:1]))
+        .filter(Q(is_private=False) | Q(joined__isnull=False))
         .order_by(F("archived_at").asc(nulls_first=True), "name")
     ]
     return render(request, "chat/channel_browse.html", {"workspace": request.workspace, "channels": channels})
@@ -510,7 +516,11 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
         if not await taken.aexists():
             try:
                 channel = await sync_to_async(create_channel)(
-                    workspace=request.workspace, creator=request.member, name=name, topic=form.cleaned_data["topic"]
+                    workspace=request.workspace,
+                    creator=request.member,
+                    name=name,
+                    topic=form.cleaned_data["topic"],
+                    is_private=form.cleaned_data["is_private"],
                 )
             except IntegrityError:
                 pass  # Created by someone else in the meantime.
@@ -575,6 +585,63 @@ async def channel_delete(request: WorkspaceRequest, conversation_id: str) -> Htt
         return HttpResponseBadRequest("Type the channel name to confirm.")
     await channel.adelete()
     return redirect(await get_general(request))
+
+
+async def channel_members_context(request: WorkspaceRequest, channel: Conversation) -> dict:
+    members = [
+        cm.member
+        async for cm in channel.memberships.select_related("member").order_by("-member__kind", "member__display_name")
+    ]
+    addable = []
+    if channel.is_member and not channel.archived_at:
+        addable = [
+            m
+            async for m in request.workspace.members.filter(deactivated_at=None)
+            .exclude(conversation_memberships__conversation=channel)
+            .order_by("-kind", "display_name")
+        ]
+    return {"workspace": request.workspace, "channel": channel, "member": request.member, "members": members, "addable": addable}
+
+
+@workspace_view
+async def channel_members(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Modal (htmx only): who's in a channel, and for its members, adding people."""
+    if not request.htmx:
+        return redirect("chat:workspace_home", slug=request.workspace.slug)
+    channel = await get_conversation(request, conversation_id)
+    if not channel.is_channel:
+        raise Http404
+    return render(request, "chat/channel_members.html", await channel_members_context(request, channel))
+
+
+@require_POST
+@workspace_view
+async def channel_add(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Add a workspace member to the channel. Only the channel's own members can add people."""
+    channel = await get_conversation(request, conversation_id)
+    if not channel.is_channel:
+        raise Http404
+    if refusal := write_refusal(channel):
+        return refusal
+    try:
+        target = await request.workspace.members.aget(pk=int(request.POST.get("member", "")), deactivated_at=None)
+    except (ValueError, Member.DoesNotExist):
+        return HttpResponseBadRequest("Unknown member.")
+    await ConversationMember.objects.aget_or_create(conversation=channel, member=target)
+    return render(request, "chat/channel_members.html#body", await channel_members_context(request, channel))
+
+
+@require_POST
+@workspace_view
+async def channel_make_private(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """One way: a private channel can't go public, because that would expose its history."""
+    channel = await get_conversation(request, conversation_id)
+    if not can(request.member, Action.ARCHIVE_CHANNEL, channel):  # Creator or admin; never #general.
+        return HttpResponseForbidden("You can't change this channel.")
+    if not channel.is_private:
+        channel.is_private = True
+        await channel.asave(update_fields=["is_private"])
+    return redirect(channel)
 
 
 # Reactions -----------------------------------------------------------------------------------

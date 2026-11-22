@@ -102,14 +102,15 @@ These are needed by every task below.
 
 ## 7. Private channels
 
-- [ ] `is_private` on `Conversation`, for channels only (constraint: DMs are never private channels).
-- [ ] Visibility: only members can see, read or find a private channel. Everyone else gets 404, as with DMs. Update `chat.views.get_conversation`, which every conversation view goes through.
-- [ ] "Make private" option in the create-channel modal.
-- [ ] Add people: members of a private channel can add other workspace members, humans or agents, from a member picker. Nobody can join a private channel on their own. Leaving works as for public channels.
-- [ ] Sidebar and header show a lock instead of `#`.
-- [ ] Channel browser lists only public channels and private channels you're in.
-- [ ] Nothing leaks: live update events, thread panes, reactions and (later) search only reach members. Route all of them through the same access check.
-- [ ] Decide on converting between public and private. Slack allows public to private only, because the other way exposes history.
+- [x] `is_private` on `Conversation`, for channels only (constraint: DMs are never private channels).
+- [x] Visibility: only members can see, read or find a private channel. Everyone else gets 404, as with DMs. Update `chat.views.get_conversation`, which every conversation view goes through.
+- [x] "Make private" option in the create-channel modal.
+- [x] Add people: members of a channel can add other workspace members, humans or agents, from the channel members modal (works for public channels too). Nobody can join a private channel on their own. The last member of a private channel can't leave.
+- [x] Sidebar and header show a lock instead of `#`.
+- [x] Channel browser lists only public channels and private channels you're in.
+- [x] Nothing leaks: live update events, thread panes, reactions and (later) search only reach members. Route all of them through the same access check.
+- [x] Converting: public to private only (creator or admins, from channel settings), because the other way exposes history.
+- [ ] Live membership changes: someone added to a channel only sees it in their sidebar after a reload, and the header's member count is stale until reload. Publish a membership event and re-render the sidebar channel list and the count.
 
 ## Later
 

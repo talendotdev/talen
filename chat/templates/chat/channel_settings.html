@@ -16,6 +16,16 @@
     {% can member "channel.delete" channel as can_delete %}
     {% if can_archive or can_delete %}
         <div class="mt-6 space-y-4 border-t border-gray-100 pt-5">
+            {% if can_archive and not channel.is_private %}
+                <form method="post" action="{% url 'chat:channel_make_private' workspace.slug channel.public_id %}" class="flex items-center justify-between gap-4">
+                    {% csrf_token %}
+                    <div>
+                        <p class="text-sm font-medium text-gray-900">Make private</p>
+                        <p class="text-xs text-gray-500">Only current members keep access. This can't be undone.</p>
+                    </div>
+                    <c-button type="submit" variant="secondary" class="shrink-0" onclick="return confirm('Make #{{ channel.name|escapejs }} private? This can\'t be undone.')">Make private</c-button>
+                </form>
+            {% endif %}
             {% if can_archive %}
                 <form method="post" action="{% url 'chat:channel_archive' workspace.slug channel.public_id %}" class="flex items-center justify-between gap-4">
                     {% csrf_token %}
