@@ -618,6 +618,48 @@ document.addEventListener("change", (event) => {
 });
 document.addEventListener("htmx:oobAfterSwap", (event) => event.detail.target?.id === "activity-list" && applyActivityFilter());
 
+// The floating day label: shows the label of the last day divider scrolled past the top of the
+// message list, and is pushed up by the next divider as it arrives, as in Slack. Dividers
+// themselves aren't sticky: sticky siblings would all pile up at the top.
+function updateDayFloat(scroller) {
+  const float = scroller.parentElement.querySelector(":scope > [data-day-float]");
+  if (!float) return;
+  const top = scroller.getBoundingClientRect().top;
+  const pill = float.firstElementChild;
+  let current = null;
+  let next = null;
+  for (const divider of scroller.querySelectorAll("[data-day-divider]")) {
+    if (divider.getBoundingClientRect().top < top) current = divider;
+    else {
+      next = divider;
+      break;
+    }
+  }
+  float.hidden = !current;
+  if (!current) return;
+  pill.textContent = current.dataset.dayDivider;
+  const bottom = top + float.offsetTop + float.offsetHeight + 4;
+  const push = next ? Math.min(0, next.getBoundingClientRect().top - bottom) : 0;
+  float.style.transform = push ? `translateY(${push}px)` : "";
+}
+let dayFloatFrame = 0;
+document.addEventListener(
+  "scroll",
+  (event) => {
+    const scroller = event.target.closest?.("[data-scroller]");
+    if (!scroller) return;
+    cancelAnimationFrame(dayFloatFrame);
+    dayFloatFrame = requestAnimationFrame(() => updateDayFloat(scroller));
+  },
+  true,
+);
+htmx.onLoad(() => {
+  for (const scroller of document.querySelectorAll("[data-scroller]")) updateDayFloat(scroller);
+});
+window.addEventListener("resize", () => {
+  for (const scroller of document.querySelectorAll("[data-scroller]")) updateDayFloat(scroller);
+});
+
 // Jumping to a message (from Activity or a notification): ?message=<id> or ?reply=<id> marks
 // it data-highlight. Scroll it into view and flash it.
 htmx.onLoad((root) => {

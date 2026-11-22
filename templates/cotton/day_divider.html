@@ -1,5 +1,9 @@
+{% comment %}
+A day separator in the message list. It stays in place; while you scroll through a day, a
+floating copy of its label sits at the top of the list ([data-day-float], tether.js).
+{% endcomment %}
 <c-vars label />
-<div class="sticky top-0 z-10 flex items-center px-5 py-2" role="separator" aria-label="{{ label }}">
+<div class="relative flex items-center px-5 py-2" role="separator" aria-label="{{ label }}" data-day-divider="{{ label }}">
     <div class="absolute inset-x-0 top-1/2 h-px bg-line"></div>
     <span class="relative mx-auto rounded-full border border-line bg-app px-4 py-1 text-[13px] font-bold text-fg-strong">{{ label }}</span>
 </div>

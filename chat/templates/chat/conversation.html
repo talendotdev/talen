@@ -50,25 +50,31 @@
 
 {# column-reverse keeps the view anchored to the newest message: it opens at the bottom, #}
 {# stays there as messages are appended, and doesn't jump when older pages load above. #}
-<div class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto" data-scroller>
-    <div id="messages" class="pb-4" data-messages-url="{% url 'chat:messages' workspace.slug conversation.public_id %}">
-        {% partialdef history inline %}
-            {% if has_more %}
-                <div hx-get="{% url 'chat:messages' workspace.slug conversation.public_id %}?before={{ messages.0.id }}"
-                    hx-trigger="intersect once" hx-swap="outerHTML"
-                    class="py-6 text-center text-xs text-muted">Loading older messages…</div>
-            {% elif conversation.is_channel %}
-                <c-channel-intro :conversation="conversation" />
-            {% else %}
-                <c-dm-intro :partner="conversation.partner" :viewer="member" />
-            {% endif %}
-            {% partialdef message_list inline %}
-                {% for message in messages %}
-                    {% if message.day_label %}<c-day-divider label="{{ message.day_label }}" />{% endif %}
-                    <c-message :message="message" :conversation="conversation" :viewer="member" />
-                {% endfor %}
+<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+    {# The day you're reading, pinned at the top while its divider is scrolled past (tether.js). #}
+    <div class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" data-day-float hidden aria-hidden="true">
+        <span class="rounded-full border border-line bg-app px-4 py-1 text-[13px] font-bold text-fg-strong shadow-sm"></span>
+    </div>
+    <div class="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto" data-scroller>
+        <div id="messages" class="pb-4" data-messages-url="{% url 'chat:messages' workspace.slug conversation.public_id %}">
+            {% partialdef history inline %}
+                {% if has_more %}
+                    <div hx-get="{% url 'chat:messages' workspace.slug conversation.public_id %}?before={{ messages.0.id }}"
+                        hx-trigger="intersect once" hx-swap="outerHTML"
+                        class="py-6 text-center text-xs text-muted">Loading older messages…</div>
+                {% elif conversation.is_channel %}
+                    <c-channel-intro :conversation="conversation" />
+                {% else %}
+                    <c-dm-intro :partner="conversation.partner" :viewer="member" />
+                {% endif %}
+                {% partialdef message_list inline %}
+                    {% for message in messages %}
+                        {% if message.day_label %}<c-day-divider label="{{ message.day_label }}" />{% endif %}
+                        <c-message :message="message" :conversation="conversation" :viewer="member" />
+                    {% endfor %}
+                {% endpartialdef %}
             {% endpartialdef %}
-        {% endpartialdef %}
+        </div>
     </div>
 </div>
 

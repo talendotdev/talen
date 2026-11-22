@@ -45,7 +45,7 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
   - `compose_button`, `section_caret`: the sidebar's "New message" button and a collapsible section's caret.
   - `sidebar_item`: a link in the sidebar. `active` is a string (`active="{% if … %}true{% endif %}"`).
   - `message`: one message, with a hover toolbar (quick reactions, add reaction, reply, and a "More actions" menu for edit and delete) and an inline edit mode (`editing`). Needs `author` loaded, `continues` set by `chat.display.decorate`, plus `conversation` (with `workspace`) and `viewer`. The body goes through the `message_body` filter (Markdown, see backend.md).
-  - `day_divider`: the sticky "Today" / "Yesterday" / date pill.
+  - `day_divider`: the "Today" / "Yesterday" / date separator. It isn't sticky: sticky siblings in one list all pile up at the top. Instead `[data-day-float]` in `chat/conversation.html` shows the label of the last divider scrolled past, and the next divider pushes it up (`updateDayFloat` in tether.js).
   - `composer` and `format_button`: the message input (see Chat UI behaviour).
   - `modal` and `modal_close`: a `<dialog>` that opens when swapped in (see below). `bare="true"` drops the title row for modals with their own header, which must then carry `id="modal-title"`.
   - `details_tab`: a tab in the channel details modal.
