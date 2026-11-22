@@ -33,6 +33,7 @@ LEASES = [(30, "30 minutes"), (60, "1 hour"), (240, "4 hours"), (1440, "1 day")]
 DEFAULT_LEASE = 60
 MAX_LABELS = 12
 MAX_TASKS = 1000
+MAX_TITLE = 2000
 MAX_SHOWN = 2000  # Tasks one page loads (All tasks gathers several lists).
 # Tells the page to re-fetch its tasks with its current filters (tasks.js), as a live update does.
 TRIGGER = "tether:tasks-changed"
@@ -43,6 +44,14 @@ ORDER = [Task.Status.CLAIMED, Task.Status.READY, Task.Status.BLOCKED, Task.Statu
 
 def lease_label(minutes: int) -> str:
     return dict(LEASES).get(minutes, f"{minutes} minutes")
+
+
+def clean_title(text: str) -> str:
+    """A title as typed: Markdown, lines kept, trailing spaces and runs of blank lines trimmed."""
+    import re
+
+    text = re.sub(r"[ \t]+$", "", text.replace("\r\n", "\n"), flags=re.M)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_TITLE]
 
 
 def clean_label(text: str) -> str:
@@ -63,11 +72,40 @@ async def load_tasks(*task_lists) -> list[Task]:
     """
     by_id = {tl.pk: tl for tl in task_lists}
     deps = Prefetch("depends_on", queryset=Task.objects.only("id", "number", "title", "done_at"), to_attr="deps")
-    tasks = [t async for t in with_people(Task.objects.filter(task_list_id__in=by_id)).prefetch_related(deps)[:MAX_SHOWN]]
+    tasks = [t async for t in with_replies(with_people(Task.objects.filter(task_list_id__in=by_id))).prefetch_related(deps)[:MAX_SHOWN]]
     for t in tasks:
         t.task_list = by_id[t.task_list_id]
         decorate(t)
     return tasks
+
+
+def with_replies(qs):
+    """With `reply_count`: the comments in each task's thread."""
+    from django.db.models import Count, Q
+
+    return qs.annotate(reply_count=Count("events", filter=Q(events__kind=TaskEvent.Kind.COMMENTED)))
+
+
+async def render_texts(viewer, tasks=(), events=()) -> None:
+    """
+    Render Markdown with its mentions resolved: each task's `title_html` (and `title_row`,
+    without links, for a row that is a link itself, and `title_text`, plain), and each comment's
+    `html`.
+    """
+    from chat.markdown import mentioned_ids, without_links
+    from chat.markdown import preview as plain
+    from workspaces.models import Member
+
+    comments = [e for e in events if e.kind == TaskEvent.Kind.COMMENTED]
+    ids = set().union(set(), *(mentioned_ids(t.title)[0] for t in tasks), *(mentioned_ids(e.body)[0] for e in comments))
+    members = {m.pk: m async for m in Member.objects.filter(pk__in=ids, workspace_id=viewer.workspace_id)} if ids else {}
+    card = reverse("workspaces:profile_card", kwargs={"slug": viewer.workspace.slug, "member_id": 0})
+    for t in tasks:
+        t.title_html = render_markdown(t.title, members=members, viewer_id=viewer.pk, card_url=card)
+        t.title_row = without_links(t.title_html)
+        t.title_text = plain(t.title, members)
+    for e in comments:
+        e.html = render_markdown(e.body, members=members, viewer_id=viewer.pk, card_url=card)
 
 
 def decorate(task: Task) -> Task:
@@ -118,7 +156,10 @@ def list_url(task_list) -> str:
 
 async def list_context(request: WorkspaceRequest, task_list) -> dict:
     """What one list's tasks (chat/list.html#tasks) need, with `?show=` and `?label=` applied."""
-    return {"doc": task_list, **tasks_context(request, await load_tasks(task_list), FILTERS)}
+    tasks = await load_tasks(task_list)
+    context = tasks_context(request, tasks, FILTERS)
+    await render_texts(request.member, context["tasks"])
+    return {"doc": task_list, **context}
 
 
 def tasks_context(request: WorkspaceRequest, tasks: list[Task], filters) -> dict:
@@ -143,12 +184,12 @@ def tasks_context(request: WorkspaceRequest, tasks: list[Task], filters) -> dict
 async def pane_context(request: WorkspaceRequest, task_list, task: Task) -> dict:
     events = [e async for e in task.events.select_related("actor")]
     for e in events:
-        if e.kind == TaskEvent.Kind.COMMENTED:
-            e.html = render_markdown(e.body)
+        e.can_delete = e.kind == TaskEvent.Kind.COMMENTED and task_list.can_edit and (e.actor_id == request.member.pk or request.member.is_admin)
     dependents = [decorate(t) async for t in with_people(task.dependents.all())]
     # Candidates for "blocked by": any other task that doesn't (even indirectly) wait on this one.
     waiting = await waiting_on(task)
     choices = [t async for t in task_list.tasks.exclude(pk__in=waiting | {task.pk}).exclude(pk__in=[d.pk for d in task.deps]).only("id", "number", "title")]
+    await render_texts(request.member, [task, *task.deps, *dependents, *choices], events)
     return {
         "workspace": request.workspace,
         "member": request.member,
@@ -225,11 +266,11 @@ async def log(task: Task, request: WorkspaceRequest, kind: str, body: str = "") 
 @require_POST
 @workspace_view
 async def task_new(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
-    """POST `title`: add a task to the end of the list. Replies with the tasks."""
+    """POST `body` (the composer's Markdown) or `title`: add a task to the end of the list."""
     task_list = await load_document(request, "list", doc_id)
     if not task_list.can_edit:
         return forbidden()
-    title = " ".join(request.POST.get("title", "").split())[:300]
+    title = clean_title(request.POST.get("body") or request.POST.get("title", ""))
     if not title:
         return HttpResponseBadRequest("Give the task a title.")
     if await task_list.tasks.acount() >= MAX_TASKS:
@@ -255,7 +296,8 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
     POST `action`:
     - claim (`minutes`, one of LEASES), renew (`minutes`), release, complete, reopen;
     - edit (`title`, `notes`), label (`label` to add), unlabel (`label`);
-    - depend (`on`: a task number), undepend (`on`); comment (`body`); delete.
+    - depend (`on`: a task number), undepend (`on`); uncomment (`event`: delete a reply); delete.
+    Replies are posted to `task_comment`.
     Replies with the task's pane (`from=list`: nothing), and has the page re-fetch its tasks.
     """
     task_list = await load_document(request, "list", doc_id)
@@ -309,7 +351,7 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
     elif action == "edit":
         updates = {}
         if "title" in request.POST:
-            title = " ".join(request.POST["title"].split())[:300]
+            title = clean_title(request.POST["title"])
             if title and title != task.title:
                 updates["title"] = title
         if "notes" in request.POST:
@@ -318,7 +360,7 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
                 updates["notes"] = notes
         if updates:
             await Task.objects.filter(pk=task.pk).aupdate(**updates)
-            await log(task, request, TaskEvent.Kind.EDITED, " and ".join({"title": "the title", "notes": "the notes"}[f] for f in updates))
+            await log(task, request, TaskEvent.Kind.EDITED, "edited " + " and ".join({"title": "the title", "notes": "the notes"}[f] for f in updates))
     elif action in ("label", "unlabel"):
         label = clean_label(request.POST.get("label", ""))
         labels = list(task.labels)
@@ -346,11 +388,13 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
         else:
             await task.depends_on.aremove(other)
             await log(task, request, TaskEvent.Kind.EDITED, f"stopped this waiting on #{other.number}")
-    elif action == "comment":
-        body = request.POST.get("body", "").strip()[:8000]
-        if not body:
-            return HttpResponseBadRequest("Write something.")
-        await log(task, request, TaskEvent.Kind.COMMENTED, body)
+    elif action == "uncomment":
+        event = await task.events.filter(pk=request.POST.get("event") or 0, kind=TaskEvent.Kind.COMMENTED).afirst()
+        if event is None:
+            raise Http404
+        if event.actor_id != me.pk and not me.is_admin:
+            return HttpResponseForbidden("You can only delete your own replies.")
+        await event.adelete()
     elif action == "delete":
         await task.adelete()
         await changed(request, task_list)
@@ -448,6 +492,7 @@ async def todo_home(request: WorkspaceRequest) -> HttpResponse:
 
     lists = await todo_lists(request)
     context = tasks_context(request, await load_tasks(*lists), ALL_FILTERS)
+    await render_texts(request.member, context["tasks"])
     context.update(all_tasks=True, own_list=lists[0])
     if request.htmx and request.headers.get("HX-Target") == "tasks":
         return render(request, "chat/list.html#tasks", context)
@@ -468,3 +513,25 @@ async def todo_panel(request: WorkspaceRequest) -> HttpResponse:
     current = request.GET.get("current", "")
     context = {"workspace": request.workspace, "member": request.member, "todo_current": current, **await todo_context(request)}
     return render(request, "chat/shell.html#todo_panel", context)
+
+
+@require_POST
+@workspace_view
+async def task_comment(request: WorkspaceRequest, doc_id: str, number: int) -> HttpResponse:
+    """
+    POST `body`: reply in the task's thread, from the pane's composer, which appends what comes
+    back (the reply). Everyone else's open pane re-fetches it from the live event.
+    """
+    task_list = await load_document(request, "list", doc_id)
+    if not task_list.can_edit:
+        return forbidden()
+    task = await get_task(task_list, number)
+    body = request.POST.get("body", "").strip()[:8000]
+    if not body:
+        return HttpResponseBadRequest("Write something.")
+    event = await TaskEvent.objects.acreate(task=task, actor=request.member, kind=TaskEvent.Kind.COMMENTED, body=body)
+    event.actor, event.can_delete = request.member, True
+    await render_texts(request.member, events=[event])
+    await changed(request, task_list)
+    context = {"workspace": request.workspace, "member": request.member, "doc": task_list, "task": task, "e": event}
+    return triggered(render(request, "chat/list.html#thread_item", context))

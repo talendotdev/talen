@@ -13,6 +13,7 @@
 // - data-mode="document" (canvases, chat/canvas.html): Enter starts a new paragraph instead of
 //   sending, and there are headings ("# ", "## ") and checklists ("[] "). Every change fires a
 //   bubbling `tether:change` event (documents.js autosaves on it).
+// - The Markdown goes in the form's hidden input named by data-input ("body" by default).
 // Loaded after tether.js, which provides window.Tether.
 
 (() => {
@@ -211,7 +212,7 @@
   function sync(editor, silent = false) {
     if (isEmpty(editor) && editor.innerHTML !== "" && editor.dataset.mode !== "document") editor.innerHTML = "";
     const form = formOf(editor);
-    const body = form.querySelector("input[name=body]");
+    const body = form.querySelector(`input[name=${editor.dataset.input || "body"}]`);
     const markdown = toMarkdown(editor);
     if (body && body.value !== markdown) {
       body.value = markdown;

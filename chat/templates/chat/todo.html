@@ -19,12 +19,7 @@ New tasks go to the workspace's own list.
 {# No data-doc-id: changes to any list refresh it (tasks.js). #}
 <div class="min-h-0 flex-1 overflow-y-auto" data-task-list data-doc-id="">
     <div class="mx-auto max-w-4xl px-5 py-5">
-        <form hx-post="{% url 'chat:task_new' workspace.slug own_list.public_id %}" hx-swap="none" hx-on::after-request="if (event.detail.successful) { this.reset(); this.title.focus() }" class="flex gap-2">
-            <label for="new-task" class="sr-only">New task</label>
-            <input id="new-task" name="title" maxlength="300" required autocomplete="off" placeholder="Add a task to {{ own_list.title }}, then press Enter"
-                class="block h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-input px-3 text-[15px] text-fg-strong placeholder:text-subtle focus:border-focus focus:ring-2 focus:ring-focus/30 focus:outline-none">
-            <c-button type="submit" class="shrink-0">Add</c-button>
-        </form>
+        <c-composer action="{% url 'chat:task_new' workspace.slug own_list.public_id %}" target="#tasks" placeholder="Add a task to {{ own_list.title }} (Shift+Enter for a new line)" />
         {% include "chat/list.html#tasks" %}
     </div>
 </div>

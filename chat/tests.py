@@ -1747,10 +1747,30 @@ class TaskListTests(ChatTestCase):
         await self.add(task_list, "Triage the crash")
         await self.act(task_list, 1, action="label", label="kind=bug")
         await self.act(task_list, 1, action="label", label="  urgent ")
-        pane = await self.act(task_list, 1, action="comment", body="Repro: open **settings**")
-        self.assertContains(pane, "<strong>settings</strong>")
+        reply_url = reverse("chat:task_comment", kwargs={"slug": "acme", "doc_id": task_list.public_id, "number": 1})
+        reply = await self.async_client.post(reply_url, {"body": f"Repro: open **settings**, <@{self.alice_member.pk}>"}, **HTMX)
+        self.assertContains(reply, "<strong>settings</strong>")
+        self.assertContains(reply, "@Alice")  # Mentions resolve.
+        self.assertEqual(reply["HX-Trigger"], "tether:tasks-changed")
+        pane = await self.async_client.get(reverse("chat:task", kwargs={"slug": "acme", "doc_id": task_list.public_id, "number": 1}), **HTMX)
         self.assertContains(pane, "added the label urgent")
+        self.assertContains(pane, "<strong>settings</strong>")
+        rows = await self.async_client.get(task_list.get_absolute_url(), headers={"HX-Request": "true", "HX-Target": "tasks"})
+        self.assertContains(rows, "1 reply")
+        from chat.models import TaskEvent
+
+        event = await TaskEvent.objects.aget(kind="commented")
+        await self.act(task_list, 1, action="uncomment", event=event.pk)
+        self.assertFalse(await TaskEvent.objects.filter(kind="commented").aexists())
         await self.add(task_list, "Unrelated")
+        # Titles are Markdown and can span lines; rows show them without links.
+        await self.add(task_list, "Ship **v2**\n- docs at https://example.com\n- changelog")
+        from chat.models import Task
+
+        self.assertEqual((await Task.objects.aget(number=3)).title, "Ship **v2**\n- docs at https://example.com\n- changelog")
+        listed = (await self.async_client.get(task_list.get_absolute_url(), headers={"HX-Request": "true", "HX-Target": "tasks"})).content.decode()
+        self.assertIn("<strong>v2</strong>", listed)
+        self.assertNotIn('href="https://example.com"', listed)
         filtered = await self.async_client.get(task_list.get_absolute_url() + "?label=kind%3Dbug", headers={"HX-Request": "true", "HX-Target": "tasks"})
         self.assertContains(filtered, "Triage the crash")
         self.assertNotContains(filtered, "Unrelated")
@@ -1762,7 +1782,7 @@ class TaskListTests(ChatTestCase):
         self.assertEqual((await self.act(task_list, 1, action="complete")).status_code, 403)
 
         await self.async_client.aforce_login(self.alice)
-        deleted = await self.act(task_list, 2, action="delete")
+        deleted = await self.act(task_list, 3, action="delete")
         self.assertIn("tether:close-pane", deleted["HX-Trigger"])
         files = await self.async_client.get(self.url("conversation_files", self.side) + "?type=list")
         self.assertContains(files, task_list.title)

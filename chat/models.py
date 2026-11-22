@@ -286,7 +286,8 @@ class Task(models.Model):
     task_list = models.ForeignKey(TaskList, on_delete=models.CASCADE, related_name="tasks")
     # Shown as #12 and used in URLs. Counts up within the list, never reused.
     number = models.PositiveIntegerField()
-    title = models.CharField(max_length=300)
+    # Markdown, like messages: can span lines and have lists, mentions and emoji.
+    title = models.CharField(max_length=2000)
     notes = models.TextField(blank=True, max_length=20_000)  # Markdown.
     # Free-form: "urgent", or key=value pairs like "kind=bug" (as in Vercel Board).
     labels = models.JSONField(default=list, blank=True)

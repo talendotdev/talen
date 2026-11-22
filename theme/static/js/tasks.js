@@ -13,19 +13,47 @@
     if (tasks) htmx.ajax("GET", location.pathname + location.search, { target: tasks, swap: "outerHTML" });
   }
 
+  // Re-fetching the pane would throw away a draft: a reply being written, a changed title, or
+  // notes or a label being typed. Then the refresh waits (`stale`) until you send or leave it.
+  let stale = false;
+
+  function hasDraft(pane) {
+    const active = document.activeElement;
+    if (!pane.contains(active)) return false;
+    const title = active.closest("form[data-task-title]");
+    if (title) return title.elements.title.value !== (title.dataset.saved ?? title.elements.title.value);
+    if (active.matches("[data-editor]")) return active.textContent.trim() !== "";
+    if (active.matches("textarea, input:not([type=hidden])")) return active.value !== active.defaultValue;
+    return false;
+  }
+
   function refreshPane() {
     const pane = document.querySelector("[data-task-pane]");
     // On All tasks (no data-doc-id) the pane may show a task from any list.
     if (!pane || (list.dataset.docId && pane.dataset.docId !== list.dataset.docId)) return;
-    if (pane.contains(document.activeElement) && document.activeElement.matches("input, textarea, select")) return;
-    htmx.ajax("GET", pane.dataset.paneUrl, { target: "#thread-pane", swap: "innerHTML" });
+    if (hasDraft(pane)) {
+      stale = true;
+      return;
+    }
+    stale = false;
+    // Put the cursor back where it was (the reply box, say) once the pane is replaced.
+    const active = document.activeElement;
+    const where = !pane.contains(active) ? null : active.closest("[data-composer-form]") ? "[data-composer-form] [data-editor]" : active.id ? `#${active.id}` : null;
+    htmx.ajax("GET", pane.dataset.paneUrl, { target: "#thread-pane", swap: "innerHTML" }).then(() => {
+      if (where) document.querySelector(`[data-task-pane] ${where}`)?.focus();
+    });
   }
+
+  document.addEventListener("focusout", (event) => {
+    if (stale && event.target.closest?.("[data-task-pane]")) setTimeout(refreshPane);
+  });
 
   // Your own change: the pane re-rendered itself if the change came from it; otherwise (a
   // checkbox or Claim in the list) it may be showing the task that changed.
   document.addEventListener("tether:tasks-changed", (event) => {
     refresh();
-    if (!event.target.closest?.("[data-task-pane]")) refreshPane();
+    // The pane updated itself if the change came from it, unless it was waiting for one.
+    if (!event.target.closest?.("[data-task-pane]") || stale) setTimeout(refreshPane);
   });
   document.addEventListener("tether:doc", (event) => {
     const { kind, id } = event.detail;
@@ -36,6 +64,17 @@
   document.addEventListener("tether:reconnected", () => {
     refresh();
     refreshPane();
+  });
+
+  // A task's title (a rich-text editor in the pane) saves on Enter, or when you leave it changed.
+  document.addEventListener("focusin", (event) => {
+    const form = event.target.closest?.("form[data-task-title]");
+    if (form && form.dataset.saved === undefined) form.dataset.saved = form.elements.title.value;
+  });
+  document.addEventListener("focusout", (event) => {
+    const form = event.target.closest?.("form[data-task-title]");
+    if (!form || form.contains(event.relatedTarget)) return;
+    if (form.elements.title.value.trim() && form.elements.title.value !== form.dataset.saved) form.requestSubmit();
   });
 
   // Deleting a task closes its pane (HX-Trigger: tether:close-pane).

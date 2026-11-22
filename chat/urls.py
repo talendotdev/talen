@@ -40,6 +40,7 @@ urlpatterns = [
     path("w/<slug:slug>/lists/<fid:doc_id>/tasks/new/", tasks.task_new, name="task_new"),
     path("w/<slug:slug>/lists/<fid:doc_id>/tasks/<int:number>/", tasks.task_view, name="task"),
     path("w/<slug:slug>/lists/<fid:doc_id>/tasks/<int:number>/action/", tasks.task_action, name="task_action"),
+    path("w/<slug:slug>/lists/<fid:doc_id>/tasks/<int:number>/replies/", tasks.task_comment, name="task_comment"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/", documents.drawing_view, name="drawing"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/scene/", documents.drawing_scene, name="drawing_scene"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/preview.svg", documents.drawing_preview, name="drawing_preview"),

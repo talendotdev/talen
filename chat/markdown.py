@@ -106,6 +106,12 @@ def render_inline(text: str) -> str:
     return _md.renderInline(text, {}).strip()
 
 
+def without_links(html: str) -> str:
+    """Rendered HTML with links turned into plain text and mentions' cards dropped, to go inside a link of its own."""
+    html = re.sub(r"<a [^>]*>", '<span class="underline">', html).replace("</a>", "</span>")
+    return re.sub(r' data-profile-card="[^"]*"', "", html)
+
+
 def mentioned_ids(text: str) -> tuple[set[int], set[str]]:
     """Member ids and specials ("channel", "here") mentioned in a body, ignoring code."""
     without_code = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)

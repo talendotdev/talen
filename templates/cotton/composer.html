@@ -2,13 +2,13 @@
 {% comment %}
 Message input that posts over htmx and appends the response to `target`:
 <c-composer action="{% url … %}" target="#messages" placeholder="Message #general" mentions_all="true" conversation="C123" />
-`conversation` (its public id) turns on attaching files: the paperclip, pasting and dropping
+`autofocus=""` leaves the cursor where it is (a task's reply box). `conversation` (its public id) turns on attaching files: the paperclip, pasting and dropping
 upload at once and show as chips sent with the message as `upload` ids (theme/static/js/uploads.js).
 Like Slack's: one bordered box with a formatting bar ("Aa" shows or hides it), emoji and send.
 The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
 (theme/static/js/editor.js). `mentions_all` offers @channel and @here.
 {% endcomment %}
-<c-vars action target placeholder="Write a message" mentions_all="" conversation="" />
+<c-vars action target placeholder="Write a message" mentions_all="" conversation="" autofocus="true" />
 <form hx-post="{{ action }}" hx-target="{{ target }}" hx-swap="beforeend" data-composer-form
     {% if conversation %}data-upload-url="{% url 'chat:upload_new' workspace.slug %}" data-upload-conversation="{{ conversation }}" data-upload-max="{% max_upload_bytes %}"{% endif %}
     data-format-bar="off" data-empty
@@ -40,7 +40,7 @@ The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
             </button>
         {% endif %}
         <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{ placeholder }}" data-placeholder="{{ placeholder }}"
-            data-editor data-autofocus data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
+            data-editor {% if autofocus %}data-autofocus{% endif %} data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
             class="message-body max-h-80 min-h-8 min-w-0 flex-1 overflow-y-auto px-2 py-1 text-[15px] leading-6 break-words text-fg-strong focus:outline-none"></div>
         <button type="button" data-toggle-format aria-pressed="false" title="Show formatting" aria-label="Show formatting"
             class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[15px] font-bold text-muted hover:bg-hover hover:text-fg-strong aria-pressed:bg-hover aria-pressed:text-fg-strong">Aa</button>
