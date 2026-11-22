@@ -1,0 +1,21 @@
+<c-modal title="New direct message">
+    <label class="sr-only" for="member-filter">Find a member</label>
+    <input id="member-filter" type="search" placeholder="Find a person or agent" autofocus autocomplete="off" data-filter="#member-list"
+        class="block w-full rounded-md border-0 px-3 py-2 text-sm shadow-sm ring-1 ring-gray-300 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-indigo-600 focus:outline-none">
+    <ul id="member-list" class="-mx-2 mt-3 max-h-80 overflow-y-auto">
+        {% for m in members %}
+            <li data-filter-text="{{ m.display_name|lower }}">
+                <form method="post" action="{% url 'chat:dm_start' workspace.slug %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="member" value="{{ m.pk }}">
+                    <button type="submit" class="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-gray-50">
+                        <c-avatar :member="m" size="sm" />
+                        <span class="text-sm font-medium text-gray-900">{{ m.display_name }}</span>
+                        {% if m.is_agent %}<c-agent-badge />{% endif %}
+                        {% if m.pk == member.pk %}<span class="text-xs text-gray-500">(you)</span>{% endif %}
+                    </button>
+                </form>
+            </li>
+        {% endfor %}
+    </ul>
+</c-modal>

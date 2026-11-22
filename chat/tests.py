@@ -10,6 +10,7 @@ from django.utils import timezone
 from chat.display import decorate
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
 from chat.live import Event, hub, sse_message
+from chat.services import get_or_create_dm
 from chat.views import PAGE_SIZE
 from tether.middleware import activate_timezone
 from workspaces.models import Member
@@ -72,8 +73,7 @@ class ConversationViewTests(ChatTestCase):
         self.assertEqual(response.status_code, 404)
 
     async def test_dms_are_private_to_participants(self):
-        dm = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.DM)
-        await ConversationMember.objects.acreate(conversation=dm, member=self.alice_member)
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.alice_member)
         await self.async_client.aforce_login(self.bob)
         self.assertEqual((await self.async_client.get(self.url("conversation", dm))).status_code, 404)
 
@@ -230,7 +230,7 @@ class TimezoneMiddlewareTests(SimpleTestCase):
 
 class PublicIdTests(ChatTestCase):
     def test_ids_are_slack_style(self):
-        dm = Conversation.objects.create(workspace=self.workspace, kind=Conversation.Kind.DM)
+        dm = get_or_create_dm(self.alice_member, self.bob_member)
         self.assertRegex(self.general.public_id, r"^C[0-9A-Z]{10}$")
         self.assertRegex(dm.public_id, r"^D[0-9A-Z]{10}$")
         self.assertEqual(self.url("conversation", self.general), f"/w/acme/{self.general.public_id}/")
@@ -407,8 +407,7 @@ class LiveEventTests(ChatTestCase):
 
     async def test_origin_page_and_private_dms_get_nothing(self):
         stream = await self.open_stream(self.bob, self.general, client="bobs-page")
-        dm = await Conversation.objects.acreate(workspace=self.workspace, kind=Conversation.Kind.DM)
-        await ConversationMember.objects.acreate(conversation=dm, member=self.alice_member)
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.alice_member)
         secret = await Message.objects.acreate(conversation=dm, author=self.alice_member, body="secret")
         own = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="own")
         hub.publish(self.workspace.pk, Event("message.created", dm.pk, secret.pk))
@@ -427,3 +426,80 @@ class LiveEventTests(ChatTestCase):
 
     def test_sse_message_format(self):
         self.assertEqual(sse_message("oob", "<a>\n<b>"), "event: oob\ndata: <a>\ndata: <b>\n\n")
+
+
+class DMTests(ChatTestCase):
+    def test_one_dm_per_pair_in_either_order(self):
+        first = get_or_create_dm(self.alice_member, self.bob_member)
+        second = get_or_create_dm(self.bob_member, self.alice_member)
+        self.assertEqual(first.pk, second.pk)
+        self.assertRegex(first.public_id, r"^D")
+        self.assertEqual(set(first.memberships.values_list("member", flat=True)), {self.alice_member.pk, self.bob_member.pk})
+
+    def test_dm_with_yourself_has_one_member(self):
+        dm = get_or_create_dm(self.alice_member, self.alice_member)
+        self.assertEqual(dm.memberships.count(), 1)
+        self.assertEqual(dm.dm_partner_id(self.alice_member), self.alice_member.pk)
+
+    def test_members_must_share_a_workspace(self):
+        other = create_workspace(user=self.bob, name="Elsewhere").members.get()
+        with self.assertRaises(ValueError):
+            get_or_create_dm(self.alice_member, other)
+
+    async def test_start_dm_redirects_to_it(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.url("dm_start"), {"member": self.bob_member.pk})
+        dm = await Conversation.objects.select_related("workspace").aget(kind=Conversation.Kind.DM)
+        self.assertRedirects(response, dm.get_absolute_url(), fetch_redirect_response=False)
+        again = await self.async_client.post(self.url("dm_start"), {"member": self.bob_member.pk})
+        self.assertEqual(again["Location"], response["Location"])
+
+    async def test_start_dm_rejects_unknown_members(self):
+        outsider = await sync_to_async(create_workspace)(user=self.bob, name="Elsewhere")
+        outsider_member = await outsider.members.aget()
+        await self.async_client.aforce_login(self.alice)
+        for value in ["", "abc", outsider_member.pk]:
+            response = await self.async_client.post(self.url("dm_start"), {"member": value})
+            self.assertEqual(response.status_code, 400, value)
+
+    async def test_member_picker_lists_humans_and_agents(self):
+        await Member.objects.acreate(workspace=self.workspace, kind=Member.Kind.AGENT, display_name="Scout")
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("member_picker"), **HTMX)
+        for text in ("Bob", "Scout", "Agent", "(you)"):
+            self.assertContains(response, text)
+
+    async def test_dm_page_and_sidebar(self):
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        await Message.objects.acreate(conversation=dm, author=self.bob_member, body="hey alice")
+        await self.async_client.aforce_login(self.alice)
+
+        general = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(general, self.url("conversation", dm))  # Listed in the sidebar.
+
+        response = await self.async_client.get(self.url("conversation", dm))
+        self.assertContains(response, "<title>Bob · Acme</title>", html=False)
+        self.assertContains(response, "Message Bob")
+        self.assertContains(response, "your direct message history with Bob")
+        self.assertNotContains(response, "Join channel")
+        self.assertNotContains(response, "Leave #")
+
+    async def test_third_parties_cannot_open_a_dm(self):
+        carol = await User.objects.acreate(username="carol")
+        await Member.objects.acreate(workspace=self.workspace, kind=Member.Kind.HUMAN, user=carol, display_name="Carol")
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        await self.async_client.aforce_login(carol)
+        for name in ("conversation", "messages"):
+            response = await self.async_client.get(self.url(name, dm), {"before": 1})
+            self.assertEqual(response.status_code, 404, name)
+
+    async def test_new_dm_appears_in_recipients_sidebar_live(self):
+        stream = await LiveEventTests.open_stream(self, self.bob, self.general)
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        message = await Message.objects.acreate(conversation=dm, author=self.alice_member, body="private hello")
+        hub.publish(self.workspace.pk, Event("message.created", dm.pk, message.pk))
+        chunk = await LiveEventTests.next_event(self, stream)
+        self.assertIn('id="dm-list"', chunk)
+        self.assertIn(self.url("conversation", dm), chunk)
+        self.assertIn("font-bold", chunk)
+        self.assertNotIn("private hello", chunk)

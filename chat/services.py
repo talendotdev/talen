@@ -36,3 +36,17 @@ def create_channel(*, workspace: Workspace, creator: Member, name: str, topic: s
     )
     ConversationMember.objects.create(conversation=channel, member=creator)
     return channel
+
+
+@transaction.atomic
+def get_or_create_dm(a: Member, b: Member) -> Conversation:
+    """The DM between two members (or with yourself, when a == b), created if needed."""
+    if a.workspace_id != b.workspace_id:
+        raise ValueError("DM members must be in the same workspace.")
+    dm, created = Conversation.objects.get_or_create(
+        workspace_id=a.workspace_id, kind=Conversation.Kind.DM, dm_key=Conversation.make_dm_key(a, b)
+    )
+    if created:
+        for member in {a.pk: a, b.pk: b}.values():
+            ConversationMember.objects.create(conversation=dm, member=member)
+    return dm

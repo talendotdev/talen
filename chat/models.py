@@ -27,6 +27,9 @@ class Conversation(models.Model):
     # Channels only. Lowercase, no spaces (see chat.forms.ChannelForm). Empty for DMs.
     name = models.CharField(max_length=80, blank=True)
     topic = models.CharField(max_length=250, blank=True)
+    # DMs only: the two member ids, sorted, as "12:34" ("12:12" for a DM with yourself).
+    # Unique per workspace, so a pair never has more than one DM (see chat.services.get_or_create_dm).
+    dm_key = models.CharField(max_length=41, blank=True)
     created_by = models.ForeignKey(
         Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -44,6 +47,15 @@ class Conversation(models.Model):
                 condition=Q(kind="dm", name="") | (Q(kind="channel") & ~Q(name="")),
                 name="channels_have_names_dms_do_not",
             ),
+            models.CheckConstraint(
+                condition=(Q(kind="dm") & ~Q(dm_key="")) | Q(kind="channel", dm_key=""),
+                name="dms_have_keys_channels_do_not",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace", "dm_key"],
+                condition=Q(kind="dm"),
+                name="one_dm_per_member_pair",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -57,6 +69,16 @@ class Conversation(models.Model):
     @property
     def is_channel(self) -> bool:
         return self.kind == self.Kind.CHANNEL
+
+    @staticmethod
+    def make_dm_key(a: Member, b: Member) -> str:
+        return ":".join(str(pk) for pk in sorted([a.pk, b.pk]))
+
+    def dm_partner_id(self, member: Member) -> int:
+        """In a DM, the other member's id (or `member`'s own, in a DM with yourself)."""
+        ids = [int(pk) for pk in self.dm_key.split(":")]
+        others = [pk for pk in ids if pk != member.pk]
+        return others[0] if others else member.pk
 
     def get_absolute_url(self) -> str:
         # Needs `workspace` loaded (select_related) when called from async code.

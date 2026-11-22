@@ -3,7 +3,8 @@ import secrets
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
@@ -16,7 +17,7 @@ from chat.display import decorate
 from chat.forms import ChannelForm, MessageForm
 from chat.live import Event, hub, sse_message
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message
-from chat.services import create_channel, ensure_general
+from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
@@ -49,7 +50,17 @@ async def get_conversation(request: WorkspaceRequest, conversation_id: str) -> C
     conversation.is_member = await is_participant(request.member, conversation)
     if not await can_read(request.member, conversation, is_member=conversation.is_member):
         raise Http404
+    await attach_partners([conversation], request.member)
     return conversation
+
+
+async def attach_partners(conversations: list[Conversation], member: Member) -> None:
+    """Set `partner` (the other Member) on each DM, in one query."""
+    dms = [c for c in conversations if not c.is_channel]
+    ids = {c.dm_partner_id(member) for c in dms}
+    partners = {m.pk: m async for m in Member.objects.filter(pk__in=ids)} if ids else {}
+    for c in dms:
+        c.partner = partners.get(c.dm_partner_id(member))
 
 
 async def get_message(conversation: Conversation, message_id: int) -> Message:
@@ -101,25 +112,32 @@ async def mark_read(member: Member, conversation: Conversation) -> None:
     )
 
 
-async def sidebar_channels(member: Member) -> list[Conversation]:
-    """Channels the member is in, each with `unread`: someone else posted since they last read it."""
-    latest_from_others = (
-        Message.objects.filter(conversation=OuterRef("pk"), parent=None, deleted_at=None)
-        .exclude(author=member)
-        .order_by("-created_at")
-        .values("created_at")[:1]
-    )
+async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]:
+    """
+    The member's channels (by name) or DMs (most recent first), each with `unread`:
+    someone else posted a top-level message since the member last read it.
+    """
+    messages = Message.objects.filter(conversation=OuterRef("pk"), parent=None, deleted_at=None).order_by("-created_at")
     last_read = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("last_read_at")[:1]
-    channels = [
-        c
-        async for c in Conversation.objects.select_related("workspace")
-        .filter(workspace_id=member.workspace_id, kind=Conversation.Kind.CHANNEL, memberships__member=member)
-        .annotate(latest_from_others=Subquery(latest_from_others), last_read=Subquery(last_read))
-        .order_by("name")
-    ]
-    for c in channels:
+    qs = (
+        Conversation.objects.select_related("workspace")
+        .filter(workspace_id=member.workspace_id, kind=kind, memberships__member=member)
+        .annotate(
+            latest_from_others=Subquery(messages.exclude(author=member).values("created_at")[:1]),
+            latest=Subquery(messages.values("created_at")[:1]),
+            last_read=Subquery(last_read),
+        )
+    )
+    if kind == Conversation.Kind.CHANNEL:
+        qs = qs.order_by("name")
+    else:
+        # DMs with no messages yet (just opened) sort by when they were created.
+        qs = qs.order_by(Coalesce("latest", "created_at").desc())
+    conversations = [c async for c in qs]
+    for c in conversations:
         c.unread = c.latest_from_others is not None and (c.last_read is None or c.latest_from_others > c.last_read)
-    return channels
+    await attach_partners(conversations, member)
+    return conversations
 
 
 async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
@@ -128,8 +146,8 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         "workspace": request.workspace,
         "member": request.member,
         "workspaces": await user_workspaces(await request.auser()),
-        "channels": await sidebar_channels(request.member),
-        "dms": [],
+        "channels": await sidebar_conversations(request.member, Conversation.Kind.CHANNEL),
+        "dms": await sidebar_conversations(request.member, Conversation.Kind.DM),
         "current": current,
         "client_id": secrets.token_urlsafe(9),
     }
@@ -352,6 +370,35 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     return render(request, template, {"form": form, "workspace": request.workspace})
 
 
+# DMs -----------------------------------------------------------------------------------------
+
+
+@workspace_view
+async def member_picker(request: WorkspaceRequest) -> HttpResponse:
+    """A modal listing everyone in the workspace, humans and agents, to start a DM (htmx only)."""
+    if not request.htmx:
+        return redirect("chat:workspace_home", slug=request.workspace.slug)
+    members = [m async for m in request.workspace.members.order_by("-kind", "display_name")]
+    return render(
+        request,
+        "chat/member_picker.html",
+        {"workspace": request.workspace, "member": request.member, "members": members},
+    )
+
+
+@require_POST
+@workspace_view
+async def dm_start(request: WorkspaceRequest) -> HttpResponse:
+    """Open (creating if needed) the DM with `member` from the POST data."""
+    try:
+        other = await request.workspace.members.aget(pk=int(request.POST.get("member", "")))
+    except (ValueError, Member.DoesNotExist):
+        return HttpResponseBadRequest("Unknown member.")
+    dm = await sync_to_async(get_or_create_dm)(request.member, other)
+    dm.workspace = request.workspace
+    return redirect(dm)
+
+
 # Live updates --------------------------------------------------------------------------------
 
 
@@ -424,11 +471,17 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         message.day_label = None
         return render_to_string("chat/message.html", {**context, "message": message, "oob": True}, request)
 
-    # Another conversation: mark it unread in the sidebar, if the viewer is in it.
-    if event.kind != "message.created" or message.author_id == viewer.pk:
+    # Another conversation: update the sidebar, if the viewer is in it.
+    if event.kind != "message.created" or not await is_participant(viewer, conversation):
         return ""
-    if not conversation.is_channel or not await is_participant(viewer, conversation):
-        return ""  # DMs join the sidebar in section 3.
+    if not conversation.is_channel:
+        # Re-render the whole DM list: it re-sorts by activity, and a DM may be new to the viewer.
+        dms = await sidebar_conversations(viewer, Conversation.Kind.DM)
+        return render_to_string(
+            "chat/shell.html#dm_list", {"dms": dms, "current": open_conversation, "member": viewer, "oob": True}, request
+        )
+    if message.author_id == viewer.pk:
+        return ""
     conversation.unread = True
     return render_to_string(
         "chat/shell.html#sidebar_channel",

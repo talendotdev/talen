@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from chat.models import Conversation, ConversationMember, Message
-from chat.services import ensure_general, join_default_channels
+from chat.services import ensure_general, get_or_create_dm, join_default_channels
 from workspaces.models import Member, Workspace
 
 PASSWORD = "password"
@@ -36,7 +36,13 @@ MESSAGES = [
     ("agents-lab", "Scout", 30, "Triage summary: 3 new issues, 1 duplicate closed.", None),
     ("agents-lab", "Builder Bot", 28, "Picking up the flaky login test. Will report back here.", None),
     ("general", "Builder Bot", 7, "I can reproduce it locally, it's a timezone issue.", 5),
+    ("dm:Alice Nguyen+Bob Okafor", "Bob Okafor", 50, "Got a minute to look at the release notes?", None),
+    ("dm:Alice Nguyen+Bob Okafor", "Alice Nguyen", 45, "Sure, send them over.", None),
+    ("dm:Alice Nguyen+Scout", "Alice Nguyen", 20, "Scout, can you summarise yesterday's issues for me?", None),
+    ("dm:Alice Nguyen+Scout", "Scout", 19, "Yesterday: 5 new issues, 2 closed. The flaky login test is the only one marked urgent.", None),
 ]
+# DMs referenced above as "dm:<member>+<member>".
+DMS = [("Alice Nguyen", "Bob Okafor"), ("Alice Nguyen", "Scout")]
 
 
 class Command(BaseCommand):
@@ -92,6 +98,8 @@ class Command(BaseCommand):
         for channel in channels.values():
             for member in members.values():
                 ConversationMember.objects.get_or_create(conversation=channel, member=member)
+        for a, b in DMS:
+            channels[f"dm:{a}+{b}"] = get_or_create_dm(members[a], members[b])
 
         if not Message.objects.filter(conversation__workspace=workspace).exists():
             now = timezone.now()
@@ -108,7 +116,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded '{workspace.name}' at {workspace.get_absolute_url()} with "
-                f"{workspace.members.count()} members, {len(channels)} channels and "
+                f"{workspace.members.count()} members, {len(CHANNELS) + 1} channels, {len(DMS)} DMs and "
                 f"{Message.objects.filter(conversation__workspace=workspace).count()} messages. "
                 f"Log in as alice or bob, password '{PASSWORD}'."
             )

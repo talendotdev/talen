@@ -58,3 +58,13 @@ document.addEventListener("htmx:sseOpen", (event) => {
   const lastId = articles.length ? articles[articles.length - 1].id.replace("message-", "") : "0";
   htmx.ajax("GET", `${list.dataset.messagesUrl}?after=${lastId}`, { target: list, swap: "beforeend" });
 });
+
+// List filter: <input data-filter="#list"> hides the list's <li data-filter-text> items that don't match.
+document.addEventListener("input", (event) => {
+  const input = event.target.closest?.("input[data-filter]");
+  if (!input) return;
+  const query = input.value.trim().toLowerCase();
+  for (const item of document.querySelectorAll(`${input.dataset.filter} [data-filter-text]`)) {
+    item.hidden = !item.dataset.filterText.includes(query);
+  }
+});

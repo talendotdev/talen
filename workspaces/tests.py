@@ -117,10 +117,11 @@ class SeedCommandTests(TestCase):
         workspace = Workspace.objects.get(slug="demo")
         self.assertEqual(workspace.members.filter(kind=Member.Kind.HUMAN).count(), 2)
         self.assertEqual(workspace.members.filter(kind=Member.Kind.AGENT).count(), 2)
-        self.assertEqual(workspace.conversations.count(), 3)
-        self.assertEqual(Message.objects.filter(conversation__workspace=workspace).count(), 15)
-        # Every member, human or agent, is in every seeded channel.
-        self.assertEqual(ConversationMember.objects.filter(conversation__workspace=workspace).count(), 12)
+        self.assertEqual(workspace.conversations.filter(kind="channel").count(), 3)
+        self.assertEqual(workspace.conversations.filter(kind="dm").count(), 2)
+        self.assertEqual(Message.objects.filter(conversation__workspace=workspace).count(), 19)
+        # Every member, human or agent, is in every seeded channel, plus two members per DM.
+        self.assertEqual(ConversationMember.objects.filter(conversation__workspace=workspace).count(), 12 + 4)
         self.assertTrue(User.objects.get(username="alice").check_password("password"))
 
     def test_seed_refuses_without_debug(self):
