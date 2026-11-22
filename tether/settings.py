@@ -161,6 +161,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media'))
 MAX_UPLOAD_BYTES = int(os.environ.get('DJANGO_MAX_UPLOAD_MB', '25')) * 1024 * 1024
 
+# Link embeds (chat.embeds): fetch the pages that messages link to, for preview cards. Off in
+# tests, which never reach the network.
+LINK_PREVIEWS = os.environ.get('DJANGO_LINK_PREVIEWS', '0' if TESTING else '1') == '1'
+
 
 # Tailwind (django-tailwind, standalone CLI, no Node.js)
 

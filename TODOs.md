@@ -128,6 +128,8 @@ Feedback after the first pass: Tether should look and work much more like Slack.
 - [x] Composer like Slack's: one bordered box, a formatting bar (toggle with "Aa"), emoji button, send button that lights up when there's text. Keyboard shortcuts for formatting.
 - [x] Message formatting: Markdown (bold, italic, strikethrough, links, lists, quotes, inline code, code blocks, tables), rendered server-side with raw HTML escaped. Markdown rather than Slack's mrkdwn because agents already write it.
 - [x] Full emoji picker for reactions and the composer: every Unicode emoji, searchable by name and Slack-style shortcode, grouped by category, with "Frequently used". The server accepts any emoji in the set.
+- [x] Link embeds, like Slack's unfurls: up to 3 cards per message with the page's site, title, description and image (fetched server-side, safely, and served by Tether). YouTube plays in place; links to images show the image. The author can remove a card. Live: cards appear once fetched.
+  - [ ] Follow-ups: deleting previews (and their images) no message uses any more; more oEmbed providers (Vimeo, X, Figma); embeds for agents' messages through the agent API; a per-workspace switch to turn embeds off; fetching through an outbound proxy.
 - [ ] Follow-ups: skin-tone choice in the picker; underline (Markdown has none); live updates for channel renames and privacy changes; real message search behind the top bar's box. (The WYSIWYG composer and `:shortcode:` autocomplete landed in section 9.)
 
 ## 9. Profiles, mentions, notifications and organisation

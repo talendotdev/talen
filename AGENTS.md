@@ -39,7 +39,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | `tether/` | Project package: settings, root URLconf, ASGI entry point, request types (`http.py`) |
 | `accounts/` | Login, signup and logout for humans. No models: it uses Django's `User` |
 | `workspaces/` | `Workspace` and `Member` models, workspace access (`access.py`), multi-row writes (`services.py`), the `seed` command |
-| `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping; `documents.py` (canvases, drawings), `tabs.py` (conversation tabs, Files tab), `uploads.py` (files) |
+| `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping; `documents.py` (canvases, drawings), `tabs.py` (conversation tabs, Files tab), `uploads.py` (files), `embeds.py` (link previews) |
 | `theme/` | django-tailwind app: `base.html`, the Tailwind source in `static_src/src/styles.css`, and the page scripts (`static/js/tether.js`, `editor.js` for the composer, `uploads.js` for attachments) |
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
 | `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |

@@ -382,6 +382,21 @@ document.addEventListener("click", (event) => {
   if (path !== location.pathname || url.search !== location.search) history.pushState({}, "", path + url.search);
 });
 
+// Link embeds (chat.embeds): a YouTube card's thumbnail turns into the player when clicked, so
+// nobody's browser contacts YouTube until they ask it to.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-video-embed]");
+  if (!button) return;
+  const frame = document.createElement("iframe");
+  frame.src = button.dataset.videoEmbed;
+  frame.title = button.getAttribute("aria-label") || "Video";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.className = "size-full";
+  button.replaceWith(frame);
+});
+
 // Right-click menus ----------------------------------------------------------------------------
 // Right-clicking a [data-context-menu="<url>"] element (messages, people, sidebar channels and
 // DMs) fetches its menu from the server and shows it at the pointer in #context-menu. The

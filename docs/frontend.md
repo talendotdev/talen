@@ -126,6 +126,12 @@ Pages are server-rendered Django templates. Tailwind provides the styling, djang
 - `theme/static/js/uploads.js`. The composer opts in with `conversation` (`<c-composer conversation="{{ conversation.public_id }}">`), which renders the + button, a hidden file input and `[data-uploads]`. Files picked, pasted (editor.js leaves pastes with files alone) or dropped anywhere in a `[data-drop-zone]` (the message list, the thread pane) upload at once with XHR (for progress) and become chips; a finished chip holds `<input type=hidden name=upload>`, so htmx sends the ids with the message. `data-empty` counts chips, so the send button and Enter work with files alone. Sending is blocked while a chip is uploading (`htmx:beforeRequest`). The chips clear with the editor after a successful send.
 - Messages show their files with `<c-attachments>`: images at a size computed server-side (fit 360px, `preview_size`) via `width`/`height` attributes with `h-auto max-w-full`, so nothing jumps while they load.
 
+## Link embeds
+
+- `<c-link-embed>` (in `<c-message>`, after document cards): Slack's unfurl, a bar on the left, site name, title linking to the page, three lines of description. `LinkPreview.large_image` picks the layout: wide images (400px or more, at least 1.4:1) go under the text, others (logos, square art) are an 80px thumbnail beside it. Links to images show just the image.
+- YouTube cards show the thumbnail with a play button (`[data-video-embed]`); tether.js swaps it for a `youtube-nocookie.com` iframe on click.
+- The author gets a × on hover (`embed_remove`), which re-renders the message; everyone else sees the card go through the live `message.updated`.
+
 ## Debug toolbar and htmx
 
 - The toolbar is only added to full HTML responses, because it inserts itself before `</body>`. htmx partials don't have `</body>`, so they're left alone.

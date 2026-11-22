@@ -459,3 +459,78 @@ def delete_upload_file(sender, instance: Upload, **kwargs) -> None:
         os.rmdir(storage.path(folder))  # Each file has a folder of its own (upload_path).
     except (NotImplementedError, OSError):
         pass
+
+
+def preview_image_path(instance: "LinkPreview", filename: str) -> str:
+    return f"previews/{instance.url_hash[:2]}/{uuid4().hex}{os.path.splitext(filename)[1]}"
+
+
+class LinkPreview(models.Model):
+    """
+    What a web page says about itself (its Open Graph tags and <title>), fetched by chat.embeds
+    for the cards under messages that link to it. One row per URL, shared by every message and
+    workspace, since it describes a public page. Its image is a copy Tether made and serves itself
+    (chat.embeds.embed_image), so a message never makes viewers' browsers fetch a remote URL.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        READY = "ready", "Ready"
+        # Unreachable, not a page or an image, or nothing to show. Retried after a while.
+        FAILED = "failed", "Failed"
+
+    class Kind(models.TextChoices):
+        PAGE = "page", "Page"
+        IMAGE = "image", "Image"  # The link is an image itself.
+        VIDEO = "video", "Video"  # YouTube: plays in place once clicked.
+
+    # sha256 of `url`: URLs can be longer than a btree index allows.
+    url_hash = models.CharField(max_length=64, unique=True)
+    url = models.TextField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.PAGE)
+    title = models.CharField(max_length=300, blank=True)
+    description = models.CharField(max_length=1000, blank=True)
+    site_name = models.CharField(max_length=200, blank=True)
+    image = models.FileField(upload_to=preview_image_path, max_length=200, blank=True)
+    image_width = models.PositiveIntegerField(null=True, blank=True)
+    image_height = models.PositiveIntegerField(null=True, blank=True)
+    video_id = models.CharField(max_length=32, blank=True)
+    fetched_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return self.url
+
+    @property
+    def large_image(self) -> bool:
+        """A big, wide image shows under the text; others (logos, square art) are a thumbnail beside it."""
+        if not self.image:
+            return False
+        if self.kind != self.Kind.PAGE:
+            return True
+        width, height = self.image_width or 0, self.image_height or 1
+        return width >= 400 and width / height >= 1.4
+
+
+@receiver(post_delete, sender=LinkPreview)
+def delete_preview_image(sender, instance: LinkPreview, **kwargs) -> None:
+    if instance.image:
+        instance.image.delete(save=False)
+
+
+class Embed(models.Model):
+    """A link preview under a message (chat.embeds.sync). The author can remove one (`dismissed`)."""
+
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="embeds")
+    preview = models.ForeignKey(LinkPreview, on_delete=models.CASCADE, related_name="embeds")
+    # The link as written in the message, which the card links to.
+    url = models.TextField()
+    position = models.PositiveSmallIntegerField(default=0)
+    dismissed = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["message", "preview"], name="one_embed_per_link"),
+        ]

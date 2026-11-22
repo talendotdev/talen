@@ -1,6 +1,6 @@
 from django.urls import path, register_converter
 
-from chat import documents, tabs, tasks, uploads, views
+from chat import documents, embeds, tabs, tasks, uploads, views
 from chat.ids import ConversationIdConverter, FileIdConverter, MessageTsConverter
 
 register_converter(ConversationIdConverter, "cid")
@@ -27,6 +27,8 @@ urlpatterns = [
     path("w/<slug:slug>/uploads/", uploads.upload_new, name="upload_new"),
     path("w/<slug:slug>/uploads/<int:upload_id>/delete/", uploads.upload_delete, name="upload_delete"),
     path("w/<slug:slug>/uploads/<int:upload_id>/<str:name>", uploads.upload_file, name="upload"),
+    path("w/<slug:slug>/embeds/<int:embed_id>/image", embeds.embed_image, name="embed_image"),
+    path("w/<slug:slug>/embeds/<int:embed_id>/remove/", embeds.embed_remove, name="embed_remove"),
     # Links from before canvases and drawings had public ids.
     path("w/<slug:slug>/canvases/<int:pk>/", documents.legacy_redirect, {"kind": "canvas"}),
     path("w/<slug:slug>/drawings/<int:pk>/", documents.legacy_redirect, {"kind": "drawing"}),

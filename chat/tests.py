@@ -1830,3 +1830,217 @@ class TodoTabTests(ChatTestCase):
         await self.async_client.aforce_login(self.bob)
         self.assertNotIn("Ship the beta", (await self.async_client.get(self.url("todo"), headers={"HX-Request": "true", "HX-Target": "tasks"})).content.decode())
         self.assertNotIn("Sprint", (await self.async_client.get(self.url("todo_panel"), **HTMX)).content.decode())
+
+
+class EmbedTests(ChatTestCase):
+    """Link embeds (chat.embeds). Nothing reaches the network: `resolve` and the transport are fakes."""
+
+    PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
+        <title>Fallback title</title>
+        <meta property="og:title" content="Rockets &amp; you">
+        <meta property="og:description" content="  All about
+            rockets.  ">
+        <meta property="og:site_name" content="Example">
+        <meta property="og:image" content="/card.png">
+        </head><body><meta property="og:title" content="Not from the head"></body></html>"""
+
+    def setUp(self):
+        import tempfile
+
+        from django.test import override_settings
+
+        self.media = tempfile.TemporaryDirectory()
+        self.settings_override = override_settings(MEDIA_ROOT=self.media.name)
+        self.settings_override.enable()
+        self.requests = []
+        self.routes = {}
+
+    def tearDown(self):
+        self.settings_override.disable()
+        self.media.cleanup()
+
+    def fake_network(self):
+        """Patch DNS (internal.example is private, everything else public) and HTTP (self.routes, by host and path)."""
+        import ipaddress
+        from unittest import mock
+
+        import httpx
+
+        from chat import embeds
+
+        async def resolve(host, port):
+            return [ipaddress.ip_address("10.0.0.5" if host == "internal.example" else "93.184.215.14")]
+
+        def handle(request):
+            key = (request.headers["host"], request.url.path)
+            self.requests.append((str(request.url.host), *key))
+            status, headers, body = self.routes.get(key, (404, {}, b""))
+            return httpx.Response(status, headers=headers, content=body)
+
+        patches = [mock.patch.object(embeds, "resolve", resolve), mock.patch.object(embeds, "TRANSPORT", httpx.MockTransport(handle))]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_which_links_get_cards(self):
+        from django.test import override_settings
+
+        from chat.embeds import embed_urls
+
+        body = (
+            "See https://example.com/a#one and https://example.com/a#two, `https://code.example/`, "
+            "[docs](https://docs.example/x), http://tether.example/w/acme/canvases/FABCDEFGHIJ/ "
+            "https://other.example/w/acme/canvases/FABCDEFGHIJ/ https://b.example https://c.example"
+        )
+        with override_settings(ALLOWED_HOSTS=["tether.example"]):
+            self.assertEqual(embed_urls(body), ["https://example.com/a#one", "https://docs.example/x", "https://b.example"])
+
+    async def test_only_public_addresses(self):
+        import httpx
+
+        from chat.embeds import FetchError, pinned_request
+
+        self.fake_network()
+        async with httpx.AsyncClient() as client:
+            for url in (
+                "http://127.0.0.1/",
+                "http://10.1.2.3/",
+                "http://169.254.169.254/latest/meta-data/",
+                "http://[::1]/",
+                "http://[::ffff:127.0.0.1]/",
+                "http://internal.example/",
+                "https://example.com:8443/",
+                "http://user:secret@example.com/",
+                "ftp://example.com/",
+            ):
+                with self.subTest(url=url), self.assertRaises(FetchError):
+                    await pinned_request(client, url)
+            request = await pinned_request(client, "https://example.com/page?q=1")
+        # It connects to the address it checked, with the site's own Host and TLS name.
+        self.assertEqual(str(request.url), "https://93.184.215.14/page?q=1")
+        self.assertEqual(request.headers["host"], "example.com")
+        self.assertEqual(request.extensions["sni_hostname"], "example.com")
+
+    async def test_fetches_a_page_and_shows_its_card(self):
+        from chat.embeds import refresh, sync
+        from chat.models import Embed, LinkPreview
+
+        self.fake_network()
+        self.routes[("example.com", "/rockets")] = (200, {"content-type": "text/html"}, self.PAGE)
+        self.routes[("example.com", "/card.png")] = (200, {"content-type": "image/png"}, png(1200, 600))
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.url("messages", self.side), {"body": "Read https://example.com/rockets"}, **HTMX)
+        message = await Message.objects.alatest("id")
+        embed = await Embed.objects.select_related("preview").aget(message=message)
+        self.assertEqual(embed.preview.status, LinkPreview.Status.PENDING)  # Off in tests: nothing fetched yet.
+
+        preview = await refresh(embed.preview.pk)
+        self.assertEqual(
+            (preview.status, preview.title, preview.description, preview.site_name),
+            ("ready", "Rockets & you", "All about rockets.", "Example"),
+        )
+        self.assertEqual((preview.image_width, preview.image_height), (720, 360))
+        self.assertTrue(preview.large_image)
+
+        page = await self.async_client.get(self.url("conversation", self.side))
+        self.assertContains(page, "Rockets &amp; you")
+        self.assertContains(page, 'href="https://example.com/rockets"')
+        image_url = reverse("chat:embed_image", kwargs={"slug": "acme", "embed_id": embed.pk})
+        self.assertContains(page, image_url)
+        image = await self.async_client.get(image_url)
+        self.assertEqual((image.status_code, image["Content-Type"]), (200, "image/jpeg"))
+
+        # Only for people who can read the message.
+        await Conversation.objects.filter(pk=self.side.pk).aupdate(is_private=True)
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.async_client.get(image_url)).status_code, 404)
+
+        # Editing the link away removes the card; the preview stays for other messages.
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(reverse("chat:message_edit", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_ts": message.ts}), {"body": "never mind"}, **HTMX)
+        self.assertFalse(await Embed.objects.filter(message=message).aexists())
+        await sync(message, self.side)
+        self.assertTrue(await LinkPreview.objects.filter(pk=preview.pk).aexists())
+
+    async def test_redirects_are_checked_too(self):
+        from chat.embeds import refresh
+        from chat.models import LinkPreview
+
+        self.fake_network()
+        self.routes[("example.com", "/go")] = (302, {"location": "http://internal.example/admin"}, b"")
+        preview = await LinkPreview.objects.acreate(url_hash="x" * 64, url="https://example.com/go")
+        preview = await refresh(preview.pk)
+        self.assertEqual(preview.status, LinkPreview.Status.FAILED)
+        self.assertEqual([r[1] for r in self.requests], ["example.com"])  # internal.example was never contacted.
+
+    async def test_links_to_images_and_youtube(self):
+        import json
+        from io import BytesIO
+
+        from PIL import Image
+
+        from chat.embeds import fetch, youtube_id
+
+        for url in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://youtu.be/dQw4w9WgXcQ", "https://youtube.com/shorts/dQw4w9WgXcQ"):
+            self.assertEqual(youtube_id(url), "dQw4w9WgXcQ")
+        self.assertIsNone(youtube_id("https://www.youtube.com/watch?v=short"))
+
+        self.fake_network()
+        jpeg = BytesIO()
+        Image.new("RGB", (480, 360), "blue").save(jpeg, "JPEG")
+        self.routes[("www.youtube.com", "/oembed")] = (200, {"content-type": "application/json"}, json.dumps({"title": "A song", "author_name": "Someone"}).encode())
+        self.routes[("i.ytimg.com", "/vi/dQw4w9WgXcQ/hqdefault.jpg")] = (200, {"content-type": "image/jpeg"}, jpeg.getvalue())
+        video = await fetch("https://youtu.be/dQw4w9WgXcQ")
+        self.assertEqual((video["kind"], video["title"], video["description"], video["video_id"]), ("video", "A song", "Someone", "dQw4w9WgXcQ"))
+        self.assertEqual(video["image"][1:], ("jpg", 480, 360))
+
+        self.routes[("example.com", "/cat.png")] = (200, {"content-type": "image/png"}, png(300, 200))
+        image = await fetch("https://example.com/cat.png")
+        self.assertEqual((image["kind"], image["title"], image["image"][2:]), ("image", "cat.png", (300, 200)))
+        self.routes[("example.com", "/file.zip")] = (200, {"content-type": "application/zip"}, b"PK")
+        self.assertIsNone(await fetch("https://example.com/file.zip"))
+
+    async def test_background_fetch_updates_open_pages(self):
+        from unittest import mock
+
+        from django.test import override_settings
+
+        from chat import embeds
+        from chat.models import LinkPreview
+
+        message = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="https://example.com/x")
+        found = {"kind": "page", "title": "X", "description": "", "site_name": "example.com", "video_id": "", "image": None}
+        with hub.subscribe(self.workspace.pk) as queue, override_settings(LINK_PREVIEWS=True), mock.patch.object(embeds, "fetch", mock.AsyncMock(return_value=found)):
+            await embeds.sync(message, self.side)
+            await embeds._running[embeds.url_hash("https://example.com/x")]
+            event = await queue.get()
+        self.assertEqual((event.kind, event.message_id, event.origin), ("message.updated", message.pk, None))
+        self.assertEqual((await LinkPreview.objects.aget(url="https://example.com/x")).title, "X")
+
+    async def test_author_removes_a_card(self):
+        from chat.models import Embed, LinkPreview
+
+        from chat.embeds import url_hash
+
+        await LinkPreview.objects.acreate(
+            url_hash=url_hash("https://example.com/x"), url="https://example.com/x", status="ready", title="Example X", site_name="example.com", fetched_at=timezone.now()
+        )
+        await self.async_client.aforce_login(self.alice)
+        sent = await self.async_client.post(self.url("messages", self.side), {"body": "look https://example.com/x"}, **HTMX)
+        self.assertContains(sent, "Example X")  # Already fetched: the card shows straight away.
+        embed = await Embed.objects.alatest("id")
+        remove = reverse("chat:embed_remove", kwargs={"slug": "acme", "embed_id": embed.pk})
+
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.async_client.post(remove, **HTMX)).status_code, 403)
+        page = await self.async_client.get(self.url("conversation", self.side))
+        self.assertContains(page, "Example X")
+        self.assertNotContains(page, remove)  # Bob doesn't get the ×.
+
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(remove, **HTMX)
+        self.assertNotContains(response, "Example X")
+        # It stays removed when the message is edited.
+        message = await Message.objects.aget(pk=embed.message_id)
+        await self.async_client.post(reverse("chat:message_edit", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_ts": message.ts}), {"body": "look again https://example.com/x"}, **HTMX)
+        self.assertNotContains(await self.async_client.get(self.url("conversation", self.side)), "Example X")

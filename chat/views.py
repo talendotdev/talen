@@ -26,6 +26,7 @@ from chat.display import decorate
 from chat.documents import attach_documents, files_list
 from chat.tasks import todo_context
 from chat.uploads import attach_to_message, attach_uploads, pending
+from chat import embeds
 from chat.documents import event_payload as document_event_payload
 from chat.emoji import is_emoji
 from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
@@ -217,6 +218,7 @@ async def attach_details(messages: list[Message]) -> None:
     await attach_mentions(messages)
     await attach_documents(messages)
     await attach_uploads(messages)
+    await embeds.attach_embeds(messages)
     await attach_reactions(messages)
     await attach_thread_summaries([m for m in messages if not m.parent_id])
 
@@ -605,6 +607,7 @@ async def reply_view(request: WorkspaceRequest, conversation_id: str, message_ts
     )
     reply.conversation = conversation
     await attach_to_message(uploads, reply)
+    await embeds.sync(reply, conversation)
     publish(request, "message.created", reply, await record_message(reply, conversation))
     await decorate_one(reply)
     await decorate_one(parent)
@@ -648,6 +651,7 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
     )
     message.conversation = conversation
     await attach_to_message(uploads, message)
+    await embeds.sync(message, conversation)
     await mark_read(request.member, conversation)
     publish(request, "message.created", message, await record_message(message, conversation))
     await decorate_one(message)
@@ -700,6 +704,7 @@ async def message_edit(request: WorkspaceRequest, conversation_id: str, message_
             message.body = form.cleaned_data["body"]
             message.edited_at = timezone.now()
             await message.asave(update_fields=["body", "edited_at"])
+            await embeds.sync(message, conversation)
             publish(request, "message.updated", message)
         await decorate_one(message)
         return render_message(request, message, conversation, request.member)
@@ -721,6 +726,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
         message.body, message.deleted_at = "", timezone.now()
         await message.asave(update_fields=["body", "deleted_at"])
         await message.uploads.all().adelete()
+        await message.embeds.all().adelete()
         publish(request, "message.updated", message)
         await decorate_one(message)
         return render_message(request, message, conversation, request.member)

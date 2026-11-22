@@ -1,0 +1,52 @@
+{% comment %}
+A link's preview card under a message (chat.embeds): the site, the title linking to the page,
+the description, and the image (under the text if it's wide, beside it if it's small). YouTube
+videos play in place on click (tether.js, [data-video-embed]); links to images show the image.
+`can_remove`: the author's × to remove the card.
+{% endcomment %}
+<c-vars embed message conversation can_remove="" />
+{% with p=embed.preview %}
+<div class="group/embed relative mt-1.5 flex max-w-[520px] gap-3 border-l-4 border-line-strong pr-7 pl-3" data-link-embed>
+    <div class="min-w-0 flex-1">
+        {% if p.kind != "image" or not p.image %}
+            <p class="truncate text-[13px] font-bold text-fg-strong">{{ p.site_name }}</p>
+            {% if p.title %}
+                <a href="{{ embed.url }}" target="_blank" rel="noopener noreferrer nofollow" class="block text-[15px] leading-[22px] font-bold break-words text-link hover:underline">{{ p.title }}</a>
+            {% endif %}
+            {% if p.description %}<p class="line-clamp-3 text-[15px] leading-[22px] break-words text-fg">{{ p.description }}</p>{% endif %}
+        {% else %}
+            <p class="truncate text-[13px] text-muted">{{ p.title }} · {{ p.site_name }}</p>
+        {% endif %}
+        {% if p.image and p.large_image %}
+            {% url 'chat:embed_image' conversation.workspace.slug embed.pk as image_url %}
+            {% if p.kind == "video" %}
+                <div class="mt-2 aspect-video w-full max-w-[400px] overflow-hidden rounded-lg border border-line bg-black">
+                    <button type="button" data-video-embed="https://www.youtube-nocookie.com/embed/{{ p.video_id }}?autoplay=1"
+                        class="group/play relative block size-full" aria-label="Play {{ p.title }}">
+                        <img src="{{ image_url }}" alt="" loading="lazy" class="size-full object-cover">
+                        <span class="absolute inset-0 m-auto flex h-12 w-[68px] items-center justify-center rounded-2xl bg-black/75 text-white group-hover/play:bg-[#ff0033]">
+                            <svg viewBox="0 0 20 20" fill="currentColor" class="size-6" aria-hidden="true"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.34-5.89a1.5 1.5 0 0 0 0-2.54L6.3 2.84Z"/></svg>
+                        </span>
+                    </button>
+                </div>
+            {% else %}
+                <a href="{{ embed.url }}" target="_blank" rel="noopener noreferrer nofollow" title="{{ p.title }}" class="mt-2 block w-fit overflow-hidden rounded-lg border border-line hover:border-line-strong">
+                    <img src="{{ image_url }}" alt="{{ p.title }}" width="{{ p.image_width }}" height="{{ p.image_height }}" loading="lazy" class="block h-auto max-h-[300px] w-auto max-w-full bg-hover">
+                </a>
+            {% endif %}
+        {% endif %}
+    </div>
+    {% if p.image and not p.large_image %}
+        <a href="{{ embed.url }}" target="_blank" rel="noopener noreferrer nofollow" tabindex="-1" class="mt-0.5 block size-20 shrink-0 overflow-hidden rounded-lg border border-line">
+            <img src="{% url 'chat:embed_image' conversation.workspace.slug embed.pk %}" alt="" loading="lazy" class="size-full object-cover">
+        </a>
+    {% endif %}
+    {% if can_remove %}
+        <button type="button" title="Remove preview" aria-label="Remove the preview of {{ p.title|default:p.site_name }}"
+            hx-post="{% url 'chat:embed_remove' conversation.workspace.slug embed.pk %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
+            class="absolute top-0 right-0 hidden size-6 items-center justify-center rounded-md text-muted group-hover/embed:flex group-focus-within/embed:flex hover:bg-hover hover:text-fg-strong">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+        </button>
+    {% endif %}
+</div>
+{% endwith %}

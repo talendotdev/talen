@@ -10,6 +10,7 @@ dependencies = [
     "django-cotton>=2.9.0",
     "django-htmx>=1.29.0",
     "django-tailwind[reload]>=4.6.0",
+    "httpx>=0.28.1",
     "markdown-it-py[linkify]>=4.3.0",
     "mdit-py-plugins>=0.7.0",
     "pillow>=13.0.0",

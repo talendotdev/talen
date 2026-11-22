@@ -112,6 +112,23 @@ def without_links(html: str) -> str:
     return re.sub(r' data-profile-card="[^"]*"', "", html)
 
 
+def link_urls(text: str) -> list[str]:
+    """The http(s) links in a body, in order, without repeats: written links and bare ones, not code."""
+    urls = []
+
+    def walk(tokens):
+        for token in tokens:
+            if token.type == "link_open":
+                href = token.attrGet("href") or ""
+                if href.startswith(("http://", "https://")) and href not in urls:
+                    urls.append(href)
+            if token.children:
+                walk(token.children)
+
+    walk(_md.parse(text))
+    return urls
+
+
 def mentioned_ids(text: str) -> tuple[set[int], set[str]]:
     """Member ids and specials ("channel", "here") mentioned in a body, ignoring code."""
     without_code = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)
