@@ -20,7 +20,7 @@ other people's.
 <div class="relative min-h-0 flex-1">
     <div class="absolute inset-0" data-drawing data-doc-id="{{ doc.pk }}"
         data-scene-url="{% url 'chat:drawing_scene' workspace.slug doc.pk %}" data-bundle="{% static 'vendor/excalidraw/excalidraw.js' %}"
-        data-libraries="{% static 'chat/excalidraw-libraries/basic-ux-wireframing-elements.excalidrawlib' %} {% static 'chat/excalidraw-libraries/forms.excalidrawlib' %}"
+        data-libraries="{% static 'chat/excalidraw-libraries/basic-ux-wireframing-elements.excalidrawlib' %} {% static 'chat/excalidraw-libraries/forms-extras.excalidrawlib' %}"
         data-name="{{ doc.title }}" data-link="{{ request.scheme }}://{{ request.get_host }}{{ doc.get_absolute_url }}"
         data-share-url="{% url 'chat:document_share' workspace.slug 'drawing' doc.pk %}" {% if not doc.can_edit %}data-view-only{% endif %}>
         <p class="absolute inset-0 flex items-center justify-center text-[15px] text-muted" data-drawing-loading>Loading the drawing…</p>

@@ -82,47 +82,55 @@ if (root) {
     version = remote.version;
   }
 
-  // The library: what this browser has, plus any bundled library it hasn't seen yet (so one
-  // you removed items from isn't added back).
-  async function loadLibrary() {
-    const { store } = window.Tether;
-    const saved = store.get("excalidraw-library", { items: [], bundles: [] });
-    const fresh = (root.dataset.libraries || "").split(" ").filter((url) => url && !saved.bundles.includes(url.split("/").pop()));
-    const added = await Promise.all(
-      fresh.map((url) =>
-        fetch(url)
-          .then((response) => response.json())
-          .then((data) => lib.restoreLibraryItems(data.libraryItems ?? data.library ?? [], "published"))
-          .catch(() => []),
-      ),
-    );
-    saved.bundles.push(...fresh.map((url) => url.split("/").pop()));
-    const items = [...saved.items, ...added.flat(), ...(await fromLibrarySite())];
-    store.set("excalidraw-library", { items, bundles: saved.bundles });
-    return items;
-  }
   // "Browse libraries" in the Library panel goes to libraries.excalidraw.com, whose "Add to
   // Excalidraw" comes back here with #addLibrary=<url of the .excalidrawlib>.
   async function fromLibrarySite() {
     const url = new URLSearchParams(location.hash.slice(1)).get("addLibrary");
-    if (!url) return [];
+    if (!url) return null;
     history.replaceState(null, "", location.pathname + location.search);
-    if (new URL(url, location.href).origin !== "https://libraries.excalidraw.com") return [];
-    try {
-      const data = await (await fetch(url)).json();
-      const items = lib.restoreLibraryItems(data.libraryItems ?? data.library ?? [], "published");
-      window.Tether.toast(`Added ${items.length} shapes to your library`);
-      return items;
-    } catch {
-      window.Tether.toast("Couldn't add that library");
-      return [];
-    }
+    return new URL(url, location.href).origin === "https://libraries.excalidraw.com" ? url : null;
   }
 
+  async function fetchLibrary(url) {
+    const data = await (await fetch(url)).json();
+    return lib.restoreLibraryItems(data.libraryItems ?? data.library ?? [], "published");
+  }
+
+  // The library, per browser: { items, sources: { <bundled file name or site URL>: [item ids] } }.
+  // Bundled files (data-libraries) are added once each, so shapes you removed don't come back,
+  // and a file no longer bundled takes its shapes with it. Your own shapes ("unpublished") stay.
+  async function loadLibrary() {
+    const { store } = window.Tether;
+    let saved = store.get("excalidraw-library", { items: [], sources: {} });
+    if (!saved.sources) saved = { items: saved.items.filter((item) => item.status !== "published"), sources: {} }; // The old format.
+    const bundled = new Map((root.dataset.libraries || "").split(" ").filter(Boolean).map((url) => [url.split("/").pop(), url]));
+    let { items, sources } = saved;
+    for (const [name, ids] of Object.entries(sources)) {
+      if (name.includes("/") || bundled.has(name)) continue;
+      const gone = new Set(ids);
+      items = items.filter((item) => !gone.has(item.id));
+      delete sources[name];
+    }
+    const wanted = [...bundled].filter(([name]) => !sources[name]);
+    const fromSite = await fromLibrarySite();
+    if (fromSite) wanted.push([fromSite, fromSite]);
+    for (const [name, url] of wanted) {
+      try {
+        const added = (await fetchLibrary(url)).filter((item) => !items.some((have) => have.id === item.id));
+        items.push(...added);
+        sources[name] = added.map((item) => item.id);
+        if (name === fromSite) window.Tether.toast(`Added ${added.length} shapes to your library`);
+      } catch {
+        if (name === fromSite) window.Tether.toast("Couldn't add that library");
+      }
+    }
+    store.set("excalidraw-library", { items, sources });
+    return items;
+  }
   const libraryItems = await loadLibrary();
   const saveLibrary = (items) => {
     const { store } = window.Tether;
-    store.set("excalidraw-library", { ...store.get("excalidraw-library", { bundles: [] }), items });
+    store.set("excalidraw-library", { ...store.get("excalidraw-library", { sources: {} }), items });
   };
 
   const titleInput = document.querySelector("[data-doc-title]");

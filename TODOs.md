@@ -160,7 +160,7 @@ Second round of feedback.
 - [x] Conversation tabs, like Slack's: Messages, then pinned canvases, drawings, links (emoji, name, URL) and folders of those, then Files. The + button adds a canvas, drawing, link or folder; Edit tabs and right-click menus reorder, move into folders and remove. Live for everyone in the conversation.
 - [x] A conversation's Files tab: all its canvases and drawings (pin or unpin them as tabs) and the files shared in it.
 - [x] Delete canvases, drawings, links and shared files from their tab's menu, the Files tab, and the rail's Files list (right-click).
-- [x] Drawings use Excalidraw's own UI for Share, the menu (Copy link, Rename, Delete) and the title. The Library starts with the Basic UX/wireframing and Forms libraries, keeps what you add, and "Browse libraries" can add more.
+- [x] Drawings use Excalidraw's own UI for Share, the menu (Copy link, Rename, Delete) and the title. The Library starts with the Basic UX/wireframing library plus the Forms shapes it lacks, keeps what you add, and "Browse libraries" can add more.
 - [x] File uploads: attach files and images to messages (button, paste, drag and drop; image previews, file cards), and put images and files in canvases. Access follows the conversation or canvas; only real images show inline.
 - [x] The rail's Files tab lists every canvas, drawing and shared file you can see. Create from there, the rail's + menu, or a conversation's tabs.
 - [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).

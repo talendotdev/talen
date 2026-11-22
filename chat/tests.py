@@ -1641,5 +1641,5 @@ class DeletingTests(UploadTests):
         page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.pk}))
         self.assertContains(page, "data-drawing-title")
         self.assertContains(page, "data-doc-delete")
-        self.assertContains(page, "forms.excalidrawlib")
+        self.assertContains(page, "forms-extras.excalidrawlib")
         self.assertNotContains(page, "data-doc-conflict")  # The canvas toolbar's.
