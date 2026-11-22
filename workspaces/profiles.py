@@ -151,3 +151,12 @@ async def profile_fields(request: WorkspaceRequest) -> HttpResponse:
     }
     template = "workspaces/profile_fields.html#body" if request.method == "POST" else "workspaces/profile_fields.html"
     return render(request, template, context)
+
+
+@workspace_view
+async def person_menu(request: WorkspaceRequest, member_id: int) -> HttpResponse:
+    """The right-click menu on a name or avatar (htmx only)."""
+    if not request.htmx:
+        raise Http404
+    member = await get_member(request, member_id)
+    return render(request, "workspaces/profile.html#menu", await profile_context(request, member))

@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from chat.display import decorate
-from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction
+from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction, SidebarSection
 from chat.live import Event, hub, sse_message
 from chat.services import get_or_create_dm
 from chat.views import PAGE_SIZE
@@ -513,7 +513,7 @@ class DMTests(ChatTestCase):
         message = await Message.objects.acreate(conversation=dm, author=self.alice_member, body="private hello")
         hub.publish(self.workspace.pk, Event("message.created", dm.pk, message.pk))
         chunk = await LiveEventTests.next_event(self, stream)
-        self.assertIn('id="dm-list"', chunk)
+        self.assertIn('id="sidebar-nav"', chunk)
         self.assertIn(self.url("conversation", dm), chunk)
         self.assertIn("font-black", chunk)  # Unread.
         self.assertIn('id="dm-panel-list"', chunk)  # The DMs tab's list, with Bob's own preview.
@@ -968,10 +968,10 @@ class SidebarTabTests(ChatTestCase):
         page = await self.async_client.get(self.url("conversation", dm))
         self.assertContains(page, 'id="dm-panel-list"')
         self.assertContains(page, "You: see you at 3")
-        self.assertNotContains(page, 'id="dm-list"')
+        self.assertNotContains(page, 'id="sidebar-nav"')
 
         channel = await self.async_client.get(self.url("conversation", self.general))
-        self.assertContains(channel, 'id="dm-list"')  # Back on Home.
+        self.assertContains(channel, 'id="sidebar-nav"')  # Back on Home.
         self.assertNotContains(channel, 'id="dm-panel-list"')
 
     async def test_dms_tab_without_dms(self):
@@ -1187,3 +1187,83 @@ class NotificationTests(LiveEventTests):
         await self.async_client.post(self.url("messages", self.general), {"body": "hello all"}, **HTMX)
         chunks = await self.next_event(stream) + await self.next_event(stream)
         self.assertIn("event: notify", chunks)
+
+
+class SidebarSectionTests(ChatTestCase):
+    HX = {"headers": {"HX-Request": "true", "HX-Current-URL": "http://testserver/w/acme/"}}
+
+    async def sections(self):
+        return [s.name async for s in SidebarSection.objects.filter(member=self.alice_member)]
+
+    async def test_create_move_reorder_delete(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.url("section_new"), {"name": "Projects"}, **self.HX)
+        self.assertIn("tether:close-modal", response.headers["HX-Trigger"])
+        self.assertContains(response, 'id="sidebar-nav" hx-swap-oob="true"')
+        await self.async_client.post(self.url("section_new"), {"name": "Agents"}, **self.HX)
+        self.assertEqual(await self.sections(), ["Projects", "Agents"])
+        projects = await SidebarSection.objects.aget(name="Projects")
+
+        moved = await self.async_client.post(self.url("move_to_section", self.side), {"section": projects.pk}, **self.HX)
+        nav = moved.content.decode()
+        self.assertLess(nav.index("Projects"), nav.index(f'id="sidebar-{self.side.public_id}"'))
+        self.assertLess(nav.index(f'id="sidebar-{self.side.public_id}"'), nav.index("Agents"))
+        membership = await ConversationMember.objects.aget(conversation=self.side, member=self.alice_member)
+        self.assertEqual(membership.section_id, projects.pk)
+
+        action = reverse("chat:section_action", kwargs={"slug": "acme", "section_id": projects.pk})
+        await self.async_client.post(action, {"action": "down"}, **self.HX)
+        self.assertEqual(await self.sections(), ["Agents", "Projects"])
+        await self.async_client.post(action, {"action": "delete"}, **self.HX)
+        self.assertEqual(await self.sections(), ["Agents"])
+        membership = await ConversationMember.objects.aget(conversation=self.side, member=self.alice_member)
+        self.assertIsNone(membership.section_id)  # Back to Channels.
+
+    async def test_sections_are_private(self):
+        mine = await SidebarSection.objects.acreate(member=self.alice_member, name="Mine")
+        await self.async_client.aforce_login(self.bob)
+        edit = reverse("chat:section_edit", kwargs={"slug": "acme", "section_id": mine.pk})
+        self.assertEqual((await self.async_client.get(edit, **self.HX)).status_code, 404)
+        await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member)
+        move = await self.async_client.post(self.url("move_to_section", self.general), {"section": mine.pk}, **self.HX)
+        self.assertEqual(move.status_code, 400)
+        # Not in #side, so it's not in Bob's sidebar to move.
+        self.assertEqual((await self.async_client.post(self.url("move_to_section", self.side), {"section": ""}, **self.HX)).status_code, 403)
+
+    async def test_blank_names_are_refused(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(self.url("section_new"), {"name": "  "}, **self.HX)
+        self.assertContains(response, "Give the section a name")
+        self.assertEqual(await self.sections(), [])
+
+
+class ContextMenuTests(ChatTestCase):
+    async def test_conversation_menu(self):
+        await SidebarSection.objects.acreate(member=self.alice_member, name="Projects")
+        await self.async_client.aforce_login(self.alice)
+        menu = await self.async_client.get(self.url("context_menu", self.side), **HTMX)
+        for text in ("View channel details", "Copy link", "Mute and hide", "Projects", "Leave channel"):
+            self.assertContains(menu, text)
+        general = await self.async_client.get(self.url("context_menu", self.general), **HTMX)
+        self.assertNotContains(general, "Leave channel")
+
+    async def test_message_menu_follows_permissions(self):
+        mine = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="**mine**")
+        theirs = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="theirs")
+        await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member)
+
+        def url(m):
+            return reverse("chat:message_menu", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": m.pk})
+
+        await self.async_client.aforce_login(self.bob)
+        own = await self.async_client.get(url(theirs), **HTMX)
+        self.assertContains(own, "Edit message")
+        other = await self.async_client.get(url(mine), **HTMX)
+        self.assertNotContains(other, "Edit message")
+        self.assertNotContains(other, "Delete message")
+        self.assertContains(other, 'data-copy="mine"')  # Copy text is plain text.
+        self.assertContains(other, "Reply in thread")
+
+    async def test_menus_need_htmx(self):
+        await self.async_client.aforce_login(self.alice)
+        self.assertEqual((await self.async_client.get(self.url("context_menu", self.side))).status_code, 404)

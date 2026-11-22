@@ -147,6 +147,7 @@ const emojiPicker = {
     if (!this.el) return;
     if (this.closedAnchor === anchor && performance.now() - this.closedAt < 300) return; // A second click closes.
     this.anchor = anchor;
+    this.mode = { ...anchor.dataset, form: anchor.closest("form") };
     if (!this.data) {
       this.data = await emojiData.load();
       this.build();
@@ -243,7 +244,8 @@ const emojiPicker = {
   },
 
   position() {
-    const rect = this.anchor.getBoundingClientRect();
+    // A right-click menu item is about to disappear: anchor to where it was.
+    const rect = this.anchor.isConnected ? this.anchor.getBoundingClientRect() : this.lastRect;
     const { offsetWidth: width, offsetHeight: height } = this.el;
     const margin = 8;
     let left = Math.min(rect.right - width, window.innerWidth - width - margin);
@@ -255,24 +257,24 @@ const emojiPicker = {
 
   pick(emoji) {
     emojiData.record(emoji);
-    const anchor = this.anchor;
+    const { mode } = this;
     this.el.hidePopover();
-    if (anchor.dataset.emojiPicker === "react") {
-      htmx.ajax("POST", anchor.dataset.reactUrl, {
-        source: anchor,
-        target: anchor.dataset.reactTarget,
-        swap: "outerHTML",
-        values: { emoji },
-      });
+    if (mode.emojiPicker === "react") {
+      const target = document.querySelector(mode.reactTarget);
+      if (!target) return;
+      // The target sits inside the page, so the request inherits the body's hx-headers.
+      htmx.ajax("POST", mode.reactUrl, { source: target, target, swap: "outerHTML", values: { emoji } });
     } else {
-      window.TetherEditor.insertText(anchor.closest("form").querySelector("[data-editor]"), emoji);
+      window.TetherEditor.insertText(mode.form.querySelector("[data-editor]"), emoji);
     }
   },
 };
 
 document.addEventListener("click", (event) => {
   const anchor = event.target.closest?.("[data-emoji-picker]");
-  if (anchor) emojiPicker.open(anchor);
+  if (!anchor) return;
+  emojiPicker.lastRect = anchor.getBoundingClientRect();
+  emojiPicker.open(anchor);
 });
 
 // Profile hover cards --------------------------------------------------------------------------
@@ -359,6 +361,135 @@ document.addEventListener("click", (event) => {
   document.getElementById("thread-pane").replaceChildren();
   const path = location.pathname.replace(/messages\/\d+\/thread\/$/, "");
   if (path !== location.pathname) history.pushState({}, "", path);
+});
+
+// Right-click menus ----------------------------------------------------------------------------
+// Right-clicking a [data-context-menu="<url>"] element (messages, people, sidebar channels and
+// DMs) fetches its menu from the server and shows it at the pointer in #context-menu. The
+// browser's own menu still appears in the editor, on inputs, and when text is selected.
+
+const contextMenu = {
+  el: null,
+
+  async open(url, x, y) {
+    this.el ??= document.getElementById("context-menu");
+    if (!this.el) return;
+    const response = await fetch(url, { headers: { "HX-Request": "true", "HX-Current-URL": location.href } });
+    if (!response.ok) return;
+    this.el.innerHTML = await response.text();
+    htmx.process(this.el);
+    if (!this.el.matches(":popover-open")) this.el.showPopover();
+    const { offsetWidth: width, offsetHeight: height } = this.el;
+    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
+    Object.assign(this.el.style, { inset: "auto", left: `${left}px`, top: `${top}px` });
+    this.el.querySelector("[role=menuitem]")?.focus({ preventScroll: true });
+    this.openedAt = performance.now();
+  },
+
+  close() {
+    if (this.el?.matches(":popover-open")) this.el.hidePopover();
+  },
+};
+
+document.addEventListener("contextmenu", (event) => {
+  const target = event.target.closest?.("[data-context-menu]");
+  if (!target || event.target.closest("[data-editor], input, textarea") || getSelection().toString()) return;
+  event.preventDefault();
+  profileCard.hide();
+  contextMenu.open(target.dataset.contextMenu, event.clientX, event.clientY);
+});
+document.addEventListener("click", (event) => {
+  const inMenu = event.target.closest?.("#context-menu");
+  if (!inMenu || event.target.closest("a, button:not([aria-haspopup])")) contextMenu.close();
+});
+document.addEventListener("keydown", (event) => {
+  if (!contextMenu.el?.matches(":popover-open")) return;
+  if (event.key === "Escape") return contextMenu.close();
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  // Arrow keys move through the items that are showing (including an open submenu's).
+  event.preventDefault();
+  const items = [...contextMenu.el.querySelectorAll("[role=menuitem]")].filter((item) => item.offsetParent);
+  const index = items.indexOf(document.activeElement);
+  items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+});
+window.addEventListener("blur", () => contextMenu.close());
+// Scrolling the page underneath closes it, except for the scroll that brought the item into view.
+document.addEventListener(
+  "scroll",
+  (event) => {
+    if (performance.now() - (contextMenu.openedAt ?? 0) > 300 && !event.target.closest?.("#context-menu")) contextMenu.close();
+  },
+  true,
+);
+
+// Submenus open to the right, or to the left when there's no room.
+document.addEventListener("mouseover", (event) => {
+  const submenu = event.target.closest?.("[data-submenu]");
+  if (!submenu) return;
+  const panel = submenu.querySelector("[data-submenu-panel]");
+  const flip = submenu.getBoundingClientRect().right + 260 > window.innerWidth;
+  panel.classList.toggle("left-full", !flip);
+  panel.classList.toggle("right-full", flip);
+});
+
+// [data-copy="text"] copies its value, then says so.
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest?.("[data-copy]");
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copy);
+    toast("Copied");
+  } catch {
+    toast("Couldn't copy");
+  }
+});
+
+function toast(text) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = text;
+  if (!el.matches(":popover-open")) el.showPopover();
+  Object.assign(el.style, { inset: "auto", left: "50%", bottom: "24px", transform: "translateX(-50%)" });
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.matches(":popover-open") && el.hidePopover(), 1600);
+}
+
+// Modals close themselves when the server says the job is done (HX-Trigger: tether:close-modal).
+document.addEventListener("tether:close-modal", () => document.querySelector("dialog[data-modal][open]")?.close());
+
+// Sidebar sections: drag a channel or DM ([draggable][data-move-url]) onto a section
+// ([data-section-drop]) to move it there. A DM dropped on Channels (or the other way round)
+// goes back to its own default section.
+let dragged = null;
+document.addEventListener("dragstart", (event) => {
+  dragged = event.target.closest?.("[data-move-url]");
+  if (!dragged) return;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", dragged.querySelector("a")?.href ?? "");
+  dragged.classList.add("opacity-40");
+});
+document.addEventListener("dragend", () => {
+  dragged?.classList.remove("opacity-40");
+  dragged = null;
+  for (const el of document.querySelectorAll("[data-section-drop].bg-sidebar-hover")) el.classList.remove("bg-sidebar-hover");
+});
+document.addEventListener("dragover", (event) => {
+  const section = dragged && event.target.closest?.("[data-section-drop]");
+  if (!section) return;
+  event.preventDefault();
+  for (const el of document.querySelectorAll("[data-section-drop]")) el.classList.toggle("bg-sidebar-hover", el === section);
+});
+document.addEventListener("drop", (event) => {
+  const section = dragged && event.target.closest?.("[data-section-drop]");
+  if (!section) return;
+  event.preventDefault();
+  htmx.ajax("POST", dragged.dataset.moveUrl, {
+    source: section,
+    target: "#sidebar-nav",
+    swap: "outerHTML",
+    values: { section: section.dataset.sectionDrop },
+  });
 });
 
 // Quick switcher -------------------------------------------------------------------------------

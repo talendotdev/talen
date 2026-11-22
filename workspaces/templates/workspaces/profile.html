@@ -90,3 +90,18 @@ A member's profile (workspaces.profiles). `card` is the hover card (tether.js, [
     </div>
 </div>
 {% endpartialdef %}
+
+{% partialdef menu %}
+<div role="menu" class="w-56 py-2">
+    <c-menu-item hx-get="{% url 'workspaces:profile' workspace.slug profile.pk %}" hx-target="#thread-pane" hx-swap="innerHTML">View profile</c-menu-item>
+    {% if profile.is_active %}
+        <form method="post" action="{% url 'chat:dm_start' workspace.slug %}">
+            {% csrf_token %}
+            <input type="hidden" name="member" value="{{ profile.pk }}">
+            <c-menu-item onclick="this.form.requestSubmit()">Message {{ profile.display_name }}</c-menu-item>
+        </form>
+    {% endif %}
+    {% if can_edit %}<c-menu-item hx-get="{% url 'workspaces:profile_edit' workspace.slug profile.pk %}" hx-target="#modal-root">Edit profile</c-menu-item>{% endif %}
+    <c-menu-item data-copy="{{ profile.display_name }}">Copy name</c-menu-item>
+</div>
+{% endpartialdef %}

@@ -1,0 +1,73 @@
+{% load permissions %}
+{% comment %}
+Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.js in
+#context-menu. [data-copy] items copy their value; picking any item closes the menu.
+{% endcomment %}
+
+{% partialdef conversation %}
+<div role="menu" class="w-64 py-2">
+    <c-menu-item href="{{ conversation.get_absolute_url }}">Open {% if conversation.is_channel %}{% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}{% else %}conversation{% endif %}</c-menu-item>
+    {% if conversation.is_channel %}
+        <c-menu-item hx-get="{% url 'chat:channel_details' workspace.slug conversation.public_id %}" hx-target="#modal-root">View channel details</c-menu-item>
+    {% else %}
+        <c-menu-item hx-get="{% url 'workspaces:profile' workspace.slug conversation.partner.pk %}" hx-target="#thread-pane" hx-swap="innerHTML">View {{ conversation.partner.display_name }}'s profile</c-menu-item>
+    {% endif %}
+    <c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>
+    {% if membership %}
+        <div class="my-2 border-t border-line"></div>
+        {% if conversation.is_channel %}
+            <c-submenu label="Notifications">
+                {% for value, label in notify_choices %}
+                    <c-menu-item hx-post="{% url 'chat:notify' workspace.slug conversation.public_id %}" hx-vals='{"level": "{{ value }}", "from": "menu"}' hx-swap="none">
+                        <span class="w-4 shrink-0">{% if conversation.notify == value %}✓{% endif %}</span>{{ label }}
+                    </c-menu-item>
+                {% endfor %}
+            </c-submenu>
+        {% endif %}
+        <c-submenu label="Move to">
+            {% for section in sections %}
+                {% if section.pk != membership.section_id %}
+                    <c-menu-item hx-post="{% url 'chat:move_to_section' workspace.slug conversation.public_id %}" hx-vals='{"section": "{{ section.pk }}"}' hx-target="#sidebar-nav" hx-swap="outerHTML">{{ section.name }}</c-menu-item>
+                {% endif %}
+            {% endfor %}
+            {% if membership.section_id %}
+                <c-menu-item hx-post="{% url 'chat:move_to_section' workspace.slug conversation.public_id %}" hx-vals='{"section": ""}' hx-target="#sidebar-nav" hx-swap="outerHTML">{% if conversation.is_channel %}Channels{% else %}Direct messages{% endif %}</c-menu-item>
+            {% endif %}
+            {% if sections %}<div class="my-2 border-t border-line"></div>{% endif %}
+            <c-menu-item hx-get="{% url 'chat:section_new' workspace.slug %}" hx-target="#modal-root">New section…</c-menu-item>
+        </c-submenu>
+    {% endif %}
+    {% if can_leave %}
+        <div class="my-2 border-t border-line"></div>
+        <form method="post" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
+            {% csrf_token %}
+            <c-menu-item danger="true" onclick="this.form.requestSubmit()">Leave channel</c-menu-item>
+        </form>
+    {% endif %}
+</div>
+{% endpartialdef %}
+
+{% partialdef message %}
+{% can member "message.edit" message as can_edit %}{% can member "message.delete" message as can_delete %}
+<div role="menu" class="w-64 py-2">
+    {% if writable %}
+        <c-menu-item data-emoji-picker="react" data-react-url="{% url 'chat:react' workspace.slug conversation.public_id message.id %}" data-react-target="#reactions-{{ message.id }}">Add reaction…</c-menu-item>
+    {% endif %}
+    {% if not message.parent_id %}
+        <c-menu-item hx-get="{% url 'chat:thread' workspace.slug conversation.public_id message.id %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true">Reply in thread</c-menu-item>
+    {% endif %}
+    <div class="my-2 border-t border-line"></div>
+    <c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>
+    {% if text %}<c-menu-item data-copy="{{ text }}">Copy text</c-menu-item>{% endif %}
+    {% if not conversation.archived_at %}{% if can_edit or can_delete %}
+        <div class="my-2 border-t border-line"></div>
+        {% if can_edit %}
+            <c-menu-item hx-get="{% url 'chat:message_edit' workspace.slug conversation.public_id message.id %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML">Edit message</c-menu-item>
+        {% endif %}
+        {% if can_delete %}
+            <c-menu-item danger="true" hx-post="{% url 'chat:message_delete' workspace.slug conversation.public_id message.id %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
+                hx-confirm="Delete this message? This can't be undone.">Delete message…</c-menu-item>
+        {% endif %}
+    {% endif %}{% endif %}
+</div>
+{% endpartialdef %}

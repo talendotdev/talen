@@ -212,72 +212,49 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                         <c-compose-button />
                     </div>
 
-                    <nav class="flex-1 space-y-3 overflow-y-auto px-2 pt-1 pb-4" aria-label="Conversations">
-                        <details open data-remember="sidebar-channels" class="group/section">
-                            <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
-                                <c-section-caret />Channels
-                            </summary>
-                            <ul class="mt-0.5">
-                                {% for channel in channels %}
-                                    {# Also rendered alone, out of band, to mark a channel unread live (chat.views.render_event). #}
-                                    {% partialdef sidebar_channel inline %}
-                                        <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
-                                            <c-sidebar-item href="{{ channel.get_absolute_url }}"
-                                                active="{% if channel.pk == current.pk %}true{% endif %}"
-                                                unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}"
-                                                class="{% if channel.muted and channel.pk != current.pk %}opacity-50{% endif %}">
-                                                <span class="inline-flex w-4 shrink-0 justify-center text-base opacity-80"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
-                                                {% if channel.muted %}<svg viewBox="0 0 20 20" fill="currentColor" class="ml-auto size-3.5 shrink-0" role="img" aria-label="Muted"><path d="M4.47 3.41a.75.75 0 0 0-1.06 1.06l12.12 12.12a.75.75 0 1 0 1.06-1.06l-1.36-1.37a.75.75 0 0 0 .52-1.26A11.2 11.2 0 0 1 14 8.08V8a4 4 0 0 0-6.66-2.99L4.47 3.41ZM6 8c0-.13 0-.26.02-.39l6.97 6.97c-.61.06-1.25.1-1.9.13a2.75 2.75 0 0 1-5.18 0 41.4 41.4 0 0 1-3.12-.29.75.75 0 0 1-.52-1.11A9.7 9.7 0 0 0 6 8.08V8Zm2.75 6.8a1.25 1.25 0 0 0 2.5 0 41.6 41.6 0 0 1-2.5 0Z"/></svg>{% endif %}
-                                                {% if channel.mention_count and channel.pk != current.pk %}<span class="{% if not channel.muted %}ml-auto{% endif %} shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ channel.mention_count }} mention{{ channel.mention_count|pluralize }}">{{ channel.mention_count }}</span>{% endif %}
-                                            </c-sidebar-item>
-                                        </li>
-                                    {% endpartialdef %}
+                    {# The whole Home sidebar, re-rendered after moving things between sections (chat.views.render_home_nav). #}
+                    {% partialdef home_nav inline %}
+                    <nav id="sidebar-nav" {% if oob %}hx-swap-oob="true"{% endif %} class="flex-1 space-y-3 overflow-y-auto px-2 pt-1 pb-4" aria-label="Conversations">
+                        {% with oob=False %}
+                        {% for section in sections %}
+                            <c-sidebar-section key="section-{{ section.pk }}" label="{{ section.name }}" drop="{{ section.pk }}" :section="section" :first="forloop.first" :last="forloop.last">
+                                {% for c in section.items %}
+                                    {% if c.is_channel %}{% with channel=c %}{% partial sidebar_channel %}{% endwith %}{% else %}{% with dm=c %}{% partial sidebar_dm %}{% endwith %}{% endif %}
+                                {% empty %}
+                                    <li class="px-2.5 py-1 text-[13px] opacity-60">Drag channels and DMs here.</li>
                                 {% endfor %}
-                                <li>
-                                    <details class="relative" data-menu>
-                                        <summary class="flex h-7 cursor-pointer list-none items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
-                                            <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>Add channels
-                                        </summary>
-                                        <div class="absolute top-full left-2 z-40 mt-1 w-60 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
-                                            <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root"
-                                                class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Create a new channel</button>
-                                            <button type="button" hx-get="{% url 'chat:channel_browse' workspace.slug %}" hx-target="#modal-root"
-                                                class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Browse channels</button>
-                                        </div>
-                                    </details>
-                                </li>
-                            </ul>
-                        </details>
+                            </c-sidebar-section>
+                        {% endfor %}
 
-                        <details open data-remember="sidebar-dms" class="group/section">
-                            <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
-                                <c-section-caret />Direct messages
-                            </summary>
-                            {# Re-rendered out of band when a DM gets a message (chat.views.render_event). #}
-                            {% partialdef dm_list inline %}
-                                <ul id="dm-list" class="mt-0.5" {% if oob %}hx-swap-oob="true"{% endif %}>
-                                    {% for dm in dms %}
-                                        <li>
-                                            <c-sidebar-item href="{{ dm.get_absolute_url }}"
-                                                active="{% if dm.pk == current.pk %}true{% endif %}"
-                                                unread="{% if dm.unread and dm.pk != current.pk %}true{% endif %}">
-                                                <c-avatar :member="dm.partner" size="xs" ring="ring-sidebar" />
-                                                <span class="truncate">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">you</span>{% endif %}</span>
-                                                {% if dm.unread_count and dm.pk != current.pk %}<span class="ml-auto shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ dm.unread_count }} unread">{{ dm.unread_count }}</span>
-                                                {% elif dm.partner.is_agent %}<span class="ml-auto shrink-0 text-[10px] font-bold tracking-wide uppercase opacity-60">Agent</span>{% endif %}
-                                            </c-sidebar-item>
-                                        </li>
-                                    {% endfor %}
-                                    <li>
-                                        <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root"
-                                            class="flex h-7 w-full items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
-                                            <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>New message
-                                        </button>
-                                    </li>
-                                </ul>
-                            {% endpartialdef %}
-                        </details>
+                        <c-sidebar-section key="sidebar-channels" label="Channels" drop="" kind="channel">
+                            {% for channel in home_channels %}{% partial sidebar_channel %}{% endfor %}
+                            <li>
+                                <details class="relative" data-menu>
+                                    <summary class="flex h-7 cursor-pointer list-none items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                        <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>Add channels
+                                    </summary>
+                                    <div class="absolute top-full left-2 z-40 mt-1 w-60 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+                                        <button type="button" hx-get="{% url 'chat:channel_new' workspace.slug %}" hx-target="#modal-root"
+                                            class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Create a new channel</button>
+                                        <button type="button" hx-get="{% url 'chat:channel_browse' workspace.slug %}" hx-target="#modal-root"
+                                            class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Browse channels</button>
+                                    </div>
+                                </details>
+                            </li>
+                        </c-sidebar-section>
+
+                        <c-sidebar-section key="sidebar-dms" label="Direct messages" drop="" kind="dm">
+                            {% for dm in home_dms %}{% partial sidebar_dm %}{% endfor %}
+                            <li>
+                                <button type="button" hx-get="{% url 'chat:member_picker' workspace.slug %}" hx-target="#modal-root"
+                                    class="flex h-7 w-full items-center gap-2 rounded-md px-2.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+                                    <span class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-hover text-sm" aria-hidden="true">+</span>New message
+                                </button>
+                            </li>
+                        </c-sidebar-section>
+                        {% endwith %}
                     </nav>
+                    {% endpartialdef %}
                 {% endif %}
             </aside>
 
@@ -291,6 +268,9 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
     </div>
 </div>
 <div id="modal-root"></div>
+{# Right-click menus ([data-context-menu], tether.js) and the "Copied" toast. #}
+<div id="context-menu" popover="manual" class="m-0 overflow-visible rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl"></div>
+<div id="toast" popover="manual" role="status" class="m-0 rounded-lg bg-fg-strong px-3 py-2 text-[13px] font-bold text-app shadow-xl"></div>
 {# The hover card for names and avatars ([data-profile-card], tether.js). #}
 <div id="profile-card" popover="manual" class="m-0 overflow-hidden rounded-xl border border-line bg-raised p-0 text-fg shadow-2xl"></div>
 {# Emoji and mention suggestions while typing (theme/static/js/editor.js). #}
@@ -308,3 +288,33 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 
 {# Both rail badges, out of band (chat.views.render_extras). #}
 {% partialdef rail_badges %}{% partial activity_badge %}{% partial dms_badge %}{% endpartialdef %}
+
+{# One channel in the Home sidebar. Also rendered alone, out of band, to update it live (chat.views.render_sidebar_channel). #}
+{% partialdef sidebar_channel %}
+    <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %} draggable="true" data-move-url="{% url 'chat:move_to_section' channel.workspace.slug channel.public_id %}"
+        data-context-menu="{% url 'chat:context_menu' channel.workspace.slug channel.public_id %}">
+        <c-sidebar-item href="{{ channel.get_absolute_url }}"
+            active="{% if channel.pk == current.pk %}true{% endif %}"
+            unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}"
+            class="{% if channel.muted and channel.pk != current.pk %}opacity-50{% endif %}">
+            <span class="inline-flex w-4 shrink-0 justify-center text-base opacity-80"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
+            {% if channel.muted %}<c-bell muted="true" class="ml-auto size-3.5 shrink-0" label="Muted" />{% endif %}
+            {% if channel.mention_count and channel.pk != current.pk %}<span class="{% if not channel.muted %}ml-auto{% endif %} shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ channel.mention_count }} mention{{ channel.mention_count|pluralize }}">{{ channel.mention_count }}</span>{% endif %}
+        </c-sidebar-item>
+    </li>
+{% endpartialdef %}
+
+{# One DM in the Home sidebar. #}
+{% partialdef sidebar_dm %}
+    <li id="sidebar-{{ dm.public_id }}" draggable="true" data-move-url="{% url 'chat:move_to_section' dm.workspace.slug dm.public_id %}"
+        data-context-menu="{% url 'chat:context_menu' dm.workspace.slug dm.public_id %}">
+        <c-sidebar-item href="{{ dm.get_absolute_url }}"
+            active="{% if dm.pk == current.pk %}true{% endif %}"
+            unread="{% if dm.unread and dm.pk != current.pk %}true{% endif %}">
+            <c-avatar :member="dm.partner" size="xs" ring="ring-sidebar" />
+            <span class="truncate">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">you</span>{% endif %}</span>
+            {% if dm.unread_count and dm.pk != current.pk %}<span class="ml-auto shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ dm.unread_count }} unread">{{ dm.unread_count }}</span>
+            {% elif dm.partner.is_agent %}<span class="ml-auto shrink-0 text-[10px] font-bold tracking-wide uppercase opacity-60">Agent</span>{% endif %}
+        </c-sidebar-item>
+    </li>
+{% endpartialdef %}

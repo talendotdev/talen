@@ -10,19 +10,20 @@ for the copy of the parent at the top of the thread pane.
 {% endcomment %}
 <c-vars message conversation viewer editing="" oob="" in_thread="" readonly="" />
 <article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} {% if message.pk == highlight and not readonly %}data-highlight{% endif %}
+    {% if not readonly and not editing %}data-context-menu="{% url 'chat:message_menu' conversation.workspace.slug conversation.public_id message.id %}"{% endif %}
     class="group relative flex gap-2 px-5 {% if editing %}bg-highlight{% elif message|mentions:viewer and message.author_id != viewer.pk %}border-l-2 border-[#f2c744] bg-[#f2c744]/10 pl-[18px]{% elif not readonly %}hover:bg-hover has-[details[open]]:bg-hover{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-1{% endif %}">
     <div class="w-9 shrink-0">
         {% if message.continues %}
             <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
                 class="invisible block pt-0.5 text-right text-xs leading-5 text-muted group-hover:visible">{{ message.created_at|time:"g:i" }}</time>
         {% else %}
-            <button type="button" class="mt-1 block rounded-lg" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}" aria-label="{{ message.author.display_name }}'s profile"><c-avatar :member="message.author" ring="ring-app" /></button>
+            <button type="button" class="mt-1 block rounded-lg" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}" data-context-menu="{% url 'workspaces:person_menu' conversation.workspace.slug message.author_id %}" aria-label="{{ message.author.display_name }}'s profile"><c-avatar :member="message.author" ring="ring-app" /></button>
         {% endif %}
     </div>
     <div class="min-w-0 flex-1">
         {% if not message.continues %}
             <header class="flex items-baseline gap-2">
-                <button type="button" class="text-[15px] font-black text-fg-strong hover:underline" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}">{{ message.author.display_name }}</button>
+                <button type="button" class="text-[15px] font-black text-fg-strong hover:underline" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}" data-context-menu="{% url 'workspaces:person_menu' conversation.workspace.slug message.author_id %}">{{ message.author.display_name }}</button>
                 {% if message.author.is_agent %}<c-agent-badge />{% endif %}
                 <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
                     class="text-xs text-muted hover:underline">{{ message.created_at|time:"g:i A" }}</time>

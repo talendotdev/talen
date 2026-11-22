@@ -1,0 +1,19 @@
+{% comment %}Create or rename a sidebar section (chat.views.section_form).{% endcomment %}
+<c-modal title="{% if section %}Rename section{% else %}Create a section{% endif %}">
+    {% partialdef form inline %}
+        <form hx-post="{% if section %}{% url 'chat:section_edit' workspace.slug section.pk %}{% else %}{% url 'chat:section_new' workspace.slug %}{% endif %}"
+            hx-target="this" hx-swap="outerHTML" class="space-y-5">
+            <div class="space-y-1.5">
+                <label for="section-name" class="block text-[15px] font-bold text-fg-strong">Name</label>
+                <input id="section-name" name="name" value="{{ name }}" maxlength="80" required autofocus autocomplete="off" placeholder="e.g. Projects, Agents, Close friends"
+                    class="block w-full rounded-lg border border-line-strong bg-input px-3 py-2 text-[15px] text-fg-strong placeholder:text-subtle focus:border-focus focus:ring-2 focus:ring-focus/30 focus:outline-none">
+                {% if error %}<p class="text-sm text-danger">{{ error }}</p>{% endif %}
+                {% if not section %}<p class="text-[13px] text-muted">Only you see your sections. Drag channels and DMs into it, or right-click them and pick Move to.</p>{% endif %}
+            </div>
+            <div class="flex justify-end gap-3">
+                <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
+                <c-button type="submit">{% if section %}Save{% else %}Create{% endif %}</c-button>
+            </div>
+        </form>
+    {% endpartialdef %}
+</c-modal>

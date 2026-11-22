@@ -1,0 +1,32 @@
+{% comment %}
+A collapsible section of the Home sidebar (chat/shell.html#home_nav). The slot is its <li> items.
+`section` is the member's own SidebarSection (rename, move, delete in its menu); without it, it's
+the default Channels or Direct messages. `drop` is the section id that dragging a conversation
+here moves it to ("" for the defaults). It remembers whether it's collapsed (`key`).
+{% endcomment %}
+<c-vars key label drop section="" kind="" first="" last="" />
+<div class="group/head relative rounded-md" data-section-drop="{{ drop }}" {% if kind %}data-section-kind="{{ kind }}"{% endif %}>
+    <details open data-remember="{{ key }}" class="group/section">
+        <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md pr-8 pl-1.5 text-[15px] text-sidebar-fg hover:bg-sidebar-hover">
+            <c-section-caret /><span class="truncate">{{ label }}</span>
+        </summary>
+        <ul class="mt-0.5">{{ slot }}</ul>
+    </details>
+    <details class="absolute top-0 right-0" data-menu>
+        <summary class="flex size-7 cursor-pointer list-none items-center justify-center rounded-md text-sidebar-fg opacity-0 group-hover/head:opacity-100 hover:bg-sidebar-hover focus-visible:opacity-100 [[open]>&]:opacity-100" aria-label="{{ label }} options">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
+        </summary>
+        <div class="absolute top-full right-0 z-40 mt-1 w-52 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl">
+            {% if section %}
+                <button type="button" hx-get="{% url 'chat:section_edit' workspace.slug section.pk %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Rename section…</button>
+                {% if not first %}<button type="button" hx-post="{% url 'chat:section_action' workspace.slug section.pk %}" hx-vals='{"action": "up"}' hx-target="#sidebar-nav" hx-swap="outerHTML" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Move up</button>{% endif %}
+                {% if not last %}<button type="button" hx-post="{% url 'chat:section_action' workspace.slug section.pk %}" hx-vals='{"action": "down"}' hx-target="#sidebar-nav" hx-swap="outerHTML" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Move down</button>{% endif %}
+                <div class="my-2 border-t border-line"></div>
+                <button type="button" hx-post="{% url 'chat:section_action' workspace.slug section.pk %}" hx-vals='{"action": "delete"}' hx-target="#sidebar-nav" hx-swap="outerHTML"
+                    hx-confirm="Delete the {{ section.name }} section? Its channels and DMs go back to Channels and Direct messages."
+                    class="block w-full px-4 py-1.5 text-left text-[15px] text-danger hover:bg-danger hover:text-white">Delete section</button>
+            {% endif %}
+            <button type="button" hx-get="{% url 'chat:section_new' workspace.slug %}" hx-target="#modal-root" class="block w-full px-4 py-1.5 text-left text-[15px] hover:bg-link hover:text-white">Create a section…</button>
+        </div>
+    </details>
+</div>

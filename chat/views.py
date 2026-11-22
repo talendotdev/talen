@@ -19,7 +19,7 @@ from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
-from django_htmx.http import HttpResponseClientRedirect, reswap
+from django_htmx.http import HttpResponseClientRedirect, reswap, trigger_client_event
 
 from chat.access import can_read, is_participant
 from chat.display import decorate
@@ -28,7 +28,7 @@ from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageFor
 from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
-from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction
+from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction, SidebarSection
 from chat.notify import message_url, notification_for, record_message, record_reaction, unread_count
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
@@ -304,8 +304,12 @@ async def sidebar_conversations(member: Member, kind: str, only: int | None = No
         .annotate(n=Count("id"))
         .values("n")
     )
-    notify = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("notify")[:1]
-    qs = qs.annotate(mention_count=Coalesce(Subquery(mentions), 0), notify=Subquery(notify))
+    membership = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member)
+    qs = qs.annotate(
+        mention_count=Coalesce(Subquery(mentions), 0),
+        notify=Subquery(membership.values("notify")[:1]),
+        section_id=Subquery(membership.values("section_id")[:1]),
+    )
     if only is not None:
         qs = qs.filter(pk=only)
     if kind == Conversation.Kind.CHANNEL:
@@ -357,6 +361,26 @@ async def attach_unread_counts(dms: list[Conversation], member: Member) -> None:
         by_id[row["conversation"]].unread_count = row["n"]
 
 
+async def sidebar_groups(member: Member, channels: list[Conversation], dms: list[Conversation]) -> dict:
+    """
+    Split the Home sidebar into the member's own sections (`sections`, each with `items`:
+    its channels by name, then its DMs by recency) and the default Channels and Direct
+    messages (`home_channels`, `home_dms`).
+    """
+    sections = [s async for s in SidebarSection.objects.filter(member=member)]
+    by_id = {s.pk: s for s in sections}
+    for section in sections:
+        section.items = []
+    home_channels, home_dms = [], []
+    for c in [*channels, *dms]:
+        section = by_id.get(c.section_id)
+        if section is not None:
+            section.items.append(c)
+        else:
+            (home_channels if c.is_channel else home_dms).append(c)
+    return {"sections": sections, "home_channels": home_channels, "home_dms": home_dms}
+
+
 async def rail_counts(member: Member) -> dict:
     """The rail's badges: unread activity, and DMs with unread messages."""
     dms = await sidebar_conversations(member, Conversation.Kind.DM)
@@ -390,7 +414,9 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         tab = "home"  # The DMs tab only lists DMs; opening a channel goes back to Home.
         await request.session.aset(SIDEBAR_TAB_KEY, tab)
     dms = await sidebar_conversations(request.member, Conversation.Kind.DM)
+    channels = await sidebar_conversations(request.member, Conversation.Kind.CHANNEL)
     return {
+        **await sidebar_groups(request.member, channels, dms),
         "sidebar_tab": tab,
         "activity": await activity_feed(request.member) if tab == "activity" else [],
         "activity_filters": [("all", "All"), ("mention", "Mentions"), ("reply", "Threads"), ("reaction", "Reactions")],
@@ -399,7 +425,7 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         "workspace": request.workspace,
         "member": request.member,
         "workspaces": await user_workspaces(await request.auser()),
-        "channels": await sidebar_conversations(request.member, Conversation.Kind.CHANNEL),
+        "channels": channels,
         "dms": dms,
         "current": current,
         "client_id": secrets.token_urlsafe(9),
@@ -1082,10 +1108,154 @@ async def notify_view(request: WorkspaceRequest, conversation_id: str) -> HttpRe
         "member": request.member,
         "notify_choices": ConversationMember.Notify.choices,
     }
-    html = render_to_string("chat/conversation.html#notify_menu", context, request)
+    # From the header's bell menu, the menu itself is the target. From a right-click menu, it's
+    # only updated (out of band) if that channel is the one open.
+    from_menu = request.POST.get("from") == "menu"
+    current = await current_conversation(request)
+    html = ""
+    if not from_menu or (current and current.pk == conversation.pk):
+        html += render_to_string("chat/conversation.html#notify_menu", {**context, "oob": from_menu}, request)
     if await request.session.aget(SIDEBAR_TAB_KEY, "home") == "home":  # Only Home lists channels.
-        html += await render_sidebar_channel(request, request.member, conversation, conversation)
+        html += await render_sidebar_channel(request, request.member, conversation, current)
     return HttpResponse(html)
+
+
+# Sidebar sections ----------------------------------------------------------------------------
+
+
+async def current_conversation(request: WorkspaceRequest) -> Conversation | None:
+    """The conversation open on the page making an htmx request, from HX-Current-URL."""
+    url = request.htmx.current_url_abs_path or ""
+    parts = [p for p in url.split("?")[0].split("/") if p]
+    if len(parts) >= 3 and parts[0] == "w":
+        return await Conversation.objects.filter(workspace=request.workspace, public_id=parts[2]).afirst()
+    return None
+
+
+async def home_nav_response(request: WorkspaceRequest) -> HttpResponse:
+    return HttpResponse(await render_home_nav(request, request.member, await current_conversation(request)))
+
+
+@workspace_view
+async def section_form(request: WorkspaceRequest, section_id: int | None = None) -> HttpResponse:
+    """
+    Modal (htmx only): create a section, or rename `section_id`. Saving replaces the sidebar
+    out of band and closes the modal.
+    """
+    if not request.htmx:
+        return redirect(request.workspace)
+    section = None
+    if section_id is not None:
+        section = await SidebarSection.objects.filter(pk=section_id, member=request.member).afirst()
+        if section is None:
+            raise Http404
+    error = ""
+    name = request.POST.get("name", section.name if section else "").strip()
+    if request.method == "POST":
+        if not name or len(name) > 80:
+            error = "Give the section a name of up to 80 characters."
+        else:
+            if section is None:
+                count = await SidebarSection.objects.filter(member=request.member).acount()
+                await SidebarSection.objects.acreate(member=request.member, name=name, position=count)
+            else:
+                section.name = name
+                await section.asave(update_fields=["name"])
+            nav = await render_home_nav(request, request.member, await current_conversation(request), oob=True)
+            return trigger_client_event(HttpResponse(nav), "tether:close-modal")
+    template = "chat/section_form.html#form" if request.method == "POST" else "chat/section_form.html"
+    return render(request, template, {"workspace": request.workspace, "section": section, "name": name, "error": error})
+
+
+@require_POST
+@workspace_view
+async def section_action(request: WorkspaceRequest, section_id: int) -> HttpResponse:
+    """`action`: up, down or delete (its conversations go back to Channels and Direct messages)."""
+    sections = [s async for s in SidebarSection.objects.filter(member=request.member)]
+    index = next((i for i, s in enumerate(sections) if s.pk == section_id), None)
+    if index is None:
+        raise Http404
+    action = request.POST.get("action")
+    if action == "delete":
+        await sections.pop(index).adelete()
+    elif action in ("up", "down"):
+        other = index - 1 if action == "up" else index + 1
+        if 0 <= other < len(sections):
+            sections[index], sections[other] = sections[other], sections[index]
+    else:
+        return HttpResponseBadRequest("Unknown action.")
+    for position, section in enumerate(sections):
+        if section.position != position:
+            section.position = position
+            await section.asave(update_fields=["position"])
+    return await home_nav_response(request)
+
+
+@require_POST
+@workspace_view
+async def move_to_section(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Put a conversation in one of the member's sections (`section`), or back in its default (empty)."""
+    conversation = await get_conversation(request, conversation_id)
+    section = None
+    if raw := request.POST.get("section"):
+        try:
+            section = await SidebarSection.objects.filter(pk=int(raw), member=request.member).afirst()
+        except ValueError:
+            section = None
+        if section is None:
+            return HttpResponseBadRequest("Unknown section.")
+    updated = await ConversationMember.objects.filter(conversation=conversation, member=request.member).aupdate(section=section)
+    if not updated:
+        return HttpResponseForbidden("It's not in your sidebar.")
+    return await home_nav_response(request)
+
+
+# Right-click menus ---------------------------------------------------------------------------
+# tether.js fetches these when you right-click a [data-context-menu] element and shows them at
+# the pointer (chat/menus.html). They're built on the server so they follow permissions.
+
+
+@workspace_view
+async def conversation_menu(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """A sidebar channel's or DM's menu (htmx only)."""
+    if not request.htmx:
+        raise Http404
+    conversation = await get_conversation(request, conversation_id)
+    membership = await ConversationMember.objects.filter(conversation=conversation, member=request.member).afirst()
+    conversation.notify = membership.notify if membership else None
+    context = {
+        "workspace": request.workspace,
+        "member": request.member,
+        "conversation": conversation,
+        "membership": membership,
+        "sections": [s async for s in SidebarSection.objects.filter(member=request.member)],
+        "notify_choices": ConversationMember.Notify.choices,
+        "link": request.build_absolute_uri(conversation.get_absolute_url()),
+        "can_leave": conversation.is_channel
+        and membership is not None
+        and conversation.name != GENERAL_CHANNEL
+        and not (conversation.is_private and await conversation.memberships.acount() <= 1),
+    }
+    return render(request, "chat/menus.html#conversation", context)
+
+
+@workspace_view
+async def message_menu(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+    """A message's menu (htmx only)."""
+    if not request.htmx:
+        raise Http404
+    conversation = await get_conversation(request, conversation_id)
+    message = await decorate_one(await get_message(conversation, message_id))
+    context = {
+        "workspace": request.workspace,
+        "member": request.member,
+        "conversation": conversation,
+        "message": message,
+        "link": request.build_absolute_uri(message_url(message, conversation)),
+        "text": markdown_preview(message.body, message.mention_map) if not message.deleted_at else "",
+        "writable": conversation.is_member and not conversation.archived_at and not message.deleted_at,
+    }
+    return render(request, "chat/menus.html#message", context)
 
 
 # Quick switcher ------------------------------------------------------------------------------
@@ -1288,17 +1458,26 @@ async def render_dm_lists(request, viewer: Member, open_conversation, *, panel_o
     tether.js drops the other). Whole lists, because they re-sort by activity and a DM may be
     new to the viewer.
     """
-    context = {
-        "workspace": request.workspace,
-        "dms": await sidebar_conversations(viewer, Conversation.Kind.DM),
-        "current": open_conversation,
-        "member": viewer,
-        "oob": True,
-    }
+    dms = await sidebar_conversations(viewer, Conversation.Kind.DM)
+    context = {"workspace": request.workspace, "dms": dms, "current": open_conversation, "member": viewer, "oob": True}
     html = render_to_string("chat/shell.html#dm_panel", context, request)
     if not panel_only:
-        html += render_to_string("chat/shell.html#dm_list", context, request)
+        html += await render_home_nav(request, viewer, open_conversation, dms=dms, oob=True)
     return html
+
+
+async def render_home_nav(request, viewer: Member, current, *, dms=None, oob: bool = False) -> str:
+    """The whole Home sidebar (#sidebar-nav): sections, channels and DMs."""
+    dms = dms if dms is not None else await sidebar_conversations(viewer, Conversation.Kind.DM)
+    channels = await sidebar_conversations(viewer, Conversation.Kind.CHANNEL)
+    context = {
+        "workspace": request.workspace,
+        "member": viewer,
+        "current": current,
+        "oob": oob,
+        **await sidebar_groups(viewer, channels, dms),
+    }
+    return render_to_string("chat/shell.html#home_nav", context, request)
 
 
 async def render_summary(request, parent_id: int, conversation: Conversation, viewer: Member) -> str:

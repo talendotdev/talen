@@ -23,7 +23,7 @@
         {% endpartialdef %}
         {% if conversation.is_member %}
             {% partialdef notify_menu inline %}
-                <details id="notify-menu" class="relative" data-menu>
+                <details id="notify-menu" class="relative" data-menu {% if oob %}hx-swap-oob="true"{% endif %}>
                     <summary class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Notifications: {{ conversation.notify_label }}" aria-label="Notification preferences">
                         {% if conversation.notify == "mute" %}<c-bell muted="true" />{% else %}<c-bell />{% endif %}
                     </summary>

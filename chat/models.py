@@ -92,6 +92,20 @@ class Conversation(models.Model):
         return reverse("chat:conversation", kwargs={"slug": self.workspace.slug, "conversation_id": self.public_id})
 
 
+class SidebarSection(models.Model):
+    """A member's own sidebar section (Slack's custom sections), holding channels and DMs."""
+
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="sidebar_sections")
+    name = models.CharField(max_length=80)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class ConversationMember(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="memberships")
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="conversation_memberships")
@@ -105,6 +119,8 @@ class ConversationMember(models.Model):
     # What this member hears about from this conversation (chat.notify). Only meaningful for
     # channels: DMs always notify.
     notify = models.CharField(max_length=10, choices=Notify.choices, default=Notify.MENTIONS)
+    # The member's custom sidebar section for it. None: the default Channels or Direct messages.
+    section = models.ForeignKey(SidebarSection, on_delete=models.SET_NULL, null=True, blank=True, related_name="memberships")
 
     class Meta:
         constraints = [

@@ -1,0 +1,9 @@
+{% comment %}A menu item that opens a submenu on hover or focus (chat/menus.html). The slot is the submenu's items.{% endcomment %}
+<c-vars label />
+<div class="group/sub relative" data-submenu>
+    <button type="button" role="menuitem" aria-haspopup="menu" class="flex w-full outline-none items-center gap-2 px-4 py-1.5 text-left text-[15px] group-hover/sub:bg-link group-hover/sub:text-white group-focus-within/sub:bg-link group-focus-within/sub:text-white">
+        <span class="flex-1">{{ label }}</span>
+        <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+    </button>
+    <div role="menu" class="absolute top-0 left-full z-10 -mt-2 hidden w-64 rounded-lg border border-line bg-raised py-2 text-fg shadow-2xl group-focus-within/sub:block group-hover/sub:block" data-submenu-panel>{{ slot }}</div>
+</div>

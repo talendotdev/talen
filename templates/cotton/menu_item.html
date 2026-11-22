@@ -1,0 +1,7 @@
+{% comment %}
+An item in a menu (right-click menus, chat/menus.html): <c-menu-item hx-post="…">Label</c-menu-item>.
+`href` makes it a link; `danger` colours it red. Other attributes (hx-*, data-*) pass through.
+{% endcomment %}
+<c-vars href="" danger="" class="" />
+{% if href %}<a href="{{ href }}"{% else %}<button type="button"{% endif %} role="menuitem" {{ attrs }}
+    class="flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] outline-none {% if danger %}text-danger hover:bg-danger hover:text-white focus:bg-danger focus:text-white{% else %}hover:bg-link hover:text-white focus:bg-link focus:text-white{% endif %} {{ class }}">{{ slot }}{% if href %}</a>{% else %}</button>{% endif %}
