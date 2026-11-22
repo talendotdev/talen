@@ -455,6 +455,69 @@ document.addEventListener("click", (event) => {
   history.pushState({}, "", button.dataset.closeThread);
 });
 
+// Activity tab: the filter chips (All, Mentions, Threads, Reactions) hide other kinds.
+document.addEventListener("click", (event) => {
+  const chip = event.target.closest?.("[data-activity-filter]");
+  if (!chip) return;
+  for (const other of chip.parentElement.children) other.setAttribute("aria-pressed", String(other === chip));
+  applyActivityFilter();
+});
+function applyActivityFilter() {
+  const kind = document.querySelector("[data-activity-filter][aria-pressed=true]")?.dataset.activityFilter ?? "all";
+  for (const item of document.querySelectorAll("#activity-list [data-activity-kind]")) {
+    item.hidden = kind !== "all" && item.dataset.activityKind !== kind;
+  }
+}
+htmx.onLoad((root) => root.querySelector?.("#activity-list") && applyActivityFilter());
+document.addEventListener("htmx:oobAfterSwap", (event) => event.detail.target?.id === "activity-list" && applyActivityFilter());
+
+// Jumping to a message (from Activity or a notification): ?message=<id> or ?reply=<id> marks
+// it data-highlight. Scroll it into view and flash it.
+htmx.onLoad((root) => {
+  const target = root.querySelector?.("[data-highlight]");
+  if (!target) return;
+  requestAnimationFrame(() => target.scrollIntoView({ block: "center" }));
+  target.classList.add("highlight-flash");
+});
+
+// Desktop notifications ------------------------------------------------------------------------
+// The live stream sends `notify` events (chat.notify.notification_for) as JSON. Show them when
+// the page isn't in front, if the browser allows it and Preferences hasn't turned them off.
+
+document.addEventListener("htmx:sseBeforeMessage", (event) => {
+  if (event.detail.type !== "notify") return;
+  event.preventDefault();
+  if (!("Notification" in window) || Notification.permission !== "granted" || !store.get("notifications", true)) return;
+  if (document.visibilityState === "visible" && document.hasFocus()) return;
+  const note = JSON.parse(event.detail.data);
+  const notification = new Notification(note.title, { body: note.body, tag: note.tag });
+  notification.onclick = () => {
+    window.focus();
+    location.href = note.url;
+    notification.close();
+  };
+});
+
+// Preferences: show the state that matches the browser's permission ([data-notify-state]).
+function syncNotificationSettings(root = document) {
+  const box = root.querySelector?.("[data-notification-settings]");
+  if (!box) return;
+  const state = "Notification" in window ? Notification.permission : "unsupported";
+  for (const part of box.querySelectorAll("[data-notify-state]")) part.hidden = part.dataset.notifyState !== state;
+  const toggle = box.querySelector("input[data-notify-toggle]");
+  if (toggle) toggle.checked = store.get("notifications", true);
+}
+htmx.onLoad(syncNotificationSettings);
+document.addEventListener("click", async (event) => {
+  if (!event.target.closest?.("[data-notify-request]")) return;
+  await Notification.requestPermission();
+  syncNotificationSettings();
+});
+document.addEventListener("change", (event) => {
+  const toggle = event.target.closest?.("input[data-notify-toggle]");
+  if (toggle) store.set("notifications", toggle.checked);
+});
+
 // Live updates ---------------------------------------------------------------------------------
 
 // After the event stream reconnects, fetch messages posted while it was down. Edits and

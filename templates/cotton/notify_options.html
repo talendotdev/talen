@@ -1,0 +1,17 @@
+{% comment %}
+A channel's notification choices (chat.views.notify_view), as in Slack's "Notify you about…" menu.
+Used in the channel header's bell menu and the sidebar's right-click menu.
+{% endcomment %}
+<c-vars conversation />
+{% for value, label in notify_choices %}
+    <button type="button" hx-post="{% url 'chat:notify' workspace.slug conversation.public_id %}" hx-vals='{"level": "{{ value }}"}'
+        hx-target="#notify-menu" hx-swap="outerHTML" aria-pressed="{% if conversation.notify == value %}true{% else %}false{% endif %}"
+        class="group/opt flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-link hover:text-white aria-pressed:text-link aria-pressed:hover:text-white">
+        <span class="w-4 shrink-0 pt-0.5 text-sm">{% if conversation.notify == value %}✓{% endif %}</span>
+        {% if value == "mute" %}<c-bell muted="true" class="mt-0.5 size-5 shrink-0" />{% else %}<c-bell class="mt-0.5 size-5 shrink-0" />{% endif %}
+        <span class="min-w-0">
+            <span class="block text-[15px] font-bold">{{ label }}</span>
+            <span class="block text-[13px] opacity-80">{% if value == "all" %}Messages and threads you follow{% elif value == "mentions" %}@you, @channel, @here, and replies to your threads{% else %}Only badge the channel when someone @mentions you{% endif %}</span>
+        </span>
+    </button>
+{% endfor %}

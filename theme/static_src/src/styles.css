@@ -188,6 +188,13 @@
   }
 }
 
+/* A message jumped to from Activity or a notification (tether.js). */
+@keyframes highlight-flash {
+  from { background-color: rgb(242 199 68 / 0.35); }
+  to { background-color: transparent; }
+}
+.highlight-flash { animation: highlight-flash 3s ease-out; }
+
 /* Mentions, in messages and in the editor (chat/markdown.py, theme/static/js/editor.js). */
 @layer components {
   .mention {

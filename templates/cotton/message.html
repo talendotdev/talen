@@ -9,7 +9,7 @@ previous author's messages hides the avatar and name and shows the time on hover
 for the copy of the parent at the top of the thread pane.
 {% endcomment %}
 <c-vars message conversation viewer editing="" oob="" in_thread="" readonly="" />
-<article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}
+<article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} {% if message.pk == highlight and not readonly %}data-highlight{% endif %}
     class="group relative flex gap-2 px-5 {% if editing %}bg-highlight{% elif message|mentions:viewer and message.author_id != viewer.pk %}border-l-2 border-[#f2c744] bg-[#f2c744]/10 pl-[18px]{% elif not readonly %}hover:bg-hover has-[details[open]]:bg-hover{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-1{% endif %}">
     <div class="w-9 shrink-0">
         {% if message.continues %}

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import secrets
 import zoneinfo
 
@@ -27,7 +28,8 @@ from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageFor
 from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
-from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
+from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction
+from chat.notify import message_url, notification_for, record_message, record_reaction, unread_count
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
@@ -117,6 +119,32 @@ async def load_page(conversation: Conversation, before_id: int | None = None) ->
     page = rows[:PAGE_SIZE][::-1]
     await attach_details(page)
     return list(decorate(page, previous=rows[PAGE_SIZE] if has_more else None)), has_more
+
+
+JUMP_CONTEXT = 10
+JUMP_LIMIT = 500
+
+
+async def load_page_around(conversation: Conversation, message_id: int) -> tuple[list[Message], bool]:
+    """
+    A page that includes `message_id` (to jump to it from Activity or a link): a few messages
+    before it and everything after, up to JUMP_LIMIT. Falls back to the latest page.
+    """
+    older = [m async for m in top_level(conversation).filter(id__lt=message_id).order_by("-id")[: JUMP_CONTEXT + 1]]
+    if await top_level(conversation).filter(id__gte=message_id).acount() <= PAGE_SIZE - JUMP_CONTEXT:
+        return await load_page(conversation)
+    has_more = len(older) > JUMP_CONTEXT
+    start = older[JUMP_CONTEXT - 1].id if has_more else (older[-1].id if older else message_id)
+    page = [m async for m in top_level(conversation).filter(id__gte=start).order_by("id")[:JUMP_LIMIT]]
+    await attach_details(page)
+    return list(decorate(page, previous=older[JUMP_CONTEXT] if has_more else None)), has_more
+
+
+def int_param(request, name: str) -> int | None:
+    try:
+        return int(request.GET[name])
+    except (KeyError, ValueError):
+        return None
 
 
 async def load_after(conversation: Conversation, after_id: int) -> list[Message]:
@@ -231,17 +259,27 @@ async def attach_reactions(messages: list[Message]) -> None:
         group["label"] = f"{', '.join(group['names'])} reacted with {group['emoji']}"
 
 
-async def mark_read(member: Member, conversation: Conversation) -> None:
-    await ConversationMember.objects.filter(conversation=conversation, member=member).aupdate(
-        last_read_at=timezone.now()
-    )
-
-
-async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]:
+async def mark_read(member: Member, conversation: Conversation, *, thread: Message | None = None) -> None:
     """
-    The member's channels (by name) or DMs (most recent first), each with `unread`:
-    someone else posted a top-level message since the member last read it. DMs also get
-    `latest`, `latest_body` and `latest_author` (an id) for the DMs tab.
+    Opening a conversation reads it, and the mentions in its main list. Opening a thread
+    (`thread`) reads the mentions and replies in it.
+    """
+    now = timezone.now()
+    activity = Activity.objects.filter(recipient=member, conversation=conversation, read_at=None)
+    if thread is not None:
+        await activity.filter(Q(message=thread) | Q(message__parent=thread)).exclude(kind=Activity.Kind.REACTION).aupdate(read_at=now)
+        return
+    await ConversationMember.objects.filter(conversation=conversation, member=member).aupdate(last_read_at=now)
+    await activity.filter(kind=Activity.Kind.MENTION, message__parent=None).aupdate(read_at=now)
+
+
+async def sidebar_conversations(member: Member, kind: str, only: int | None = None) -> list[Conversation]:
+    """
+    The member's channels (by name) or DMs (most recent first), each with `unread`
+    (someone else posted a top-level message since the member last read it; never for muted
+    channels), `muted`, `notify` and `mention_count` (unread mentions, for the badge). DMs also
+    get `unread_count` for their badge, and `latest`, `latest_body`, `latest_author` (an id)
+    and `latest_preview` for the DMs tab. `only` limits it to one conversation.
     """
     messages = Message.objects.filter(conversation=OuterRef("pk"), parent=None, deleted_at=None).order_by("-created_at")
     last_read = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("last_read_at")[:1]
@@ -260,6 +298,16 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
             latest_body=Subquery(messages.values("body")[:1]),
             latest_author=Subquery(messages.values("author_id")[:1]),
         )
+    mentions = (
+        Activity.objects.filter(recipient=member, conversation=OuterRef("pk"), kind=Activity.Kind.MENTION, read_at=None)
+        .values("conversation")
+        .annotate(n=Count("id"))
+        .values("n")
+    )
+    notify = ConversationMember.objects.filter(conversation=OuterRef("pk"), member=member).values("notify")[:1]
+    qs = qs.annotate(mention_count=Coalesce(Subquery(mentions), 0), notify=Subquery(notify))
+    if only is not None:
+        qs = qs.filter(pk=only)
     if kind == Conversation.Kind.CHANNEL:
         qs = qs.order_by("name")
     else:
@@ -267,14 +315,52 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
         qs = qs.order_by(Coalesce("latest", "created_at").desc())
     conversations = [c async for c in qs]
     for c in conversations:
-        c.unread = c.latest_from_others is not None and (c.last_read is None or c.latest_from_others > c.last_read)
+        c.muted = c.notify == ConversationMember.Notify.MUTE and c.is_channel
+        c.unread = (
+            not c.muted
+            and c.latest_from_others is not None
+            and (c.last_read is None or c.latest_from_others > c.last_read)
+        )
     await attach_partners(conversations, member)
+    if kind == Conversation.Kind.DM:
+        await attach_unread_counts(conversations, member)
     if kind == Conversation.Kind.DM:
         bodies = [c.latest_body for c in conversations if c.latest_body]
         names = await mention_members(bodies, {c.pk for c in conversations})
         for c in conversations:
             c.latest_preview = markdown_preview(c.latest_body, names) if c.latest_body else ""
     return conversations
+
+
+async def attach_unread_counts(dms: list[Conversation], member: Member) -> None:
+    """Set `unread_count` on DMs: top-level messages from the other person since the member last read it."""
+    for c in dms:
+        c.unread_count = 0
+    unread = [c for c in dms if c.unread]
+    if not unread:
+        return
+    counts = (
+        Message.objects.filter(
+            Q(conversation__memberships__last_read_at__isnull=True)
+            | Q(created_at__gt=F("conversation__memberships__last_read_at")),
+            conversation__in=[c.pk for c in unread],
+            conversation__memberships__member=member,
+            parent=None,
+            deleted_at=None,
+        )
+        .exclude(author=member)
+        .values("conversation")
+        .annotate(n=Count("id"))
+    )
+    by_id = {c.pk: c for c in unread}
+    async for row in counts:
+        by_id[row["conversation"]].unread_count = row["n"]
+
+
+async def rail_counts(member: Member) -> dict:
+    """The rail's badges: unread activity, and DMs with unread messages."""
+    dms = await sidebar_conversations(member, Conversation.Kind.DM)
+    return {"activity_unread": await unread_count(member), "dms_unread": sum(1 for d in dms if d.unread)}
 
 
 async def remember_timezone(request: WorkspaceRequest) -> None:
@@ -292,29 +378,35 @@ async def remember_timezone(request: WorkspaceRequest) -> None:
 
 
 SIDEBAR_TAB_KEY = "sidebar_tab"
-SIDEBAR_TABS = ("home", "dms")
+SIDEBAR_TABS = ("home", "dms", "activity")
+ACTIVITY_SHOWN = 50
 
 
 async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
     """Context for chat/shell.html: the rail, sidebar, workspace switcher and live connection."""
     await remember_timezone(request)
     tab = await request.session.aget(SIDEBAR_TAB_KEY, "home")
-    if current is not None and current.is_channel:
+    if tab == "dms" and current is not None and current.is_channel:
         tab = "home"  # The DMs tab only lists DMs; opening a channel goes back to Home.
         await request.session.aset(SIDEBAR_TAB_KEY, tab)
+    dms = await sidebar_conversations(request.member, Conversation.Kind.DM)
     return {
         "sidebar_tab": tab,
+        "activity": await activity_feed(request.member) if tab == "activity" else [],
+        "activity_filters": [("all", "All"), ("mention", "Mentions"), ("reply", "Threads"), ("reaction", "Reactions")],
+        "activity_unread": await unread_count(request.member),
+        "dms_unread": sum(1 for d in dms if d.unread),
         "workspace": request.workspace,
         "member": request.member,
         "workspaces": await user_workspaces(await request.auser()),
         "channels": await sidebar_conversations(request.member, Conversation.Kind.CHANNEL),
-        "dms": await sidebar_conversations(request.member, Conversation.Kind.DM),
+        "dms": dms,
         "current": current,
         "client_id": secrets.token_urlsafe(9),
     }
 
 
-def publish(request: WorkspaceRequest, kind: str, message: Message) -> None:
+def publish(request: WorkspaceRequest, kind: str, message: Message, activity_for: frozenset[int] = frozenset()) -> None:
     hub.publish(
         request.workspace.pk,
         Event(
@@ -323,8 +415,25 @@ def publish(request: WorkspaceRequest, kind: str, message: Message) -> None:
             message.pk,
             origin=request.headers.get(CLIENT_HEADER),
             parent_id=message.parent_id,
+            activity_for=activity_for,
         ),
     )
+
+
+async def activity_feed(member: Member) -> list[Activity]:
+    """The member's latest activity, with what the Activity tab shows loaded."""
+    items = [
+        a
+        async for a in Activity.objects.filter(recipient=member)
+        .select_related("actor", "message", "conversation__workspace")
+        .order_by("-id")[:ACTIVITY_SHOWN]
+    ]
+    await attach_partners([a.conversation for a in items], member)
+    names = await mention_members([a.message.body for a in items], {a.conversation_id for a in items})
+    for a in items:
+        a.preview = markdown_preview(a.message.body, names)
+        a.url = message_url(a.message, a.conversation)
+    return items
 
 
 # Pages ---------------------------------------------------------------------------------------
@@ -365,12 +474,26 @@ async def conversation_view(
     thread = await get_message(conversation, thread_id, top_level_only=True) if thread_id else None
     await request.session.aset(last_conversation_key(request.workspace.pk), conversation.pk)
     await mark_read(request.member, conversation)
-    messages, has_more = await load_page(conversation)
+    if thread:
+        await mark_read(request.member, conversation, thread=thread)
+    highlight = int_param(request, "reply" if thread else "message")
+    if highlight and not thread:
+        messages, has_more = await load_page_around(conversation, highlight)
+    else:
+        messages, has_more = await load_page(conversation)
+    conversation.notify = (
+        await ConversationMember.objects.filter(conversation=conversation, member=request.member)
+        .values_list("notify", flat=True)
+        .afirst()
+    )
+    conversation.notify_label = ConversationMember.Notify(conversation.notify).label if conversation.notify else ""
     context = await shell_context(request, current=conversation)
     context.update(
         conversation=conversation,
         messages=messages,
         has_more=has_more,
+        highlight=highlight,
+        notify_choices=ConversationMember.Notify.choices,
         member_count=await conversation.memberships.acount(),
         header_members=[
             cm.member
@@ -398,7 +521,13 @@ async def thread_view(request: WorkspaceRequest, conversation_id: str, message_i
         return await conversation_view.__wrapped__(request, conversation_id, thread_id=message_id)
     conversation = await get_conversation(request, conversation_id)
     parent = await get_message(conversation, message_id, top_level_only=True)
-    context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
+    await mark_read(request.member, conversation, thread=parent)
+    context = {
+        "workspace": request.workspace,
+        "conversation": conversation,
+        "member": request.member,
+        "highlight": int_param(request, "reply"),
+    }
     return render(request, "chat/thread.html#pane", {**context, **await thread_context(parent)})
 
 
@@ -419,7 +548,7 @@ async def reply_view(request: WorkspaceRequest, conversation_id: str, message_id
         conversation=conversation, author=request.member, body=form.cleaned_data["body"], parent=parent
     )
     reply.conversation = conversation
-    publish(request, "message.created", reply)
+    publish(request, "message.created", reply, await record_message(reply, conversation))
     await decorate_one(reply)
     await decorate_one(parent)
     context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
@@ -461,7 +590,7 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
     )
     message.conversation = conversation
     await mark_read(request.member, conversation)
-    publish(request, "message.created", message)
+    publish(request, "message.created", message, await record_message(message, conversation))
     await decorate_one(message)
     response = render(request, "chat/conversation.html#message_list", {**context, "messages": [message]})
     if not conversation.is_channel and await request.session.aget(SIDEBAR_TAB_KEY) == "dms":
@@ -824,12 +953,15 @@ async def react_view(request: WorkspaceRequest, conversation_id: str, message_id
     if not is_emoji(emoji):
         return HttpResponseBadRequest("Unsupported emoji.")
     removed, _ = await Reaction.objects.filter(message=message, member=request.member, emoji=emoji).adelete()
+    added = False
     if not removed:
         try:
             await Reaction.objects.acreate(message=message, member=request.member, emoji=emoji)
+            added = True
         except IntegrityError:
             pass  # A double click raced with itself; the reaction exists either way.
-    publish(request, "reaction.changed", message)
+    activity_for = await record_reaction(message, request.member, emoji, added) if removed or added else frozenset()
+    publish(request, "reaction.changed", message, activity_for)
     await attach_reactions([message])
     return render(
         request,
@@ -895,6 +1027,67 @@ async def mention_candidates(request: WorkspaceRequest) -> HttpResponse:
     return JsonResponse(members, safe=False)
 
 
+# Activity ------------------------------------------------------------------------------------
+
+
+@workspace_view
+async def activity_home(request: WorkspaceRequest) -> HttpResponse:
+    """The rail's Activity tab: the sidebar lists activity, the main pane keeps the last conversation."""
+    await request.session.aset(SIDEBAR_TAB_KEY, "activity")
+    return await workspace_home.__wrapped__(request)
+
+
+@workspace_view
+async def activity_open(request: WorkspaceRequest, activity_id: int) -> HttpResponse:
+    """Mark one activity read and jump to its message."""
+    activity = (
+        await Activity.objects.select_related("message", "conversation__workspace")
+        .filter(pk=activity_id, recipient=request.member)
+        .afirst()
+    )
+    if activity is None:
+        raise Http404
+    if activity.read_at is None:
+        activity.read_at = timezone.now()
+        await activity.asave(update_fields=["read_at"])
+    return redirect(message_url(activity.message, activity.conversation))
+
+
+@require_POST
+@workspace_view
+async def activity_read_all(request: WorkspaceRequest) -> HttpResponse:
+    await Activity.objects.filter(recipient=request.member, read_at=None).aupdate(read_at=timezone.now())
+    context = {"workspace": request.workspace, "member": request.member, "activity": await activity_feed(request.member)}
+    html = render_to_string("chat/shell.html#activity_list", context, request)
+    html += render_to_string("chat/shell.html#rail_badges", {**context, "oob": True, **await rail_counts(request.member)}, request)
+    return HttpResponse(html)
+
+
+@require_POST
+@workspace_view
+async def notify_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """Set the member's notification preference for a channel (`level`: all, mentions or mute)."""
+    conversation = await get_conversation(request, conversation_id)
+    level = request.POST.get("level", "")
+    if level not in ConversationMember.Notify.values or not conversation.is_channel:
+        return HttpResponseBadRequest("Unknown notification level.")
+    updated = await ConversationMember.objects.filter(conversation=conversation, member=request.member).aupdate(notify=level)
+    if not updated:
+        return HttpResponseForbidden("Join the channel first.")
+    conversation.notify = level
+    conversation.notify_label = ConversationMember.Notify(level).label
+    context = {
+        "workspace": request.workspace,
+        "conversation": conversation,
+        "member": request.member,
+        "notify_choices": ConversationMember.Notify.choices,
+    }
+    html = render_to_string("chat/conversation.html#notify_menu", context, request)
+    if await request.session.aget(SIDEBAR_TAB_KEY, "home") == "home":  # Only Home lists channels.
+        html += await render_sidebar_channel(request, request.member, conversation, conversation)
+    return HttpResponse(html)
+
+
 # Quick switcher ------------------------------------------------------------------------------
 
 
@@ -952,7 +1145,7 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
     tz = timezone.get_current_timezone()
 
     async def stream():
-        with hub.subscribe(request.workspace.pk) as queue:
+        with hub.subscribe(request.workspace.pk, viewer.pk) as queue:
             yield ": connected\n\n"
             while True:
                 try:
@@ -964,8 +1157,11 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
                     continue
                 with timezone.override(tz):
                     html = await render_event(request, event, viewer, open_conversation)
-                if html:
-                    yield sse_message("oob", html)
+                    extras, note = await render_extras(request, event, viewer, open_conversation)
+                if html + extras:
+                    yield sse_message("oob", html + extras)
+                if note:
+                    yield sse_message("notify", json.dumps(note))
 
     response = StreamingHttpResponse(stream(), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"
@@ -1033,14 +1229,57 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         return ""
     if not conversation.is_channel:
         return await render_dm_lists(request, viewer, open_conversation)
-    if message.author_id == viewer.pk:
+    if message.author_id == viewer.pk or viewer.pk in event.activity_for:
+        return ""  # Activity re-renders the entry with its badge (render_extras).
+    return await render_sidebar_channel(request, viewer, conversation, open_conversation)
+
+
+async def render_sidebar_channel(request, viewer: Member, conversation: Conversation, open_conversation) -> str:
+    """The viewer's sidebar entry for a channel, out of band (unread state, mention badge)."""
+    channels = await sidebar_conversations(viewer, Conversation.Kind.CHANNEL, only=conversation.pk)
+    if not channels:
         return ""
-    conversation.unread = True
     return render_to_string(
         "chat/shell.html#sidebar_channel",
-        {"channel": conversation, "current": open_conversation, "oob": True},
+        {"channel": channels[0], "current": open_conversation, "oob": True},
         request,
     )
+
+
+async def render_extras(request, event: Event, viewer: Member, open_conversation) -> tuple[str, dict | None]:
+    """
+    What a new message or reaction changes for this viewer beyond the conversation itself:
+    the rail's badges, the sidebar entry's mention badge, the Activity tab's list (each out of
+    band, dropped by tether.js when not on the page), and a desktop notification.
+    """
+    if event.kind not in ("message.created", "reaction.changed"):
+        return "", None
+    message = await Message.objects.select_related("author", "conversation__workspace").filter(pk=event.message_id).afirst()
+    if message is None:
+        return "", None
+    conversation = message.conversation
+    got_activity = viewer.pk in event.activity_for
+    their_dm = (
+        event.kind == "message.created"
+        and not conversation.is_channel
+        and message.author_id != viewer.pk
+        and str(viewer.pk) in conversation.dm_key.split(":")
+    )
+    html = ""
+    if got_activity or their_dm:
+        context = {"workspace": request.workspace, "oob": True, **await rail_counts(viewer)}
+        html += render_to_string("chat/shell.html#rail_badges", context, request)
+    if got_activity:
+        is_open = open_conversation is not None and open_conversation.pk == conversation.pk
+        if conversation.is_channel and not (is_open and not message.parent_id):
+            html += await render_sidebar_channel(request, viewer, conversation, open_conversation)
+        html += render_to_string(
+            "chat/shell.html#activity_list",
+            {"workspace": request.workspace, "member": viewer, "activity": await activity_feed(viewer), "oob": True},
+            request,
+        )
+    note = await notification_for(event, viewer, message, conversation) if event.kind == "message.created" else None
+    return html, note
 
 
 async def render_dm_lists(request, viewer: Member, open_conversation, *, panel_only: bool = False) -> str:

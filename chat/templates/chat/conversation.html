@@ -21,6 +21,19 @@
                 {% if conversation.topic %}<p class="hidden min-w-0 truncate text-[13px] text-muted lg:block">{{ conversation.topic }}</p>{% endif %}
             </div>
         {% endpartialdef %}
+        {% if conversation.is_member %}
+            {% partialdef notify_menu inline %}
+                <details id="notify-menu" class="relative" data-menu>
+                    <summary class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" title="Notifications: {{ conversation.notify_label }}" aria-label="Notification preferences">
+                        {% if conversation.notify == "mute" %}<c-bell muted="true" />{% else %}<c-bell />{% endif %}
+                    </summary>
+                    <div class="absolute top-full right-0 z-30 mt-1 w-72 rounded-lg border border-line bg-raised py-2 shadow-2xl">
+                        <p class="px-4 pt-1 pb-2 text-[13px] text-muted">Notify you about…</p>
+                        <c-notify-options :conversation="conversation" />
+                    </div>
+                </details>
+            {% endpartialdef %}
+        {% endif %}
         <button type="button" hx-get="{% url 'chat:channel_details' workspace.slug conversation.public_id %}?tab=members" hx-target="#modal-root"
             class="flex shrink-0 items-center gap-1.5 rounded-lg border border-line py-0.5 pr-2 pl-1 text-[13px] font-bold text-muted hover:bg-hover" title="View all {{ member_count }} member{{ member_count|pluralize }}">
             <span class="flex -space-x-1">{% for m in header_members %}<c-avatar :member="m" size="xs" class="rounded ring-2 ring-app" />{% endfor %}</span>

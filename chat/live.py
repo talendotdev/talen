@@ -26,16 +26,19 @@ class Event:
     origin: str | None = None
     # Set for thread replies. Kept on the event because a deleted reply can't be looked up.
     parent_id: int | None = None
+    # Members who got Activity from this change (chat.notify), to update their badges.
+    activity_for: frozenset[int] = frozenset()
 
 
 class Hub:
     def __init__(self) -> None:
-        self._subscribers: dict[int, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[Event]]]] = defaultdict(set)
+        self._subscribers: dict[int, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[Event], int | None]]] = defaultdict(set)
 
     @contextmanager
-    def subscribe(self, workspace_id: int) -> Iterator[asyncio.Queue[Event]]:
+    def subscribe(self, workspace_id: int, member_id: int | None = None) -> Iterator[asyncio.Queue[Event]]:
+        """`member_id` marks the member online (see `online`) while the connection is open."""
         queue: asyncio.Queue[Event] = asyncio.Queue(QUEUE_SIZE)
-        entry = (asyncio.get_running_loop(), queue)
+        entry = (asyncio.get_running_loop(), queue, member_id)
         self._subscribers[workspace_id].add(entry)
         try:
             yield queue
@@ -46,8 +49,12 @@ class Hub:
 
     def publish(self, workspace_id: int, event: Event) -> None:
         """Safe to call from any thread, including sync code run through sync_to_async."""
-        for loop, queue in list(self._subscribers.get(workspace_id, ())):
+        for loop, queue, _member in list(self._subscribers.get(workspace_id, ())):
             loop.call_soon_threadsafe(_put, queue, event)
+
+    def online(self, workspace_id: int) -> set[int]:
+        """Members with a page open in the workspace: who @here reaches."""
+        return {member for _loop, _queue, member in self._subscribers.get(workspace_id, ()) if member is not None}
 
     def subscriber_count(self, workspace_id: int) -> int:
         return len(self._subscribers.get(workspace_id, ()))

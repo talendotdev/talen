@@ -95,8 +95,16 @@ class Conversation(models.Model):
 class ConversationMember(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="memberships")
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="conversation_memberships")
+    class Notify(models.TextChoices):
+        ALL = "all", "All new posts"
+        MENTIONS = "mentions", "Just mentions"
+        MUTE = "mute", "Mute and hide"
+
     joined_at = models.DateTimeField(auto_now_add=True)
     last_read_at = models.DateTimeField(null=True, blank=True)
+    # What this member hears about from this conversation (chat.notify). Only meaningful for
+    # channels: DMs always notify.
+    notify = models.CharField(max_length=10, choices=Notify.choices, default=Notify.MENTIONS)
 
     class Meta:
         constraints = [
@@ -139,4 +147,34 @@ class Reaction(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["message", "member", "emoji"], name="one_reaction_per_emoji_per_member"),
+        ]
+
+
+class Activity(models.Model):
+    """
+    Something that happened that's for one member: they were mentioned, someone replied in a
+    thread they're part of, or someone reacted to their message. The Activity tab lists these,
+    and unread mentions badge the sidebar. Created by chat.notify.
+    """
+
+    class Kind(models.TextChoices):
+        MENTION = "mention", "Mention"
+        REPLY = "reply", "Thread reply"
+        REACTION = "reaction", "Reaction"
+
+    recipient = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="activity")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="+")
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="+")
+    actor = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="+")
+    # Mentions: "channel" or "here" when it wasn't a direct mention. Reactions: the emoji.
+    detail = models.CharField(max_length=32, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["recipient", "-id"], name="activity_feed_idx"),
+            models.Index(fields=["recipient", "conversation", "read_at"], name="activity_unread_idx"),
         ]

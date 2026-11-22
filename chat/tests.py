@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from chat.display import decorate
-from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
+from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction
 from chat.live import Event, hub, sse_message
 from chat.services import get_or_create_dm
 from chat.views import PAGE_SIZE
@@ -650,7 +650,8 @@ class ReactionTests(ChatTestCase):
         response = await self.async_client.get(self.url("conversation", self.general))
         self.assertContains(response, "Scout (agent), Bob reacted with 👍")
         self.assertContains(response, "Bob reacted with 🎉")
-        self.assertNotContains(response, 'aria-pressed="true"')  # Alice reacted to neither.
+        bar = response.content.decode().split(f'id="reactions-{self.message.pk}"')[1].split("</div>")[0]
+        self.assertNotIn('aria-pressed="true"', bar)  # Alice reacted to neither.
         html = response.content.decode()
         self.assertLess(html.index("reacted with 👍"), html.index("reacted with 🎉"))  # Order of first use.
 
@@ -1034,3 +1035,155 @@ class MentionParsingTests(SimpleTestCase):
         from chat.markdown import mentioned_ids
 
         self.assertEqual(mentioned_ids("<@1> `<@2>` ```\n<@3>\n``` <!channel> <!nope>"), ({1}, {"channel"}))
+
+
+class ActivityTests(ChatTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.carol = User.objects.create_user("carol")
+        cls.carol_member = Member.objects.create(workspace=cls.workspace, kind="human", user=cls.carol, display_name="Carol")
+        for m in (cls.bob_member, cls.carol_member):
+            ConversationMember.objects.get_or_create(conversation=cls.general, member=m)
+        cls.secret = Conversation.objects.create(workspace=cls.workspace, kind="channel", name="secret", is_private=True)
+        ConversationMember.objects.create(conversation=cls.secret, member=cls.alice_member)
+
+    async def post(self, user, conversation, body, parent=None):
+        await self.async_client.aforce_login(user)
+        if parent is None:
+            url = self.url("messages", conversation)
+        else:
+            url = reverse("chat:reply", kwargs={"slug": "acme", "conversation_id": conversation.public_id, "message_id": parent.pk})
+        response = await self.async_client.post(url, {"body": body}, **HTMX)
+        self.assertEqual(response.status_code, 200)
+        return await Message.objects.alatest("id")
+
+    async def recipients(self, message, kind=None):
+        qs = Activity.objects.filter(message=message)
+        if kind:
+            qs = qs.filter(kind=kind)
+        return sorted([a.recipient_id async for a in qs])
+
+    async def test_mentions(self):
+        bob, carol = self.bob_member.pk, self.carol_member.pk
+        message = await self.post(self.alice, self.general, f"<@{bob}> <@{self.alice_member.pk}> `<@{carol}>`")
+        self.assertEqual(await self.recipients(message), [bob])  # Not yourself, not inside code.
+        # A public channel reaches mentioned people who aren't in it; a private one doesn't.
+        side = await self.post(self.alice, self.side, f"<@{bob}>")
+        self.assertEqual(await self.recipients(side), [bob])
+        secret = await self.post(self.alice, self.secret, f"<@{bob}>")
+        self.assertEqual(await self.recipients(secret), [])
+
+    async def test_channel_and_here(self):
+        message = await self.post(self.alice, self.general, "<!channel>")
+        self.assertEqual(await self.recipients(message), sorted([self.bob_member.pk, self.carol_member.pk]))
+        with hub.subscribe(self.workspace.pk, self.carol_member.pk):
+            here = await self.post(self.alice, self.general, "<!here>")
+        self.assertEqual(await self.recipients(here), [self.carol_member.pk])
+
+    async def test_thread_replies_reach_the_thread(self):
+        parent = await self.post(self.alice, self.general, "parent")
+        first = await self.post(self.bob, self.general, "first reply", parent=parent)
+        self.assertEqual(await self.recipients(first, "reply"), [self.alice_member.pk])
+        second = await self.post(self.carol, self.general, f"<@{self.bob_member.pk}> agreed", parent=parent)
+        self.assertEqual(await self.recipients(second, "reply"), [self.alice_member.pk])
+        self.assertEqual(await self.recipients(second, "mention"), [self.bob_member.pk])
+
+    async def test_reactions(self):
+        message = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="ship it")
+        url = reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": message.pk})
+        await self.async_client.aforce_login(self.bob)
+        await self.async_client.post(url, {"emoji": "🚀"}, **HTMX)
+        activity = await Activity.objects.aget(message=message)
+        self.assertEqual((activity.recipient_id, activity.kind, activity.detail), (self.alice_member.pk, "reaction", "🚀"))
+        await self.async_client.post(url, {"emoji": "🚀"}, **HTMX)  # Removed again.
+        self.assertFalse(await Activity.objects.filter(message=message).aexists())
+
+    async def test_badges_and_reading(self):
+        await self.post(self.alice, self.side, f"hey <@{self.bob_member.pk}>")
+        await ConversationMember.objects.acreate(conversation=self.side, member=self.bob_member)
+        await self.async_client.aforce_login(self.bob)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, 'aria-label="1 mention"')
+        self.assertRegex(page.content.decode(), r'id="activity-badge"[^>]*>1</span>')
+        await self.async_client.get(self.url("conversation", self.side))  # Opening it reads the mention.
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertNotContains(page, 'aria-label="1 mention"')
+        self.assertRegex(page.content.decode(), r'id="activity-badge"[^>]*></span>')
+
+    async def test_activity_tab(self):
+        message = await self.post(self.alice, self.general, f"look <@{self.bob_member.pk}>")
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.get(self.url("activity"))
+        self.assertEqual(response.status_code, 302)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, 'id="activity-list"')
+        self.assertContains(page, "look @Bob")
+        activity = await Activity.objects.aget(message=message)
+        opened = await self.async_client.get(reverse("chat:activity_open", kwargs={"slug": "acme", "activity_id": activity.pk}))
+        self.assertRedirects(opened, f"{self.url('conversation', self.general)}?message={message.pk}", fetch_redirect_response=False)
+        await activity.arefresh_from_db()
+        self.assertIsNotNone(activity.read_at)
+        # Someone else's activity is a 404.
+        await self.async_client.aforce_login(self.carol)
+        missing = await self.async_client.get(reverse("chat:activity_open", kwargs={"slug": "acme", "activity_id": activity.pk}))
+        self.assertEqual(missing.status_code, 404)
+
+    async def test_read_all(self):
+        await self.post(self.alice, self.general, f"<@{self.bob_member.pk}>")
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.post(self.url("activity_read_all"), **HTMX)
+        self.assertContains(response, 'id="activity-badge" hx-swap-oob="true"')
+        self.assertFalse(await Activity.objects.filter(recipient=self.bob_member, read_at=None).aexists())
+
+    async def test_jump_to_an_old_message(self):
+        messages = [Message(conversation=self.general, author=self.alice_member, body=f"m{i}") for i in range(PAGE_SIZE + 30)]
+        await Message.objects.abulk_create(messages)
+        target = await Message.objects.aget(body="m20")
+        await self.async_client.aforce_login(self.bob)
+        page = await self.async_client.get(self.url("conversation", self.general), {"message": target.pk})
+        self.assertRegex(page.content.decode(), rf'id="message-{target.pk}"[^>]*data-highlight')
+        self.assertContains(page, "?before=")  # Older history still pages in.
+        plain = await self.async_client.get(self.url("conversation", self.general))
+        self.assertNotContains(plain, f'id="message-{target.pk}"')
+
+    async def test_notification_preferences(self):
+        await self.async_client.aforce_login(self.bob)
+        response = await self.async_client.post(self.url("notify", self.general), {"level": "mute"}, **HTMX)
+        self.assertContains(response, 'id="notify-menu"')
+        self.assertContains(response, 'aria-label="Muted"')
+        membership = await ConversationMember.objects.aget(conversation=self.general, member=self.bob_member)
+        self.assertEqual(membership.notify, "mute")
+        await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="quiet")
+        page = await self.async_client.get(self.url("conversation", self.side))
+        item = page.content.decode().split(f'id="sidebar-{self.general.public_id}"')[1].split("</li>")[0]
+        self.assertNotIn("font-black", item)  # Muted channels never look unread.
+        self.assertIn("opacity-50", item)
+        bad = await self.async_client.post(self.url("notify", self.general), {"level": "loud"}, **HTMX)
+        self.assertEqual(bad.status_code, 400)
+        outsider = await self.async_client.post(self.url("notify", self.side), {"level": "all"}, **HTMX)
+        self.assertEqual(outsider.status_code, 403)
+
+
+class NotificationTests(LiveEventTests):
+    async def test_mentions_notify_and_mute_silences(self):
+        import json
+
+        await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member)
+        stream = await self.open_stream(self.bob, self.side)
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.url("messages", self.general), {"body": f"ping <@{self.bob_member.pk}>"}, **HTMX)
+        chunks = await self.next_event(stream) + await self.next_event(stream)
+        self.assertIn('id="activity-badge" hx-swap-oob="true"', chunks)
+        note = json.loads(chunks.split("event: notify\ndata: ")[1].split("\n")[0])
+        self.assertEqual(note["title"], "#general")
+        self.assertEqual(note["body"], "Alice: ping @Bob")
+        self.assertIn("?message=", note["url"])
+
+    async def test_plain_channel_messages_only_notify_with_all(self):
+        await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member, notify="all")
+        stream = await self.open_stream(self.bob, self.side)
+        await self.async_client.aforce_login(self.alice)
+        await self.async_client.post(self.url("messages", self.general), {"body": "hello all"}, **HTMX)
+        chunks = await self.next_event(stream) + await self.next_event(stream)
+        self.assertIn("event: notify", chunks)

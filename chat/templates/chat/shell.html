@@ -57,6 +57,11 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
             </c-rail-item>
             <c-rail-item href="{% url 'chat:dms' workspace.slug %}" label="DMs" active="{% if sidebar_tab == 'dms' %}true{% endif %}">
                 <path d="M3.5 3A2.5 2.5 0 0 0 1 5.5v5A2.5 2.5 0 0 0 3.5 13H4v2.25a.75.75 0 0 0 1.28.53L8.06 13h3.44A2.5 2.5 0 0 0 14 10.5v-5A2.5 2.5 0 0 0 11.5 3h-8Z"/><path d="M15.5 6.5v4a4 4 0 0 1-4 4H9.12l-.6.6A2.5 2.5 0 0 0 10.5 16h1.94l2.28 2.28a.75.75 0 0 0 1.28-.53V16h.5a2.5 2.5 0 0 0 2.5-2.5v-4.5a2.5 2.5 0 0 0-2.5-2.5h-1Z"/>
+                <c-slot name="badge">{% partialdef dms_badge inline %}<span id="dms-badge" {% if oob %}hx-swap-oob="true"{% endif %} class="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[11px] leading-[18px] font-bold text-white ring-2 ring-frame empty:hidden">{% if dms_unread %}{{ dms_unread }}{% endif %}</span>{% endpartialdef %}</c-slot>
+            </c-rail-item>
+            <c-rail-item href="{% url 'chat:activity' workspace.slug %}" label="Activity" active="{% if sidebar_tab == 'activity' %}true{% endif %}">
+                <path fill-rule="evenodd" d="M10 2a6 6 0 0 0-6 6c0 1.89-.47 3.67-1.3 5.24a.75.75 0 0 0 .57 1.1c1.32.19 2.68.32 4.05.38a2.75 2.75 0 0 0 5.36 0c1.37-.06 2.73-.19 4.05-.38a.75.75 0 0 0 .57-1.1A11.2 11.2 0 0 1 16 8a6 6 0 0 0-6-6Zm-1.25 12.8a1.25 1.25 0 0 0 2.5 0 41.6 41.6 0 0 1-2.5 0Z" clip-rule="evenodd"/>
+                <c-slot name="badge">{% partialdef activity_badge inline %}<span id="activity-badge" {% if oob %}hx-swap-oob="true"{% endif %} class="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[11px] leading-[18px] font-bold text-white ring-2 ring-frame empty:hidden">{% if activity_unread %}{{ activity_unread }}{% endif %}</span>{% endpartialdef %}</c-slot>
             </c-rail-item>
 
             <div class="flex-1"></div>
@@ -104,7 +109,48 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
         {# The inset card: sidebar, main pane and thread pane. #}
         <div class="flex min-w-0 flex-1 overflow-hidden bg-app text-fg md:mr-1 md:mb-1 md:rounded-lg md:border md:border-white/10">
             <aside aria-label="Sidebar" class="fixed inset-y-0 left-[70px] z-30 flex w-[min(18rem,calc(100vw-70px))] -translate-x-[calc(100%+70px)] flex-col bg-sidebar text-sidebar-fg transition-transform group-has-[#nav-toggle:checked]/nav:translate-x-0 md:static md:w-64 md:shrink-0 md:translate-x-0 md:border-r md:border-sidebar-line lg:w-72">
-                {% if sidebar_tab == "dms" %}
+                {% if sidebar_tab == "activity" %}
+                    <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
+                        <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Activity</h2>
+                        <button type="button" hx-post="{% url 'chat:activity_read_all' workspace.slug %}" hx-target="#activity-list" hx-swap="outerHTML"
+                            class="rounded-md px-2 py-1 text-[13px] font-bold text-sidebar-fg hover:bg-sidebar-hover hover:text-sidebar-strong">Mark all read</button>
+                    </div>
+                    <div class="flex flex-wrap gap-1 px-3 pb-2" role="group" aria-label="Show" data-activity-filters>
+                        {% for kind, label in activity_filters %}
+                            <button type="button" data-activity-filter="{{ kind }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}"
+                                class="rounded-full border border-sidebar-line px-2 py-0.5 text-[13px] text-sidebar-fg hover:bg-sidebar-hover aria-pressed:border-transparent aria-pressed:bg-sidebar-active aria-pressed:text-sidebar-active-fg">{{ label }}</button>
+                        {% endfor %}
+                    </div>
+                    {% partialdef activity_list inline %}
+                        {% now "Ymd" as today %}
+                        <ul id="activity-list" class="flex-1 overflow-y-auto pb-3" {% if oob %}hx-swap-oob="true"{% endif %}>
+                            {% for a in activity %}
+                                <li data-activity-kind="{{ a.kind }}">
+                                    <a href="{% url 'chat:activity_open' workspace.slug a.pk %}"
+                                        class="block border-b border-sidebar-line px-4 py-3 hover:bg-sidebar-hover {% if not a.read_at %}bg-sidebar-hover{% endif %}">
+                                        <span class="flex items-center gap-1.5 text-[13px] opacity-80">
+                                            {% if not a.read_at %}<span class="size-2 shrink-0 rounded-full bg-link" aria-label="Unread"></span>{% endif %}
+                                            <span class="min-w-0 flex-1 truncate">
+                                                {% if a.kind == "mention" %}{% if a.detail %}@{{ a.detail }} in{% else %}Mention in{% endif %}{% elif a.kind == "reply" %}Thread in{% else %}Reaction in{% endif %}
+                                                {% if a.conversation.is_channel %}#{{ a.conversation.name }}{% else %}{{ a.conversation.partner.display_name }}{% endif %}
+                                            </span>
+                                            <span class="shrink-0">{% if a.created_at|date:"Ymd" == today %}{{ a.created_at|time:"g:i A" }}{% else %}{{ a.created_at|date:"M j" }}{% endif %}</span>
+                                        </span>
+                                        <span class="mt-1.5 flex gap-2.5">
+                                            <c-avatar :member="a.actor" size="sm" ring="ring-sidebar" class="mt-0.5" />
+                                            <span class="min-w-0 flex-1">
+                                                <span class="block text-[15px] text-sidebar-strong {% if not a.read_at %}font-black{% else %}font-bold{% endif %}">{{ a.actor.display_name }}{% if a.kind == "reaction" %} <span class="font-normal">reacted {{ a.detail }} to your message</span>{% endif %}</span>
+                                                <span class="line-clamp-2 text-[13px] break-words opacity-80">{{ a.preview|truncatechars:160 }}</span>
+                                            </span>
+                                        </span>
+                                    </a>
+                                </li>
+                            {% empty %}
+                                <li class="px-4 py-6 text-sm">Nothing yet. Mentions, replies to your threads and reactions to your messages show up here.</li>
+                            {% endfor %}
+                        </ul>
+                    {% endpartialdef %}
+                {% elif sidebar_tab == "dms" %}
                     <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
                         <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">Direct messages</h2>
                         <c-compose-button />
@@ -178,8 +224,11 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                         <li id="sidebar-{{ channel.public_id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
                                             <c-sidebar-item href="{{ channel.get_absolute_url }}"
                                                 active="{% if channel.pk == current.pk %}true{% endif %}"
-                                                unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}">
+                                                unread="{% if channel.unread and channel.pk != current.pk %}true{% endif %}"
+                                                class="{% if channel.muted and channel.pk != current.pk %}opacity-50{% endif %}">
                                                 <span class="inline-flex w-4 shrink-0 justify-center text-base opacity-80"><c-channel-icon :channel="channel" /></span><span class="truncate">{{ channel.name }}</span>
+                                                {% if channel.muted %}<svg viewBox="0 0 20 20" fill="currentColor" class="ml-auto size-3.5 shrink-0" role="img" aria-label="Muted"><path d="M4.47 3.41a.75.75 0 0 0-1.06 1.06l12.12 12.12a.75.75 0 1 0 1.06-1.06l-1.36-1.37a.75.75 0 0 0 .52-1.26A11.2 11.2 0 0 1 14 8.08V8a4 4 0 0 0-6.66-2.99L4.47 3.41ZM6 8c0-.13 0-.26.02-.39l6.97 6.97c-.61.06-1.25.1-1.9.13a2.75 2.75 0 0 1-5.18 0 41.4 41.4 0 0 1-3.12-.29.75.75 0 0 1-.52-1.11A9.7 9.7 0 0 0 6 8.08V8Zm2.75 6.8a1.25 1.25 0 0 0 2.5 0 41.6 41.6 0 0 1-2.5 0Z"/></svg>{% endif %}
+                                                {% if channel.mention_count and channel.pk != current.pk %}<span class="{% if not channel.muted %}ml-auto{% endif %} shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ channel.mention_count }} mention{{ channel.mention_count|pluralize }}">{{ channel.mention_count }}</span>{% endif %}
                                             </c-sidebar-item>
                                         </li>
                                     {% endpartialdef %}
@@ -214,7 +263,8 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                                 unread="{% if dm.unread and dm.pk != current.pk %}true{% endif %}">
                                                 <c-avatar :member="dm.partner" size="xs" ring="ring-sidebar" />
                                                 <span class="truncate">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">you</span>{% endif %}</span>
-                                                {% if dm.partner.is_agent %}<span class="ml-auto shrink-0 text-[10px] font-bold tracking-wide uppercase opacity-60">Agent</span>{% endif %}
+                                                {% if dm.unread_count and dm.pk != current.pk %}<span class="ml-auto shrink-0 rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white" aria-label="{{ dm.unread_count }} unread">{{ dm.unread_count }}</span>
+                                                {% elif dm.partner.is_agent %}<span class="ml-auto shrink-0 text-[10px] font-bold tracking-wide uppercase opacity-60">Agent</span>{% endif %}
                                             </c-sidebar-item>
                                         </li>
                                     {% endfor %}
@@ -251,5 +301,10 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 {# Live updates: each event is HTML with hx-swap-oob targets, so the sink itself swaps nothing. #}
 <div hx-ext="sse" sse-connect="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}" data-live>
     <div sse-swap="oob" hx-swap="none"></div>
+    {# Desktop notifications: handled by tether.js, never swapped. #}
+    <div sse-swap="notify" hx-swap="none"></div>
 </div>
 {% endblock %}
+
+{# Both rail badges, out of band (chat.views.render_extras). #}
+{% partialdef rail_badges %}{% partial activity_badge %}{% partial dms_badge %}{% endpartialdef %}
