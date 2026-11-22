@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Django
+db.sqlite3
+*.log
+staticfiles/
+
+# Tailwind build output (generate with `manage.py tailwind build`)
+theme/static/css/dist/

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Your workspaces · Tether{% endblock %}
+
+{% block content %}
+<c-centered-card title="Your workspaces">
+    <ul class="-mx-2 space-y-1">
+        {% for workspace in workspaces %}
+            <li>
+                <a href="{{ workspace.get_absolute_url }}" class="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-gray-50">
+                    <span class="inline-flex size-9 items-center justify-center rounded-md bg-gray-900 text-sm font-semibold text-white">{{ workspace.name|first|upper }}</span>
+                    <span class="text-sm font-medium text-gray-900">{{ workspace.name }}</span>
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+    <c-button href="{% url 'workspaces:new' %}" variant="secondary" class="mt-6 w-full">Create a workspace</c-button>
+    <c-slot name="footer">
+        <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="font-medium text-gray-600 hover:text-gray-900">Log out</button>
+        </form>
+    </c-slot>
+</c-centered-card>
+{% endblock %}

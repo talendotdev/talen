@@ -1,0 +1,60 @@
+# Dev server
+
+## How it runs
+
+`uv run honcho -f Procfile.tailwind start` runs two processes:
+
+| Process | Command | Role |
+| --- | --- | --- |
+| `django` | `uvicorn tether.asgi:application --reload …` | Serves the app over ASGI and restarts when files change |
+| `tailwind` | `python manage.py tailwind start` | Standalone Tailwind CLI in watch mode. Rebuilds `theme/static/css/dist/styles.css` |
+
+Postgres runs separately in Docker (see [configuration.md](configuration.md#database)). The T3 Code project has two scripts, and both start Postgres first with `docker compose -f docker-compose.dev.yml up -d --wait`. **Dev server** then runs the command above. **Setup** runs `uv sync`, `migrate` and `tailwind install`. Setup also runs automatically when a new worktree is created.
+
+## How browser reload works
+
+django-browser-reload normally hooks into the `runserver` autoreloader to spot template and static changes. Uvicorn doesn't use that autoreloader, so those hooks never fire. Reloads rely on restarts instead:
+
+1. Uvicorn watches `*.py`, `*.html` (`--reload-include '*.html'`) and the built CSS (`--reload-include 'theme/static/css/dist/*.css'`), and restarts when any of them changes.
+2. Each process start generates a new random `version_id` in django-browser-reload.
+3. The browser holds a long-lived event stream to `/__reload__/events/`. When the stream reconnects with a different `versionId`, the page reloads.
+
+A template edit usually changes both the `.html` file and the compiled CSS. Uvicorn batches the two into one restart.
+
+## Pitfalls
+
+### The server hangs after a file change
+
+**Symptom:** after an edit, every request (even `/health/`) hangs, and the old worker process stays alive.
+
+**Cause:** on reload, uvicorn waits for open connections to finish before the old worker exits. The browser-reload event stream never finishes, so any open tab blocks the restart forever.
+
+**Fix:** keep `--timeout-graceful-shutdown 1` in `Procfile.tailwind`. Uvicorn then cancels open connections after 1 second. `ERROR: Cancel 1 running task(s), timeout graceful shutdown exceeded` in the log is expected, not a failure.
+
+### CSS, JS and toolbar assets return 404
+
+**Symptom:** the page renders unstyled, htmx does nothing and the debug toolbar is unstyled.
+
+**Cause:** uvicorn doesn't serve static files. `runserver` normally does that in development.
+
+**Fix:** `tether/urls.py` adds `staticfiles_urlpatterns()`. That only serves files when `DEBUG` is on. See [configuration.md](configuration.md#deployment) for production.
+
+### The Tailwind watcher exits immediately and takes the server with it
+
+**Cause:** Tailwind v4's `--watch` exits when stdin closes. That happens under task runners, IDE terminals and honcho without a TTY. When one honcho process exits, honcho stops all the others.
+
+**Fix:** `TAILWIND_STANDALONE_START_COMMAND_ARGS` in `tether/settings.py` passes `--watch=always`. Keep it if you change those arguments.
+
+### Stopping the server leaves uvicorn and Tailwind running
+
+**Cause:** `manage.py tailwind dev` runs honcho as a child process. If a SIGTERM reaches only the outer `manage.py` process, it exits and leaves honcho and its children running, still holding port 8000. Ctrl+C in a terminal is fine, because it signals the whole process group.
+
+**Fix:** scripts and automation run `uv run honcho -f Procfile.tailwind start` directly. That shuts down cleanly on SIGTERM or SIGINT, whether the signal goes to the process or its group.
+
+## Verifying changes
+
+- Check that assets actually load, not just that tags render. Fetch the URLs from the page and expect 200:
+  `curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/static/css/dist/styles.css`
+- Use timeouts with curl (`-m 5`) so a stuck server fails fast instead of hanging your command.
+- If you start your own server for a test, run it on another port (for example 8001) from a copy of the repo. Uvicorn watches the working directory, so test edits in the repo would also restart the user's server.
+- When cleaning up processes with `pkill -f`, use a pattern that can't match your own shell command (for example `'bin/uvi[c]orn'`). Otherwise you kill your own shell.

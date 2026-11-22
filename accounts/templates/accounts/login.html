@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Log in · Tether{% endblock %}
+
+{% block content %}
+<c-centered-card title="Log in" subtitle="Welcome back to Tether.">
+    <form method="post" class="space-y-5">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <c-form-errors :form="form" />
+        <c-field :field="form.username" />
+        <c-field :field="form.password" />
+        <c-button type="submit" class="w-full">Log in</c-button>
+    </form>
+    <c-slot name="footer">
+        No account yet?
+        <a href="{% url 'accounts:signup' %}?next={{ next|urlencode }}" class="font-medium text-indigo-600 hover:text-indigo-500">Sign up</a>
+    </c-slot>
+</c-centered-card>
+{% endblock %}

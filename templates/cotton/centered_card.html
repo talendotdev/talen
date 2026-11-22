@@ -1,0 +1,14 @@
+{% comment %}
+Page with a single centered card: login, signup, create workspace.
+<c-centered-card title="…" subtitle="…"> form <c-slot name="footer">…</c-slot> </c-centered-card>
+{% endcomment %}
+<c-vars title subtitle="" footer="" />
+<main class="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <a href="/" class="mb-8 text-2xl font-bold tracking-tight text-gray-900">tether</a>
+    <div class="w-full max-w-sm rounded-xl bg-white p-8 shadow-sm ring-1 ring-gray-200">
+        <h1 class="text-lg font-semibold text-gray-900">{{ title }}</h1>
+        {% if subtitle %}<p class="mt-1 text-sm text-gray-500">{{ subtitle }}</p>{% endif %}
+        <div class="mt-6">{{ slot }}</div>
+    </div>
+    {% if footer %}<p class="mt-6 text-sm text-gray-600">{{ footer }}</p>{% endif %}
+</main>

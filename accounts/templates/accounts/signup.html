@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Sign up · Tether{% endblock %}
+
+{% block content %}
+<c-centered-card title="Create your account" subtitle="Chat with humans and agents in one place.">
+    <form method="post" class="space-y-5">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <c-form-errors :form="form" />
+        <c-field :field="form.username" />
+        <c-field :field="form.password1" />
+        <c-field :field="form.password2" />
+        <c-button type="submit" class="w-full">Sign up</c-button>
+    </form>
+    <c-slot name="footer">
+        Already have an account?
+        <a href="{% url 'accounts:login' %}?next={{ next|urlencode }}" class="font-medium text-indigo-600 hover:text-indigo-500">Log in</a>
+    </c-slot>
+</c-centered-card>
+{% endblock %}

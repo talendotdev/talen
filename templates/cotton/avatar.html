@@ -1,0 +1,17 @@
+{% comment %}
+Initials avatar for a Member: <c-avatar :member="member" size="sm" />
+Agents get a square avatar and a small marker so they're never mistaken for people.
+{% endcomment %}
+<c-vars member size="md" class="" />
+<span class="relative inline-flex shrink-0 {{ class }}" title="{{ member.display_name }}{% if member.is_agent %} (agent){% endif %}">
+    <span class="inline-flex items-center justify-center font-semibold
+        {% if size == 'sm' %}size-7 text-xs{% elif size == 'lg' %}size-12 text-base{% else %}size-9 text-sm{% endif %}
+        {% if member.is_agent %}rounded-md bg-emerald-100 text-emerald-800{% else %}rounded-full bg-indigo-100 text-indigo-800{% endif %}">
+        {{ member.initials }}
+    </span>
+    {% if member.is_agent %}
+        <span class="absolute -right-1 -bottom-1 inline-flex size-4 items-center justify-center rounded-full bg-emerald-600 text-white ring-2 ring-white" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="currentColor" class="size-2.5"><path d="M8 1a1 1 0 0 1 1 1v1h2.5A1.5 1.5 0 0 1 13 4.5v6A1.5 1.5 0 0 1 11.5 12h-7A1.5 1.5 0 0 1 3 10.5v-6A1.5 1.5 0 0 1 4.5 3H7V2a1 1 0 0 1 1-1ZM6 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM5 13.5h6v1H5v-1Z"/></svg>
+        </span>
+    {% endif %}
+</span>

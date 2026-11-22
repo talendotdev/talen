@@ -1,0 +1,21 @@
+[project]
+name = "tether"
+version = "0.1.0"
+description = "Async Django project"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "dj-database-url>=3.1.2",
+    "django>=6.1.3",
+    "django-cotton>=2.9.0",
+    "django-htmx>=1.29.0",
+    "django-tailwind[reload]>=4.6.0",
+    "psycopg[binary]>=3.3.9",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "django-debug-toolbar>=8.0.0",
+    "honcho>=2.0.0",
+]

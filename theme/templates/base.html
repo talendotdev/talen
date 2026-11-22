@@ -1,0 +1,15 @@
+{% load static tailwind_tags django_htmx %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Tether{% endblock %}</title>
+    {% tailwind_css %}
+    {% htmx_script %}
+    {% django_htmx_script %}
+</head>
+<body class="min-h-screen bg-gray-50 text-gray-900 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+    {% block content %}{% endblock %}
+</body>
+</html>

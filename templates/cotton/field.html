@@ -1,0 +1,18 @@
+{% comment %}
+A labelled form field: <c-field :field="form.username" />
+Django renders the widget (keeping its attrs), and the wrapper styles it through descendant selectors.
+{% endcomment %}
+<c-vars field />
+<div class="space-y-1.5">
+    <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-gray-800">{{ field.label }}</label>
+    <div class="[&_input]:block [&_input]:w-full [&_input]:rounded-md [&_input]:border-0 [&_input]:bg-white [&_input]:px-3 [&_input]:py-2 [&_input]:text-sm [&_input]:text-gray-900 [&_input]:shadow-sm [&_input]:ring-1 [&_input]:ring-inset [&_input]:placeholder:text-gray-400 [&_input]:focus:ring-2 [&_input]:focus:ring-indigo-600 [&_input]:focus:outline-none
+        {% if field.errors %}[&_input]:ring-red-500{% else %}[&_input]:ring-gray-300{% endif %}">
+        {{ field }}
+    </div>
+    {% for error in field.errors %}
+        <p class="text-sm text-red-600">{{ error }}</p>
+    {% endfor %}
+    {% if field.help_text %}
+        <div class="text-xs text-gray-500 [&_li]:mt-0.5 [&_ul]:list-disc [&_ul]:pl-4">{{ field.help_text }}</div>
+    {% endif %}
+</div>

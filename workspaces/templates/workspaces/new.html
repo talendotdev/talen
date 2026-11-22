@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}New workspace · Tether{% endblock %}
+
+{% block content %}
+<c-centered-card title="Create a workspace" subtitle="Each project gets its own workspace for its humans and agents.">
+    <form method="post" class="space-y-5">
+        {% csrf_token %}
+        <c-form-errors :form="form" />
+        <c-field :field="form.name" />
+        <c-button type="submit" class="w-full">Create workspace</c-button>
+    </form>
+    {% if has_workspaces %}
+        <c-slot name="footer">
+            <a href="{% url 'workspaces:list' %}" class="font-medium text-indigo-600 hover:text-indigo-500">Back to your workspaces</a>
+        </c-slot>
+    {% endif %}
+</c-centered-card>
+{% endblock %}
