@@ -36,7 +36,7 @@ update responses (chat.views.reply_view, render_event, message_delete).
 
     <footer class="px-4 pb-4">
         {% if conversation.is_member and not parent.deleted_at %}
-            <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.id %}" conversation="{{ conversation.public_id }}" mentions_all="{% if conversation.is_channel %}true{% endif %}"
+            <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.ts %}" conversation="{{ conversation.public_id }}" mentions_all="{% if conversation.is_channel %}true{% endif %}"
                 target="#thread-replies-{{ parent.id }}" placeholder="Reply…" />
         {% endif %}
     </footer>

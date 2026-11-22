@@ -1,14 +1,17 @@
 from django.urls import path, register_converter
 
 from chat import documents, tabs, uploads, views
-from chat.ids import ConversationIdConverter
+from chat.ids import ConversationIdConverter, FileIdConverter, MessageTsConverter
 
 register_converter(ConversationIdConverter, "cid")
+register_converter(FileIdConverter, "fid")
+register_converter(MessageTsConverter, "ts")
 
 app_name = "chat"
 
 conversation = "w/<slug:slug>/<cid:conversation_id>/"
-message = conversation + "messages/<int:message_id>/"
+# Slack's permalink shape: the message's ts without the dot (chat.ids).
+message = conversation + "p<ts:message_ts>/"
 
 urlpatterns = [
     path("w/<slug:slug>/", views.workspace_home, name="workspace_home"),
@@ -24,16 +27,19 @@ urlpatterns = [
     path("w/<slug:slug>/uploads/", uploads.upload_new, name="upload_new"),
     path("w/<slug:slug>/uploads/<int:upload_id>/delete/", uploads.upload_delete, name="upload_delete"),
     path("w/<slug:slug>/uploads/<int:upload_id>/<str:name>", uploads.upload_file, name="upload"),
-    path("w/<slug:slug>/files/<str:kind>/<int:item_id>/menu/", documents.file_menu, name="file_menu"),
+    # Links from before canvases and drawings had public ids.
+    path("w/<slug:slug>/canvases/<int:pk>/", documents.legacy_redirect, {"kind": "canvas"}),
+    path("w/<slug:slug>/drawings/<int:pk>/", documents.legacy_redirect, {"kind": "drawing"}),
+    path("w/<slug:slug>/files/<str:kind>/<str:item_id>/menu/", documents.file_menu, name="file_menu"),
     path("w/<slug:slug>/new/<str:kind>/", documents.document_new, name="document_new"),
-    path("w/<slug:slug>/canvases/<int:doc_id>/", documents.canvas_view, name="canvas"),
-    path("w/<slug:slug>/canvases/<int:doc_id>/content/", documents.canvas_content, name="canvas_content"),
-    path("w/<slug:slug>/drawings/<int:doc_id>/", documents.drawing_view, name="drawing"),
-    path("w/<slug:slug>/drawings/<int:doc_id>/scene/", documents.drawing_scene, name="drawing_scene"),
-    path("w/<slug:slug>/drawings/<int:doc_id>/preview.svg", documents.drawing_preview, name="drawing_preview"),
-    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/rename/", documents.document_rename, name="document_rename"),
-    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/delete/", documents.document_delete, name="document_delete"),
-    path("w/<slug:slug>/docs/<str:kind>/<int:doc_id>/share/", documents.document_share, name="document_share"),
+    path("w/<slug:slug>/canvases/<fid:doc_id>/", documents.canvas_view, name="canvas"),
+    path("w/<slug:slug>/canvases/<fid:doc_id>/content/", documents.canvas_content, name="canvas_content"),
+    path("w/<slug:slug>/drawings/<fid:doc_id>/", documents.drawing_view, name="drawing"),
+    path("w/<slug:slug>/drawings/<fid:doc_id>/scene/", documents.drawing_scene, name="drawing_scene"),
+    path("w/<slug:slug>/drawings/<fid:doc_id>/preview.svg", documents.drawing_preview, name="drawing_preview"),
+    path("w/<slug:slug>/docs/<str:kind>/<fid:doc_id>/rename/", documents.document_rename, name="document_rename"),
+    path("w/<slug:slug>/docs/<str:kind>/<fid:doc_id>/delete/", documents.document_delete, name="document_delete"),
+    path("w/<slug:slug>/docs/<str:kind>/<fid:doc_id>/share/", documents.document_share, name="document_share"),
     path("w/<slug:slug>/activity/read/", views.activity_read_all, name="activity_read_all"),
     path("w/<slug:slug>/activity/<int:activity_id>/", views.activity_open, name="activity_open"),
     path("w/<slug:slug>/switcher/", views.switcher, name="switcher"),

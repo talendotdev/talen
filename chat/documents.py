@@ -41,17 +41,18 @@ DEFAULT_TITLES = {"canvas": "Untitled canvas", "drawing": "Untitled drawing"}
 MAX_PREVIEW = 1_000_000  # Characters of SVG.
 MAX_ELEMENTS = 20_000
 # Links to documents in messages, which render as cards (attach_documents).
-LINK_RE = re.compile(r"/w/([a-z0-9-]+)/(canvases|drawings)/(\d+)/")
+# Old links used database ids; they still resolve (legacy_redirect).
+LINK_RE = re.compile(r"/w/([a-z0-9-]+)/(canvases|drawings)/(F[0-9A-Z]{10}|\d+)/")
 
 
 # Access ----------------------------------------------------------------------------------------
 
 
-async def load_document(request: WorkspaceRequest, kind: str, doc_id: int):
+async def load_document(request: WorkspaceRequest, kind: str, doc_id: str):
     """The document, with `can_edit` set, or 404 if the member can't read it."""
     model = KINDS[kind]
     doc = await model.objects.select_related("workspace", "conversation__workspace", "updated_by").filter(
-        pk=doc_id, workspace=request.workspace
+        public_id=doc_id, workspace=request.workspace
     ).afirst()
     if doc is None:
         raise Http404
@@ -91,7 +92,7 @@ def publish(request: WorkspaceRequest, doc) -> None:
             doc.conversation_id or 0,
             0,
             origin=request.headers.get(CLIENT_HEADER),
-            payload={"kind": doc.kind, "id": doc.pk, "version": doc.version, "by": request.member.display_name},
+            payload={"kind": doc.kind, "id": doc.public_id, "version": doc.version, "by": request.member.display_name},
         ),
     )
 
@@ -163,7 +164,7 @@ async def document_new(request: WorkspaceRequest, kind: str) -> HttpResponse:
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
-async def canvas_view(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
+async def canvas_view(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     """GET: the canvas page. POST `body` and `version`: save (JSON reply; 409 if someone else saved first)."""
     doc = await load_document(request, "canvas", doc_id)
     if request.method == "POST":
@@ -225,7 +226,7 @@ async def canvas_state(request: WorkspaceRequest, doc) -> dict:
 
 
 @workspace_view
-async def canvas_content(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
+async def canvas_content(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     """The canvas as JSON, for pages to pick up someone else's save."""
     doc = await load_document(request, "canvas", doc_id)
     return JsonResponse(await canvas_state(request, doc))
@@ -235,7 +236,7 @@ async def canvas_content(request: WorkspaceRequest, doc_id: int) -> HttpResponse
 
 
 @workspace_view
-async def drawing_view(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
+async def drawing_view(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     doc = await load_document(request, "drawing", doc_id)
     context = await page_context(request, doc)
     context["scene"] = {"version": doc.version, "elements": ordered(doc.elements)}
@@ -275,7 +276,7 @@ def merge_elements(stored: list, incoming: list) -> tuple[list, bool]:
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
-async def drawing_scene(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
+async def drawing_scene(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     """
     GET: the scene as JSON. POST (JSON `{"elements": [...], "preview": "<svg…>"}`): merge the
     changed elements in. Returns the new version.
@@ -319,7 +320,7 @@ async def drawing_scene(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
 
 
 @workspace_view
-async def drawing_preview(request: WorkspaceRequest, doc_id: int) -> HttpResponse:
+async def drawing_preview(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     """The drawing's SVG preview. Served with a CSP that blocks scripts: it's user-made SVG."""
     doc = await load_document(request, "drawing", doc_id)
     if not doc.preview_svg:
@@ -331,12 +332,21 @@ async def drawing_preview(request: WorkspaceRequest, doc_id: int) -> HttpRespons
     return response
 
 
+@workspace_view
+async def legacy_redirect(request: WorkspaceRequest, kind: str, pk: int) -> HttpResponse:
+    """/canvases/<database id>/ and /drawings/<database id>/, from before public ids."""
+    doc = await KINDS[kind].objects.select_related("workspace").filter(pk=pk, workspace=request.workspace).afirst()
+    if doc is None:
+        raise Http404
+    return redirect(doc, permanent=True)
+
+
 # Renaming, deleting, sharing -------------------------------------------------------------------
 
 
 @require_POST
 @workspace_view
-async def document_rename(request: WorkspaceRequest, kind: str, doc_id: int) -> HttpResponse:
+async def document_rename(request: WorkspaceRequest, kind: str, doc_id: str) -> HttpResponse:
     if kind not in KINDS:
         raise Http404
     doc = await load_document(request, kind, doc_id)
@@ -363,7 +373,7 @@ def tabs_changed(request: WorkspaceRequest, conversations: list[Conversation]) -
 
 @require_POST
 @workspace_view
-async def document_delete(request: WorkspaceRequest, kind: str, doc_id: int) -> HttpResponse:
+async def document_delete(request: WorkspaceRequest, kind: str, doc_id: str) -> HttpResponse:
     if kind not in KINDS:
         raise Http404
     doc = await load_document(request, kind, doc_id)
@@ -385,7 +395,7 @@ async def document_delete(request: WorkspaceRequest, kind: str, doc_id: int) -> 
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
-async def document_share(request: WorkspaceRequest, kind: str, doc_id: int) -> HttpResponse:
+async def document_share(request: WorkspaceRequest, kind: str, doc_id: str) -> HttpResponse:
     """Modal (htmx only): post a link to the document in one of the member's conversations."""
     from chat.views import attach_partners, mark_read
     from chat.views import publish as publish_message
@@ -423,7 +433,7 @@ async def document_share(request: WorkspaceRequest, kind: str, doc_id: int) -> H
 
 
 @workspace_view
-async def file_menu(request: WorkspaceRequest, kind: str, item_id: int) -> HttpResponse:
+async def file_menu(request: WorkspaceRequest, kind: str, item_id: str) -> HttpResponse:
     """The right-click menu on a canvas, drawing or file in the rail's Files list (htmx only)."""
     from chat.uploads import can_see
 
@@ -435,7 +445,9 @@ async def file_menu(request: WorkspaceRequest, kind: str, item_id: int) -> HttpR
         can_delete = can(request.member, Action.DELETE_DOCUMENT, item)
         link = item.get_absolute_url()
     elif kind == "upload":
-        item = await Upload.objects.select_related("workspace", "message__conversation__workspace").filter(pk=item_id, workspace=request.workspace).afirst()
+        item = None
+        if item_id.isdigit():
+            item = await Upload.objects.select_related("workspace", "message__parent", "message__conversation__workspace").filter(pk=int(item_id), workspace=request.workspace).afirst()
         if item is None or not await can_see(request.member, item):
             raise Http404
         can_delete = can(request.member, Action.DELETE_UPLOAD, item)
@@ -494,26 +506,27 @@ async def attach_documents(messages: list[Message]) -> None:
     A document's title only shows when everyone who can read the message may also read it:
     it's standalone, in a public channel, or in the same conversation (`hidden` otherwise).
     """
-    wanted: dict[str, set[int]] = {"canvases": set(), "drawings": set()}
+    wanted: dict[str, set[str]] = {"canvases": set(), "drawings": set()}
     links = {}
     for m in messages:
         m.documents = []
-        found = list(dict.fromkeys((kind, int(pk)) for _slug, kind, pk in LINK_RE.findall(m.body)))[:3]
+        found = list(dict.fromkeys((kind, ident) for _slug, kind, ident in LINK_RE.findall(m.body)))[:3]
         links[m.pk] = found
-        for kind, pk in found:
-            wanted[kind].add(pk)
+        for kind, ident in found:
+            wanted[kind].add(ident)
     if not any(wanted.values()):
         return
     conversation_ids = {m.conversation_id for m in messages}
     loaded = {}
     for kind, model in (("canvases", Canvas), ("drawings", Drawing)):
         if wanted[kind]:
+            legacy = [int(i) for i in wanted[kind] if i.isdigit()]
             qs = model.objects.select_related("workspace", "conversation").filter(
-                pk__in=wanted[kind], workspace__conversations__id__in=conversation_ids
+                Q(public_id__in=wanted[kind]) | Q(pk__in=legacy), workspace__conversations__id__in=conversation_ids
             ).distinct()
             async for doc in qs:
                 doc.kind = "canvas" if kind == "canvases" else "drawing"
-                loaded[(kind, doc.pk)] = doc
+                loaded[(kind, doc.public_id)] = loaded[(kind, str(doc.pk))] = doc
     for m in messages:
         for key in links[m.pk]:
             doc = loaded.get(key)

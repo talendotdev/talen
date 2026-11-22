@@ -376,7 +376,7 @@ function openProfile(url) {
 document.addEventListener("click", (event) => {
   if (!event.target.closest?.("[data-close-pane]")) return;
   document.getElementById("thread-pane").replaceChildren();
-  const path = location.pathname.replace(/messages\/\d+\/thread\/$/, "");
+  const path = location.pathname.replace(/p\d{16}\/thread\/$/, "");
   if (path !== location.pathname) history.pushState({}, "", path);
 });
 
@@ -716,7 +716,7 @@ window.addEventListener("resize", () => {
   for (const scroller of document.querySelectorAll("[data-scroller]")) updateDayFloat(scroller);
 });
 
-// Jumping to a message (from Activity or a notification): ?message=<id> or ?reply=<id> marks
+// Jumping to a message (from Activity, a notification or a permalink): ?message=<ts> or ?reply=<ts> marks
 // it data-highlight. Scroll it into view and flash it.
 htmx.onLoad((root) => {
   const target = root.querySelector?.("[data-highlight]");

@@ -32,7 +32,7 @@ from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
 from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMember, Message, Reaction, SidebarSection
-from chat.notify import message_url, notification_for, record_message, record_reaction, unread_count
+from chat.notify import message_url, notification_for, permalink, record_message, record_reaction, unread_count
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
@@ -93,8 +93,9 @@ def write_refusal(conversation: Conversation) -> HttpResponse | None:
     return None
 
 
-async def get_message(conversation: Conversation, message_id: int, *, top_level_only: bool = False) -> Message:
-    qs = conversation.messages.select_related("author").filter(pk=message_id)
+async def get_message(conversation: Conversation, message_ts: str, *, top_level_only: bool = False) -> Message:
+    """A message of the conversation by its ts (chat.ids), with its author and parent loaded."""
+    qs = conversation.messages.select_related("author", "parent").filter(ts=message_ts)
     if top_level_only:
         qs = qs.filter(parent=None)
     message = await qs.afirst()
@@ -457,7 +458,7 @@ async def activity_feed(member: Member) -> list[Activity]:
     items = [
         a
         async for a in Activity.objects.filter(recipient=member)
-        .select_related("actor", "message", "conversation__workspace")
+        .select_related("actor", "message__parent", "conversation__workspace")
         .order_by("-id")[:ACTIVITY_SHOWN]
     ]
     await attach_partners([a.conversation for a in items], member)
@@ -497,18 +498,28 @@ async def get_general(request: WorkspaceRequest) -> Conversation:
     return general
 
 
+async def message_pk(conversation: Conversation, ts: str | None) -> int | None:
+    """The database id of the conversation's message with this ts, if there is one."""
+    if not ts:
+        return None
+    return await conversation.messages.filter(ts=ts).values_list("pk", flat=True).afirst()
+
+
 @workspace_view
 async def conversation_view(
-    request: WorkspaceRequest, conversation_id: str, thread_id: int | None = None
+    request: WorkspaceRequest, conversation_id: str, thread_ts: str | None = None
 ) -> HttpResponse:
-    """The conversation page. With `thread_id`, the thread pane is open on that message."""
+    """
+    The conversation page. With `thread_ts`, the thread pane is open on that message.
+    `?message=<ts>` (or `?reply=<ts>` in a thread) scrolls to a message and highlights it.
+    """
     conversation = await get_conversation(request, conversation_id)
-    thread = await get_message(conversation, thread_id, top_level_only=True) if thread_id else None
+    thread = await get_message(conversation, thread_ts, top_level_only=True) if thread_ts else None
     await request.session.aset(last_conversation_key(request.workspace.pk), conversation.pk)
     await mark_read(request.member, conversation)
     if thread:
         await mark_read(request.member, conversation, thread=thread)
-    highlight = int_param(request, "reply" if thread else "message")
+    highlight = await message_pk(conversation, request.GET.get("reply" if thread else "message"))
     if highlight and not thread:
         messages, has_more = await load_page_around(conversation, highlight)
     else:
@@ -557,28 +568,28 @@ async def thread_context(parent: Message) -> dict:
 
 
 @workspace_view
-async def thread_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def thread_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """The thread pane over htmx (the URL is pushed). A direct visit renders the whole page with it open."""
     if not request.htmx:
-        return await conversation_view.__wrapped__(request, conversation_id, thread_id=message_id)
+        return await conversation_view.__wrapped__(request, conversation_id, thread_ts=message_ts)
     conversation = await get_conversation(request, conversation_id)
-    parent = await get_message(conversation, message_id, top_level_only=True)
+    parent = await get_message(conversation, message_ts, top_level_only=True)
     await mark_read(request.member, conversation, thread=parent)
     context = {
         "workspace": request.workspace,
         "conversation": conversation,
         "member": request.member,
-        "highlight": int_param(request, "reply"),
+        "highlight": await message_pk(conversation, request.GET.get("reply")),
     }
     return render(request, "chat/thread.html#pane", {**context, **await thread_context(parent)})
 
 
 @require_POST
 @workspace_view
-async def reply_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def reply_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Post a reply. Returns the reply, plus the parent's updated summary out of band."""
     conversation = await get_conversation(request, conversation_id)
-    parent = await get_message(conversation, message_id, top_level_only=True)
+    parent = await get_message(conversation, message_ts, top_level_only=True)
     if refusal := write_refusal(conversation):
         return refusal
     if parent.deleted_at:
@@ -656,19 +667,26 @@ def render_message(request, message: Message, conversation: Conversation, member
 
 
 @workspace_view
-async def message_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
-    """One message, as shown in the list. Used to cancel an edit."""
+async def message_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
+    """
+    A message's permalink, Slack's shape: /<conversation>/p<ts>/. Visiting it jumps to the
+    message (in its thread, for a reply). Over htmx, the message as shown in the list (to
+    cancel an edit).
+    """
     conversation = await get_conversation(request, conversation_id)
-    message = await decorate_one(await get_message(conversation, message_id))
+    message = await get_message(conversation, message_ts)
+    if not request.htmx:
+        return redirect(message_url(message, conversation))
+    await decorate_one(message)
     return render_message(request, message, conversation, request.member)
 
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
-async def message_edit(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def message_edit(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """GET: the message with an inline edit form. POST: save the new body."""
     conversation = await get_conversation(request, conversation_id)
-    message = await get_message(conversation, message_id)
+    message = await get_message(conversation, message_ts)
     if not can(request.member, Action.EDIT_MESSAGE, message) or conversation.archived_at:
         return HttpResponseForbidden("You can only edit your own messages.")
 
@@ -690,10 +708,10 @@ async def message_edit(request: WorkspaceRequest, conversation_id: str, message_
 
 @require_POST
 @workspace_view
-async def message_delete(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def message_delete(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Delete outright, or leave a placeholder if the message has thread replies."""
     conversation = await get_conversation(request, conversation_id)
-    message = await get_message(conversation, message_id)
+    message = await get_message(conversation, message_ts)
     if not can(request.member, Action.DELETE_MESSAGE, message) or conversation.archived_at:
         return HttpResponseForbidden("You can't delete this message.")
 
@@ -709,7 +727,7 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
     await message.adelete()
     if message.parent_id:
         # Removing a reply changes its parent's summary in the main list.
-        parent = await get_message(conversation, message.parent_id)
+        parent = await get_message(conversation, message.parent.ts)
         await decorate_one(parent)
         context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
         return render(request, "chat/thread.html#summary", {**context, "parent": parent, "oob": True})
@@ -988,10 +1006,10 @@ async def channel_remove(request: WorkspaceRequest, conversation_id: str) -> Htt
 
 @require_POST
 @workspace_view
-async def react_view(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def react_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Toggle the member's `emoji` reaction on a message. Returns the message's reaction bar."""
     conversation = await get_conversation(request, conversation_id)
-    message = await get_message(conversation, message_id)
+    message = await get_message(conversation, message_ts)
     if refusal := write_refusal(conversation):
         return refusal
     if message.deleted_at:
@@ -1088,7 +1106,7 @@ async def activity_home(request: WorkspaceRequest) -> HttpResponse:
 async def activity_open(request: WorkspaceRequest, activity_id: int) -> HttpResponse:
     """Mark one activity read and jump to its message."""
     activity = (
-        await Activity.objects.select_related("message", "conversation__workspace")
+        await Activity.objects.select_related("message__parent", "conversation__workspace")
         .filter(pk=activity_id, recipient=request.member)
         .afirst()
     )
@@ -1280,18 +1298,18 @@ async def conversation_menu(request: WorkspaceRequest, conversation_id: str) -> 
 
 
 @workspace_view
-async def message_menu(request: WorkspaceRequest, conversation_id: str, message_id: int) -> HttpResponse:
+async def message_menu(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """A message's menu (htmx only)."""
     if not request.htmx:
         raise Http404
     conversation = await get_conversation(request, conversation_id)
-    message = await decorate_one(await get_message(conversation, message_id))
+    message = await decorate_one(await get_message(conversation, message_ts))
     context = {
         "workspace": request.workspace,
         "member": request.member,
         "conversation": conversation,
         "message": message,
-        "link": request.build_absolute_uri(message_url(message, conversation)),
+        "link": request.build_absolute_uri(permalink(message, conversation)),
         "text": markdown_preview(message.body, message.mention_map) if not message.deleted_at else "",
         "writable": conversation.is_member and not conversation.archived_at and not message.deleted_at,
     }
@@ -1399,7 +1417,7 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
         return html
 
     message = (
-        await Message.objects.select_related("author", "conversation__workspace")
+        await Message.objects.select_related("author", "parent", "conversation__workspace")
         .filter(pk=event.message_id)
         .afirst()
     )
@@ -1472,7 +1490,7 @@ async def render_extras(request, event: Event, viewer: Member, open_conversation
     """
     if event.kind not in ("message.created", "reaction.changed"):
         return "", None
-    message = await Message.objects.select_related("author", "conversation__workspace").filter(pk=event.message_id).afirst()
+    message = await Message.objects.select_related("author", "parent", "conversation__workspace").filter(pk=event.message_id).afirst()
     if message is None:
         return "", None
     conversation = message.conversation

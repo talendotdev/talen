@@ -81,7 +81,7 @@ def public(upload: Upload) -> dict:
 @workspace_view
 async def upload_new(request: WorkspaceRequest) -> JsonResponse:
     """
-    POST `file` with `conversation` (a public id, for a message) or `canvas` (an id). Replies
+    POST `file` with `conversation` (a public id, for a message) or `canvas` (its public id). Replies
     with the upload as JSON.
     """
     from chat.documents import load_document
@@ -98,10 +98,7 @@ async def upload_new(request: WorkspaceRequest) -> JsonResponse:
             return HttpResponseForbidden("You can only upload to conversations you're in.")
         target["conversation"] = conversation
     elif canvas_id := request.POST.get("canvas"):
-        try:
-            canvas = await load_document(request, "canvas", int(canvas_id))
-        except ValueError:
-            raise Http404 from None
+        canvas = await load_document(request, "canvas", canvas_id)
         if not canvas.can_edit:
             return HttpResponseForbidden("You can't edit this canvas.")
         target["canvas"] = canvas

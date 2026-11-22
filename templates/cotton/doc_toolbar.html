@@ -9,7 +9,7 @@ The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where i
         {% if doc.can_edit %}
             <label class="sr-only" for="doc-title">Title</label>
             <input id="doc-title" value="{{ doc.title }}" maxlength="200" autocomplete="off" data-doc-title
-                data-rename-url="{% url 'chat:document_rename' workspace.slug doc.kind doc.pk %}"
+                data-rename-url="{% url 'chat:document_rename' workspace.slug doc.kind doc.public_id %}"
                 class="w-full truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-lg font-black text-fg-strong hover:border-line focus:border-focus focus:outline-none">
         {% else %}
             <h1 class="truncate px-1.5 text-lg font-black text-fg-strong">{{ doc.title }}</h1>
@@ -21,7 +21,7 @@ The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where i
         </p>
     </div>
     <c-button type="button" variant="secondary" class="shrink-0 px-3 py-1 text-[13px]"
-        hx-get="{% url 'chat:document_share' workspace.slug doc.kind doc.pk %}" hx-target="#modal-root">Share</c-button>
+        hx-get="{% url 'chat:document_share' workspace.slug doc.kind doc.public_id %}" hx-target="#modal-root">Share</c-button>
     <details class="relative" data-menu>
         <summary class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong" aria-label="More">
             <svg viewBox="0 0 20 20" fill="currentColor" class="size-[18px]" aria-hidden="true"><path d="M10 3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM10 8.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM11.5 15.5a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0Z"/></svg>
@@ -29,7 +29,7 @@ The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where i
         <div class="absolute top-full right-0 z-30 mt-1 w-52 rounded-lg border border-line bg-raised py-2 shadow-2xl">
             <c-menu-item data-copy="{{ request.scheme }}://{{ request.get_host }}{{ doc.get_absolute_url }}">Copy link</c-menu-item>
             {% if can_delete %}
-                <form method="post" action="{% url 'chat:document_delete' workspace.slug doc.kind doc.pk %}">
+                <form method="post" action="{% url 'chat:document_delete' workspace.slug doc.kind doc.public_id %}">
                     {% csrf_token %}
                     <c-menu-item danger="true" onclick="if (confirm('Delete {{ doc.title|escapejs }}? This can\'t be undone.')) this.form.requestSubmit()">Delete {% if doc.kind == "canvas" %}canvas{% else %}drawing{% endif %}</c-menu-item>
                 </form>

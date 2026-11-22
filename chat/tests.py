@@ -266,7 +266,7 @@ class EditDeleteTests(ChatTestCase):
     def message_url(self, name: str, message: Message) -> str:
         return reverse(
             f"chat:{name}",
-            kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_id": message.pk},
+            kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_ts": message.ts},
         )
 
     async def test_edit_own_message(self):
@@ -530,7 +530,7 @@ class ThreadTests(ChatTestCase):
         conversation = conversation or self.general
         return reverse(
             f"chat:{name}",
-            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_id": message.pk},
+            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_ts": message.ts},
         )
 
     async def reply(self, body="answer", parent=None):
@@ -627,7 +627,7 @@ class ReactionTests(ChatTestCase):
         message, conversation = message or self.message, conversation or self.general
         return reverse(
             "chat:react",
-            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_id": message.pk},
+            kwargs={"slug": self.workspace.slug, "conversation_id": conversation.public_id, "message_ts": message.ts},
         )
 
     async def test_toggle_on_and_off(self):
@@ -674,7 +674,7 @@ class ReactionTests(ChatTestCase):
         await self.async_client.aforce_login(self.alice)
         await self.async_client.post(self.react_url(reply), {"emoji": "👀"}, **HTMX)
         pane = await self.async_client.get(
-            reverse("chat:thread", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": self.message.pk}),
+            reverse("chat:thread", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_ts": self.message.ts}),
             **HTMX,
         )
         self.assertContains(pane, f'id="reactions-{reply.pk}"')
@@ -796,7 +796,7 @@ class ChannelSettingsTests(ChatTestCase):
         post = await self.async_client.post(self.url("messages", self.bobs), {"body": "hi"}, **HTMX)
         self.assertEqual(post.status_code, 403)
         react = await self.async_client.post(
-            reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.bobs.public_id, "message_id": message.pk}),
+            reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.bobs.public_id, "message_ts": message.ts}),
             {"emoji": "👍"}, **HTMX,
         )
         self.assertEqual(react.status_code, 403)
@@ -828,7 +828,7 @@ class PrivateChannelTests(ChatTestCase):
     def message_url(self, name: str) -> str:
         return reverse(
             f"chat:{name}",
-            kwargs={"slug": "acme", "conversation_id": self.secret.public_id, "message_id": self.message.pk},
+            kwargs={"slug": "acme", "conversation_id": self.secret.public_id, "message_ts": self.message.ts},
         )
 
     async def test_invisible_to_non_members_everywhere(self):
@@ -1053,7 +1053,7 @@ class ActivityTests(ChatTestCase):
         if parent is None:
             url = self.url("messages", conversation)
         else:
-            url = reverse("chat:reply", kwargs={"slug": "acme", "conversation_id": conversation.public_id, "message_id": parent.pk})
+            url = reverse("chat:reply", kwargs={"slug": "acme", "conversation_id": conversation.public_id, "message_ts": parent.ts})
         response = await self.async_client.post(url, {"body": body}, **HTMX)
         self.assertEqual(response.status_code, 200)
         return await Message.objects.alatest("id")
@@ -1091,7 +1091,7 @@ class ActivityTests(ChatTestCase):
 
     async def test_reactions(self):
         message = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="ship it")
-        url = reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": message.pk})
+        url = reverse("chat:react", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_ts": message.ts})
         await self.async_client.aforce_login(self.bob)
         await self.async_client.post(url, {"emoji": "🚀"}, **HTMX)
         activity = await Activity.objects.aget(message=message)
@@ -1122,7 +1122,7 @@ class ActivityTests(ChatTestCase):
         self.assertContains(page, "data-activity-unread")
         activity = await Activity.objects.aget(message=message)
         opened = await self.async_client.get(reverse("chat:activity_open", kwargs={"slug": "acme", "activity_id": activity.pk}))
-        self.assertRedirects(opened, f"{self.url('conversation', self.general)}?message={message.pk}", fetch_redirect_response=False)
+        self.assertRedirects(opened, f"{self.url('conversation', self.general)}?message={message.ts}", fetch_redirect_response=False)
         await activity.arefresh_from_db()
         self.assertIsNotNone(activity.read_at)
         page = await self.async_client.get(self.url("conversation", self.general))
@@ -1146,7 +1146,7 @@ class ActivityTests(ChatTestCase):
         await Message.objects.abulk_create(messages)
         target = await Message.objects.aget(body="m20")
         await self.async_client.aforce_login(self.bob)
-        page = await self.async_client.get(self.url("conversation", self.general), {"message": target.pk})
+        page = await self.async_client.get(self.url("conversation", self.general), {"message": target.ts})
         self.assertRegex(page.content.decode(), rf'id="message-{target.pk}"[^>]*data-highlight')
         self.assertContains(page, "?before=")  # Older history still pages in.
         plain = await self.async_client.get(self.url("conversation", self.general))
@@ -1258,7 +1258,7 @@ class ContextMenuTests(ChatTestCase):
         await ConversationMember.objects.acreate(conversation=self.general, member=self.bob_member)
 
         def url(m):
-            return reverse("chat:message_menu", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_id": m.pk})
+            return reverse("chat:message_menu", kwargs={"slug": "acme", "conversation_id": self.general.public_id, "message_ts": m.ts})
 
         await self.async_client.aforce_login(self.bob)
         own = await self.async_client.get(url(theirs), **HTMX)
@@ -1296,7 +1296,7 @@ class CanvasTests(ChatTestCase):
         await self.async_client.aforce_login(self.alice)
         response = await self.create(self.alice, conversation=self.side.public_id, tab="1")
         canvas = await Canvas.objects.aget(conversation=self.side)
-        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.pk})
+        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.public_id})
         self.assertRedirects(response, save, fetch_redirect_response=False)
         tab = await Tab.objects.aget(conversation=self.side)
         self.assertEqual((tab.kind, tab.canvas_id, canvas.title), ("canvas", canvas.pk, "Untitled canvas"))
@@ -1324,7 +1324,7 @@ class CanvasTests(ChatTestCase):
         standalone = await Canvas.objects.acreate(workspace=self.workspace, title="Everyone's")
 
         def url(c):
-            return reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": c.pk})
+            return reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": c.public_id})
 
         await self.async_client.aforce_login(self.bob)  # In no channels.
         self.assertEqual((await self.async_client.get(url(private))).status_code, 404)
@@ -1335,7 +1335,7 @@ class CanvasTests(ChatTestCase):
         self.assertEqual((await self.async_client.post(url(standalone), {"body": "x", "version": 1})).status_code, 200)
 
         self.assertEqual((await self.create(self.bob, conversation=self.side.public_id)).status_code, 403)
-        delete = reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": standalone.pk})
+        delete = reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": standalone.public_id})
         self.assertEqual((await self.async_client.post(delete)).status_code, 403)  # Not Bob's.
 
         files = await self.async_client.get(self.url("files"), follow=True)
@@ -1352,7 +1352,7 @@ class DrawingTests(ChatTestCase):
         from chat.models import Drawing
 
         drawing = await Drawing.objects.acreate(workspace=self.workspace, title="Flow")
-        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.pk})
+        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.public_id})
         await self.async_client.aforce_login(self.alice)
 
         async def post(elements, **extra):
@@ -1377,7 +1377,7 @@ class DrawingTests(ChatTestCase):
 
         drawing = await Drawing.objects.acreate(workspace=self.workspace, title="Flow", preview_svg="<svg><script>alert(1)</script></svg>")
         await self.async_client.aforce_login(self.alice)
-        response = await self.async_client.get(reverse("chat:drawing_preview", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        response = await self.async_client.get(reverse("chat:drawing_preview", kwargs={"slug": "acme", "doc_id": drawing.public_id}))
         self.assertEqual(response["Content-Type"], "image/svg+xml")
         self.assertIn("sandbox", response["Content-Security-Policy"])
         self.assertIn("default-src 'none'", response["Content-Security-Policy"])
@@ -1391,15 +1391,15 @@ class DrawingTests(ChatTestCase):
         stream = await LiveEventTests.open_stream(self, self.alice, self.side)
         await ConversationMember.objects.aget_or_create(conversation=self.general, member=self.bob_member)
         await self.async_client.aforce_login(self.bob)
-        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.public_id}))
         self.assertContains(page, "vendor/excalidraw/excalidraw.js")
         self.assertContains(page, 'id="drawing-scene"')
-        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.pk})
+        url = reverse("chat:drawing_scene", kwargs={"slug": "acme", "doc_id": drawing.public_id})
         await self.async_client.post(url, {"elements": [self.element("a", 1)]}, content_type="application/json")
         chunk = await LiveEventTests.next_event(self, stream)
         self.assertTrue(chunk.startswith("event: doc\n"))
         payload = json.loads(chunk.split("data: ")[1])
-        self.assertEqual((payload["kind"], payload["id"], payload["version"], payload["by"]), ("drawing", drawing.pk, 2, "Bob"))
+        self.assertEqual((payload["kind"], payload["id"], payload["version"], payload["by"]), ("drawing", drawing.public_id, 2, "Bob"))
 
 
 class DocumentCardTests(ChatTestCase):
@@ -1412,7 +1412,7 @@ class DocumentCardTests(ChatTestCase):
         await Message.objects.acreate(
             conversation=self.general,
             author=self.alice_member,
-            body=f"see http://testserver/w/acme/canvases/{hidden.pk}/ and http://testserver/w/acme/drawings/{shown.pk}/",
+            body=f"see http://testserver/w/acme/canvases/{hidden.pk}/ and http://testserver/w/acme/drawings/{shown.public_id}/",
         )
         await self.async_client.aforce_login(self.alice)
         page = await self.async_client.get(self.url("conversation", self.general))
@@ -1424,14 +1424,14 @@ class DocumentCardTests(ChatTestCase):
         from chat.models import Canvas
 
         canvas = await Canvas.objects.acreate(workspace=self.workspace, title="Roadmap")
-        share = reverse("chat:document_share", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.pk})
+        share = reverse("chat:document_share", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.public_id})
         await self.async_client.aforce_login(self.alice)
         modal = await self.async_client.get(share, **HTMX)
         self.assertContains(modal, self.general.public_id)
         response = await self.async_client.post(share, {"conversation": self.general.public_id, "note": "Please review"}, **HTMX)
         self.assertEqual(response["HX-Redirect"], self.url("conversation", self.general))
         message = await Message.objects.alatest("id")
-        self.assertEqual(message.body, f"Please review\nhttp://testserver/w/acme/canvases/{canvas.pk}/")
+        self.assertEqual(message.body, f"Please review\nhttp://testserver/w/acme/canvases/{canvas.public_id}/")
         refused = await self.async_client.post(share, {"conversation": "CNOTMINE000"}, **HTMX)
         self.assertEqual(refused.status_code, 400)
 
@@ -1469,7 +1469,7 @@ class TabTests(ChatTestCase):
         self.assertContains(menu, "https://www.example.com/docs")
         self.assertEqual((await self.async_client.post(self.tab_url("tab_action", tab_id=folder.pk), {"action": "move", "folder": folder.pk})).status_code, 400)
 
-        pin = await self.async_client.post(self.tab_url("tab_pin"), {"kind": "drawing", "id": drawing.pk})
+        pin = await self.async_client.post(self.tab_url("tab_pin"), {"kind": "drawing", "id": drawing.public_id})
         self.assertContains(pin, "Remove from tabs")
         drawing_tab = await Tab.objects.aget(kind="drawing")
         await self.async_client.post(self.tab_url("tab_action", tab_id=drawing_tab.pk), {"action": "left"})
@@ -1574,7 +1574,7 @@ class UploadTests(ChatTestCase):
         path = (await Upload.objects.aget(pk=image["id"])).file.path
         self.assertTrue(os.path.exists(path))
         await self.async_client.aforce_login(self.alice)
-        await self.async_client.post(reverse("chat:message_delete", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_id": message.pk}), **HTMX)
+        await self.async_client.post(reverse("chat:message_delete", kwargs={"slug": "acme", "conversation_id": self.side.public_id, "message_ts": message.ts}), **HTMX)
         self.assertFalse(os.path.exists(path))  # Deleting the message deletes its files.
 
     async def test_private_and_canvas_uploads(self):
@@ -1588,8 +1588,8 @@ class UploadTests(ChatTestCase):
 
         canvas = await Canvas.objects.acreate(workspace=self.workspace, conversation=secret, title="Plan")
         await self.async_client.aforce_login(self.alice)
-        image = (await self.upload("diagram.png", png(), canvas=canvas.pk)).json()
-        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.pk})
+        image = (await self.upload("diagram.png", png(), canvas=canvas.public_id)).json()
+        save = reverse("chat:canvas", kwargs={"slug": "acme", "doc_id": canvas.public_id})
         await self.async_client.post(save, {"body": f"![diagram]({image['url']})", "version": 1})
         page = await self.async_client.get(save)
         self.assertContains(page, f'<img src="{image["url"]}" alt="diagram"')
@@ -1628,7 +1628,7 @@ class DeletingTests(UploadTests):
         self.assertContains(tab_menu, "Delete canvas")
         files = self.url("conversation_files", self.side)
         gone = await self.async_client.post(
-            reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.pk}), {"next": files}
+            reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "canvas", "doc_id": canvas.public_id}), {"next": files}
         )
         self.assertRedirects(gone, files, fetch_redirect_response=False)
         self.assertFalse(await Tab.objects.aexists())
@@ -1638,8 +1638,49 @@ class DeletingTests(UploadTests):
 
         drawing = await Drawing.objects.acreate(workspace=self.workspace, conversation=self.side, title="Flow", created_by=self.alice_member)
         await self.async_client.aforce_login(self.alice)
-        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.pk}))
+        page = await self.async_client.get(reverse("chat:drawing", kwargs={"slug": "acme", "doc_id": drawing.public_id}))
         self.assertContains(page, "data-drawing-title")
         self.assertContains(page, "data-doc-delete")
         self.assertContains(page, "forms-extras.excalidrawlib")
         self.assertNotContains(page, "data-doc-conflict")  # The canvas toolbar's.
+
+
+class SlackIdTests(ChatTestCase):
+    async def test_message_ts_and_permalinks(self):
+        import re
+
+        first, second = await Message.objects.abulk_create(
+            [Message(conversation=self.general, author=self.alice_member, body=f"m{i}") for i in range(2)]
+        )
+        self.assertRegex(first.ts, r"^\d{10}\.\d{6}$")
+        self.assertLess(first.ts, second.ts)  # Same instant, still distinct.
+        reply = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="r", parent=first)
+        kwargs = {"slug": "acme", "conversation_id": self.general.public_id}
+        link = reverse("chat:message", kwargs={**kwargs, "message_ts": first.ts})
+        self.assertEqual(link, f"/w/acme/{self.general.public_id}/p{first.ts.replace('.', '')}/")
+
+        await self.async_client.aforce_login(self.alice)
+        self.assertRedirects(await self.async_client.get(link), f"{self.url('conversation', self.general)}?message={first.ts}", fetch_redirect_response=False)
+        thread = reverse("chat:thread", kwargs={**kwargs, "message_ts": first.ts})
+        reply_link = reverse("chat:message", kwargs={**kwargs, "message_ts": reply.ts})
+        self.assertRedirects(await self.async_client.get(reply_link), f"{thread}?reply={reply.ts}", fetch_redirect_response=False)
+        menu = await self.async_client.get(reverse("chat:message_menu", kwargs={**kwargs, "message_ts": first.ts}), **HTMX)
+        self.assertContains(menu, f"http://testserver{link}")  # Copy link is the permalink.
+        page = await self.async_client.get(thread, {"reply": reply.ts})
+        self.assertRegex(page.content.decode(), rf'id="message-{reply.pk}"[^>]*data-highlight')
+        self.assertEqual((await self.async_client.get(f"/w/acme/{self.general.public_id}/messages/{first.pk}/")).status_code, 404)
+        self.assertFalse(re.search(rf"messages/{first.pk}/", (await self.async_client.get(self.url("conversation", self.general))).content.decode()))
+
+    async def test_document_ids_and_old_links(self):
+        from chat.models import Canvas, Drawing
+
+        canvas = await Canvas.objects.acreate(workspace=self.workspace, title="Plan")
+        drawing = await Drawing.objects.acreate(workspace=self.workspace, title="Flow")
+        self.assertRegex(canvas.public_id, r"^F[0-9A-Z]{10}$")
+        self.assertNotEqual(canvas.public_id, drawing.public_id)
+        canvas.workspace = self.workspace
+        self.assertEqual(canvas.get_absolute_url(), f"/w/acme/canvases/{canvas.public_id}/")
+        await self.async_client.aforce_login(self.alice)
+        old = await self.async_client.get(f"/w/acme/drawings/{drawing.pk}/")
+        self.assertRedirects(old, f"/w/acme/drawings/{drawing.public_id}/", status_code=301, fetch_redirect_response=False)
+        self.assertEqual((await self.async_client.get(f"/w/acme/canvases/{canvas.pk + 1000}/")).status_code, 404)

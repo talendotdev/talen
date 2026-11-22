@@ -16,6 +16,8 @@ Desktop notifications (`notification_for`) follow each member's per-channel pref
 replies to their threads, "mute" for nothing. DMs always notify.
 """
 
+from django.urls import reverse
+
 from chat.access import can_read
 from chat.live import Event, hub
 from chat.markdown import mentioned_ids
@@ -92,16 +94,24 @@ async def unread_count(member: Member) -> int:
 
 
 def message_url(message: Message, conversation: Conversation) -> str:
-    """Where to jump to see a message: the conversation scrolled to it, or its thread."""
+    """
+    Where to jump to see a message: the conversation scrolled to it, or its thread. Needs a
+    reply's `parent` loaded (select_related), since the thread's URL has the parent's ts.
+    """
     if message.parent_id:
-        from django.urls import reverse
-
         thread = reverse(
             "chat:thread",
-            kwargs={"slug": conversation.workspace.slug, "conversation_id": conversation.public_id, "message_id": message.parent_id},
+            kwargs={"slug": conversation.workspace.slug, "conversation_id": conversation.public_id, "message_ts": message.parent.ts},
         )
-        return f"{thread}?reply={message.pk}"
-    return f"{conversation.get_absolute_url()}?message={message.pk}"
+        return f"{thread}?reply={message.ts}"
+    return f"{conversation.get_absolute_url()}?message={message.ts}"
+
+
+def permalink(message: Message, conversation: Conversation) -> str:
+    """A message's lasting link, Slack's shape: /w/<slug>/<conversation id>/p<ts without the dot>/."""
+    return reverse(
+        "chat:message", kwargs={"slug": conversation.workspace.slug, "conversation_id": conversation.public_id, "message_ts": message.ts}
+    )
 
 
 async def notification_for(event: Event, viewer: Member, message: Message, conversation: Conversation) -> dict | None:

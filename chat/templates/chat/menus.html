@@ -51,10 +51,10 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
 {% can member "message.edit" message as can_edit %}{% can member "message.delete" message as can_delete %}
 <div role="menu" class="w-64 py-2">
     {% if writable %}
-        <c-menu-item data-emoji-picker="react" data-react-url="{% url 'chat:react' workspace.slug conversation.public_id message.id %}" data-react-target="#reactions-{{ message.id }}">Add reaction…</c-menu-item>
+        <c-menu-item data-emoji-picker="react" data-react-url="{% url 'chat:react' workspace.slug conversation.public_id message.ts %}" data-react-target="#reactions-{{ message.id }}">Add reaction…</c-menu-item>
     {% endif %}
     {% if not message.parent_id %}
-        <c-menu-item hx-get="{% url 'chat:thread' workspace.slug conversation.public_id message.id %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true">Reply in thread</c-menu-item>
+        <c-menu-item hx-get="{% url 'chat:thread' workspace.slug conversation.public_id message.ts %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true">Reply in thread</c-menu-item>
     {% endif %}
     <div class="my-2 border-t border-line"></div>
     <c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>
@@ -62,10 +62,10 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
     {% if not conversation.archived_at %}{% if can_edit or can_delete %}
         <div class="my-2 border-t border-line"></div>
         {% if can_edit %}
-            <c-menu-item hx-get="{% url 'chat:message_edit' workspace.slug conversation.public_id message.id %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML">Edit message</c-menu-item>
+            <c-menu-item hx-get="{% url 'chat:message_edit' workspace.slug conversation.public_id message.ts %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML">Edit message</c-menu-item>
         {% endif %}
         {% if can_delete %}
-            <c-menu-item danger="true" hx-post="{% url 'chat:message_delete' workspace.slug conversation.public_id message.id %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
+            <c-menu-item danger="true" hx-post="{% url 'chat:message_delete' workspace.slug conversation.public_id message.ts %}" hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
                 hx-confirm="Delete this message? This can't be undone.">Delete message…</c-menu-item>
         {% endif %}
     {% endif %}{% endif %}
@@ -81,7 +81,7 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
         {% if message_link %}<c-menu-item href="{{ message_link }}">View message</c-menu-item>{% endif %}
     {% else %}
         <c-menu-item href="{{ item.get_absolute_url }}">Open</c-menu-item>
-        <c-menu-item hx-get="{% url 'chat:document_share' workspace.slug kind item.pk %}" hx-target="#modal-root">Share…</c-menu-item>
+        <c-menu-item hx-get="{% url 'chat:document_share' workspace.slug kind item.public_id %}" hx-target="#modal-root">Share…</c-menu-item>
     {% endif %}
     <c-menu-item data-copy="{{ link }}">Copy link</c-menu-item>
     {% if can_delete %}
@@ -90,7 +90,7 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
             <c-menu-item danger="true" hx-post="{% url 'chat:upload_delete' workspace.slug item.pk %}" hx-swap="none"
                 hx-confirm="Delete {{ item.name }}? It's removed from its message too.">Delete file</c-menu-item>
         {% else %}
-            <form method="post" action="{% url 'chat:document_delete' workspace.slug kind item.pk %}">
+            <form method="post" action="{% url 'chat:document_delete' workspace.slug kind item.public_id %}">
                 {% csrf_token %}<input type="hidden" name="next" value="{{ here }}">
                 <c-menu-item danger="true" data-confirm="Delete {{ item.title }}? This can't be undone." onclick="confirm(this.dataset.confirm) && this.form.submit()">Delete {{ kind }}</c-menu-item>
             </form>

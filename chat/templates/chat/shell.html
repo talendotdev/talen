@@ -131,7 +131,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                     {% now "Ymd" as today %}
                     <ul id="files-list" class="flex-1 overflow-y-auto pb-3">
                         {% for f in files %}
-                            <li data-filter-text="{% if f.kind == 'upload' %}{{ f.name|lower }}{% else %}{{ f.title|lower }}{% endif %}" data-context-menu="{% url 'chat:file_menu' workspace.slug f.kind f.pk %}">
+                            <li data-filter-text="{% if f.kind == 'upload' %}{{ f.name|lower }}{% else %}{{ f.title|lower }}{% endif %}" data-context-menu="{% if f.kind == 'upload' %}{% url 'chat:file_menu' workspace.slug f.kind f.pk %}{% else %}{% url 'chat:file_menu' workspace.slug f.kind f.public_id %}{% endif %}">
                                 <a href="{{ f.get_absolute_url }}" {% if f.kind == "upload" %}target="_blank" rel="noopener"{% endif %}
                                     class="flex gap-3 border-b border-sidebar-line px-4 py-2.5 hover:bg-sidebar-hover {% if f.pk == doc.pk and f.kind == doc.kind %}bg-sidebar-active text-sidebar-active-fg{% endif %}">
                                     <c-doc-icon kind="{{ f.kind }}" class="mt-0.5 size-5 shrink-0" />

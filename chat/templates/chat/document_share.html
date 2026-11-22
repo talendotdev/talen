@@ -1,6 +1,6 @@
 {% comment %}Share a canvas or drawing: post its link in a conversation (chat.documents.document_share).{% endcomment %}
 <c-modal title="Share {{ doc.title }}">
-    <form hx-post="{% url 'chat:document_share' workspace.slug kind doc.pk %}" class="space-y-4">
+    <form hx-post="{% url 'chat:document_share' workspace.slug kind doc.public_id %}" class="space-y-4">
         <div class="space-y-1.5">
             <label for="share-note" class="block text-[15px] font-bold text-fg-strong">Add a message (optional)</label>
             <textarea id="share-note" name="note" rows="2" maxlength="2000" class="block w-full resize-none rounded-lg border border-line-strong bg-input px-3 py-2 text-[15px] text-fg-strong focus:border-focus focus:outline-none"></textarea>

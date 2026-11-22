@@ -7,7 +7,7 @@ chat.views.attach_thread_summaries.
 <div id="thread-summary-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
     {% if message.reply_count %}
         <button type="button"
-            hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"
+            hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.ts %}"
             hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true"
             class="group/thread mt-1 -ml-1 flex w-full max-w-xl items-center gap-2 rounded-lg border border-transparent p-1 text-[13px] hover:border-line hover:bg-app">
             <span class="flex gap-1">

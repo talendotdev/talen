@@ -8,7 +8,7 @@ from django.dispatch import receiver
 from django.urls import reverse
 
 from chat.ids import LENGTH as PUBLIC_ID_LENGTH
-from chat.ids import new_conversation_id
+from chat.ids import TS_LENGTH, new_conversation_id, new_file_id, new_message_ts
 
 from workspaces.models import Member, Workspace
 
@@ -137,6 +137,8 @@ class Message(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="messages")
     body = models.TextField()
+    # Its Slack-style ID: a timestamp, unique in the conversation (chat.ids). Used in URLs.
+    ts = models.CharField(max_length=TS_LENGTH, default=new_message_ts, editable=False)
     # Thread replies point at their top-level message. Threads are one level deep.
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies"
@@ -151,6 +153,9 @@ class Message(models.Model):
         indexes = [
             # Paging a conversation's top-level messages by id (see chat.views.load_page).
             models.Index(fields=["conversation", "parent", "-id"], name="message_page_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "ts"], name="one_message_per_ts"),
         ]
 
     def __str__(self) -> str:
@@ -209,6 +214,8 @@ class Document(models.Model):
     """
 
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="+")
+    # Used in URLs instead of the database id: F and 10 random characters (chat.ids).
+    public_id = models.CharField(max_length=PUBLIC_ID_LENGTH, unique=True, default=new_file_id, editable=False)
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
     title = models.CharField(max_length=200, blank=True)
     created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
@@ -230,7 +237,7 @@ class Canvas(Document):
     body = models.TextField(blank=True, max_length=200_000)
 
     def get_absolute_url(self) -> str:
-        return reverse("chat:canvas", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})
+        return reverse("chat:canvas", kwargs={"slug": self.workspace.slug, "doc_id": self.public_id})
 
 
 class Drawing(Document):
@@ -241,7 +248,7 @@ class Drawing(Document):
     preview_svg = models.TextField(blank=True)
 
     def get_absolute_url(self) -> str:
-        return reverse("chat:drawing", kwargs={"slug": self.workspace.slug, "doc_id": self.pk})
+        return reverse("chat:drawing", kwargs={"slug": self.workspace.slug, "doc_id": self.public_id})
 
 
 class Tab(models.Model):

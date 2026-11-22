@@ -10,7 +10,7 @@ for the copy of the parent at the top of the thread pane.
 {% endcomment %}
 <c-vars message conversation viewer editing="" oob="" in_thread="" readonly="" />
 <article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} {% if message.pk == highlight and not readonly %}data-highlight{% endif %}
-    {% if not readonly and not editing %}data-context-menu="{% url 'chat:message_menu' conversation.workspace.slug conversation.public_id message.id %}"{% endif %}
+    {% if not readonly and not editing %}data-context-menu="{% url 'chat:message_menu' conversation.workspace.slug conversation.public_id message.ts %}"{% endif %}
     class="group relative flex gap-2 px-5 {% if editing %}bg-highlight{% elif message|mentions:viewer and message.author_id != viewer.pk %}border-l-2 border-[#f2c744] bg-[#f2c744]/10 pl-[18px]{% elif not readonly %}hover:bg-hover has-[details[open]]:bg-hover{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-1{% endif %}">
     <div class="w-9 shrink-0">
         {% if message.continues %}
@@ -31,7 +31,7 @@ for the copy of the parent at the top of the thread pane.
         {% endif %}
 
         {% if editing %}
-            <form hx-post="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.id %}"
+            <form hx-post="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.ts %}"
                 hx-target="#message-{{ message.id }}" hx-swap="outerHTML" class="mt-1 pb-2">
                 <div class="rounded-lg border border-line-strong bg-input focus-within:border-subtle">
                     <input type="hidden" name="body" value="{{ message.body }}">
@@ -40,7 +40,7 @@ for the copy of the parent at the top of the thread pane.
                         class="message-body max-h-60 overflow-y-auto px-3 py-2.5 text-[15px] leading-[22px] break-words text-fg-strong focus:outline-none">{% message_html message viewer conversation edited=False %}</div>
                     <div class="flex items-center justify-end gap-2 px-2 pb-2">
                         <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-cancel
-                            hx-get="{% url 'chat:message' conversation.workspace.slug conversation.public_id message.id %}"
+                            hx-get="{% url 'chat:message' conversation.workspace.slug conversation.public_id message.ts %}"
                             hx-target="#message-{{ message.id }}" hx-swap="outerHTML">Cancel</c-button>
                         <c-button type="submit" class="px-3 py-1 text-[13px]">Save</c-button>
                     </div>
@@ -72,20 +72,20 @@ for the copy of the parent at the top of the thread pane.
                 {% quick_reactions as choices %}
                 {% for emoji in choices %}
                     <button type="button" aria-label="React with {{ emoji }}" title="React with {{ emoji }}"
-                        hx-post="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id %}"
+                        hx-post="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.ts %}"
                         hx-vals='{"emoji": "{{ emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
                         class="inline-flex size-8 items-center justify-center rounded-md text-base leading-none hover:bg-hover">{{ emoji }}</button>
                 {% endfor %}
                 <span class="mx-0.5 h-5 w-px bg-line" aria-hidden="true"></span>
                 <button type="button" title="Find another reaction" aria-label="Add reaction"
-                    data-emoji-picker="react" data-react-url="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id %}" data-react-target="#reactions-{{ message.id }}"
+                    data-emoji-picker="react" data-react-url="{% url 'chat:react' conversation.workspace.slug conversation.public_id message.ts %}" data-react-target="#reactions-{{ message.id }}"
                     class="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong">
                     <svg viewBox="0 0 20 20" fill="currentColor" class="size-[18px]" aria-hidden="true"><path d="M10 2a8 8 0 1 0 7.5 5.2.75.75 0 1 0-1.4.53A6.5 6.5 0 1 1 12.27 3.9a.75.75 0 1 0 .53-1.4A8 8 0 0 0 10 2Zm-2 6.5c0 .83-.45 1.5-1 1.5s-1-.67-1-1.5S6.45 7 7 7s1 .67 1 1.5Zm5 0c0 .83-.45 1.5-1 1.5s-1-.67-1-1.5S11.45 7 12 7s1 .67 1 1.5Zm.54 4.04a.75.75 0 1 0-1.06-1.06 3.5 3.5 0 0 1-4.95 0 .75.75 0 0 0-1.06 1.06 5 5 0 0 0 7.07 0ZM16.25 1a.75.75 0 0 1 .75.75V3h1.25a.75.75 0 0 1 0 1.5H17v1.25a.75.75 0 0 1-1.5 0V4.5h-1.25a.75.75 0 0 1 0-1.5h1.25V1.75a.75.75 0 0 1 .75-.75Z"/></svg>
                 </button>
             {% endif %}
             {% if not in_thread and not message.parent_id %}
                 <button type="button" title="Reply in thread" aria-label="Reply in thread"
-                    hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.id %}"
+                    hx-get="{% url 'chat:thread' conversation.workspace.slug conversation.public_id message.ts %}"
                     hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="true"
                     class="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg-strong">
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" class="size-[18px]" aria-hidden="true"><path stroke-linejoin="round" d="M3.5 5.5A2.5 2.5 0 0 1 6 3h8a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 14 13h-3.5L6.5 16.5V13H6a2.5 2.5 0 0 1-2.5-2.5v-5Z"/></svg>
@@ -99,13 +99,13 @@ for the copy of the parent at the top of the thread pane.
                     <div class="absolute top-full right-0 z-30 mt-1 w-48 rounded-lg border border-line bg-raised py-2 shadow-xl" role="menu">
                         {% if can_edit %}
                             <button type="button" role="menuitem"
-                                hx-get="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.id %}"
+                                hx-get="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.ts %}"
                                 hx-target="#message-{{ message.id }}" hx-swap="outerHTML"
                                 class="block w-full px-4 py-1.5 text-left text-[15px] text-fg hover:bg-link hover:text-white">Edit message</button>
                         {% endif %}
                         {% if can_delete %}
                             <button type="button" role="menuitem"
-                                hx-post="{% url 'chat:message_delete' conversation.workspace.slug conversation.public_id message.id %}"
+                                hx-post="{% url 'chat:message_delete' conversation.workspace.slug conversation.public_id message.ts %}"
                                 hx-target="#message-{{ message.id }}" hx-swap="outerHTML" hx-confirm="Delete this message? This can't be undone."
                                 class="block w-full px-4 py-1.5 text-left text-[15px] text-danger hover:bg-danger hover:text-white">Delete message…</button>
                         {% endif %}

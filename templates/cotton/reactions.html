@@ -5,7 +5,7 @@ are none) so a live update has an element to replace. Needs chat.views.attach_re
 The last pill opens the emoji picker (tether.js, [data-emoji-picker]).
 {% endcomment %}
 <c-vars message conversation viewer oob="" />
-{% url 'chat:react' conversation.workspace.slug conversation.public_id message.id as react_url %}
+{% url 'chat:react' conversation.workspace.slug conversation.public_id message.ts as react_url %}
 <div id="reactions-{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %} class="flex flex-wrap items-center gap-1 empty:hidden {% if message.reaction_groups %}mt-1{% endif %}">{% for group in message.reaction_groups %}<button type="button"
         hx-post="{{ react_url }}" hx-vals='{"emoji": "{{ group.emoji|escapejs }}"}' hx-target="#reactions-{{ message.id }}" hx-swap="outerHTML"
         title="{{ group.label }}" aria-label="{{ group.label }}"

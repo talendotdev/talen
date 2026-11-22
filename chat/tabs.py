@@ -338,7 +338,7 @@ async def renumber(tabs: list[Tab]) -> None:
 @workspace_view
 async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """
-    POST `kind` (canvas or drawing) and `id`: add one of the conversation's documents to its
+    POST `kind` (canvas or drawing) and `id` (its public id): add one of the conversation's documents to its
     tabs, or remove it with `remove=1`. Replies with its row in the Files tab.
     """
     try:
@@ -350,8 +350,8 @@ async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpRespon
         return HttpResponseBadRequest("Pin a canvas or a drawing.")
     model = Canvas if kind == "canvas" else Drawing
     try:
-        doc = await model.objects.select_related("workspace", "updated_by").aget(conversation=conversation, pk=int(request.POST.get("id", "")))
-    except (ValueError, model.DoesNotExist):
+        doc = await model.objects.select_related("workspace", "updated_by").aget(conversation=conversation, public_id=request.POST.get("id", ""))
+    except model.DoesNotExist:
         raise Http404 from None
     existing = Tab.objects.filter(conversation=conversation, **{kind: doc})
     if request.POST.get("remove") == "1":

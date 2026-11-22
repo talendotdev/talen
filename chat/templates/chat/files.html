@@ -48,7 +48,7 @@ the tabs or not, and the files shared in its messages, newest first.
                         {% partialdef doc_row inline %}
                         <li id="file-{{ f.kind }}-{{ f.pk }}" class="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
                             <a href="{{ f.get_absolute_url }}" class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line {% if f.kind == 'drawing' and f.preview_svg %}bg-white p-1{% else %}bg-hover text-link{% endif %}">
-                                {% if f.kind == "drawing" and f.preview_svg %}<img src="{% url 'chat:drawing_preview' workspace.slug f.pk %}?v={{ f.version }}" alt="" class="max-h-full max-w-full">{% else %}<c-doc-icon kind="{{ f.kind }}" class="size-6" />{% endif %}
+                                {% if f.kind == "drawing" and f.preview_svg %}<img src="{% url 'chat:drawing_preview' workspace.slug f.public_id %}?v={{ f.version }}" alt="" class="max-h-full max-w-full">{% else %}<c-doc-icon kind="{{ f.kind }}" class="size-6" />{% endif %}
                             </a>
                             <span class="min-w-0 flex-1">
                                 <a href="{{ f.get_absolute_url }}" class="block truncate text-[15px] font-bold text-fg-strong hover:underline">{{ f.title }}</a>
@@ -57,11 +57,11 @@ the tabs or not, and the files shared in its messages, newest first.
                             {% if f.pinned %}<span class="shrink-0 rounded-sm bg-badge px-1.5 py-0.5 text-[11px] font-bold text-muted uppercase">In tabs</span>{% endif %}
                             {% if can_edit_tabs %}
                                 <c-button type="button" variant="secondary" class="shrink-0 px-2.5 py-1 text-[13px]"
-                                    hx-post="{% url 'chat:tab_pin' workspace.slug conversation.public_id %}" hx-vals='{"kind": "{{ f.kind }}", "id": "{{ f.pk }}", "remove": "{% if f.pinned %}1{% endif %}"}'
+                                    hx-post="{% url 'chat:tab_pin' workspace.slug conversation.public_id %}" hx-vals='{"kind": "{{ f.kind }}", "id": "{{ f.public_id }}", "remove": "{% if f.pinned %}1{% endif %}"}'
                                     hx-target="#file-{{ f.kind }}-{{ f.pk }}" hx-swap="outerHTML">{% if f.pinned %}Remove from tabs{% else %}Add to tabs{% endif %}</c-button>
                             {% endif %}
                             {% if f.can_delete %}
-                                <form method="post" action="{% url 'chat:document_delete' workspace.slug f.kind f.pk %}" class="shrink-0">
+                                <form method="post" action="{% url 'chat:document_delete' workspace.slug f.kind f.public_id %}" class="shrink-0">
                                     {% csrf_token %}<input type="hidden" name="next" value="{% url 'chat:conversation_files' workspace.slug conversation.public_id %}">
                                     <button type="button" data-confirm="Delete {{ f.title }}? This can't be undone." onclick="confirm(this.dataset.confirm) && this.form.submit()"
                                         class="rounded-md p-1.5 text-muted hover:bg-danger hover:text-white" title="Delete" aria-label="Delete {{ f.title }}"><c-trash-icon /></button>

@@ -11,7 +11,7 @@ conversation not everyone here can read, so its title isn't shown.
     <a href="{{ doc.get_absolute_url }}"
         class="mt-1.5 flex max-w-md overflow-hidden rounded-lg border border-line hover:border-line-strong">
         {% if doc.kind == "drawing" and doc.preview_svg %}
-            <span class="flex w-28 shrink-0 items-center justify-center bg-white p-1.5"><img src="{% url 'chat:drawing_preview' doc.workspace.slug doc.pk %}?v={{ doc.version }}" alt="" class="max-h-16 max-w-full"></span>
+            <span class="flex w-28 shrink-0 items-center justify-center bg-white p-1.5"><img src="{% url 'chat:drawing_preview' doc.workspace.slug doc.public_id %}?v={{ doc.version }}" alt="" class="max-h-16 max-w-full"></span>
         {% else %}
             <span class="flex w-14 shrink-0 items-center justify-center bg-hover text-link"><c-doc-icon kind="{{ doc.kind }}" class="size-6" /></span>
         {% endif %}

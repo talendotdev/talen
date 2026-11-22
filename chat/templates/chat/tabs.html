@@ -133,7 +133,7 @@ tether.js in #context-menu), and the Edit tabs modal.
     {% endif %}
     {% if can_delete_document %}
         {% if not can_edit_tabs %}<div class="my-2 border-t border-line"></div>{% endif %}
-        <form method="post" action="{% url 'chat:document_delete' workspace.slug item.kind item.document.pk %}">
+        <form method="post" action="{% url 'chat:document_delete' workspace.slug item.kind item.document.public_id %}">
             {% csrf_token %}<input type="hidden" name="next" value="{{ conversation.get_absolute_url }}">
             <c-menu-item danger="true" data-confirm="Delete {{ item.document.title }}? This can't be undone, and it leaves the tabs and Files." onclick="confirm(this.dataset.confirm) && this.form.submit()">Delete {{ item.get_kind_display|lower }}</c-menu-item>
         </form>
