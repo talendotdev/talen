@@ -1,14 +1,13 @@
 {% comment %}
 Message input that posts over htmx and appends the response to `target`:
-<c-composer action="{% url … %}" target="#messages" placeholder="Message #general" />
+<c-composer action="{% url … %}" target="#messages" placeholder="Message #general" mentions_all="true" />
 Like Slack's: one bordered box with a formatting bar ("Aa" shows or hides it), emoji and send.
-Bodies are Markdown (chat/markdown.py). Formatting buttons and shortcuts, Enter to send and
-Shift+Enter for a new line all live in theme/static/js/tether.js ([data-format], [data-composer]).
+The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
+(theme/static/js/editor.js). `mentions_all` offers @channel and @here.
 {% endcomment %}
-<c-vars action target placeholder="Write a message" />
+<c-vars action target placeholder="Write a message" mentions_all="" />
 <form hx-post="{{ action }}" hx-target="{{ target }}" hx-swap="beforeend" data-composer-form
-    hx-on::after-request="if (event.detail.successful && event.detail.elt === this) { this.reset(); this.querySelector('textarea').focus(); this.closest('[data-scroll-root]')?.querySelector('[data-scroller]')?.scrollTo({ top: 0 }); }"
-    data-format-bar="off"
+    data-format-bar="off" data-empty
     class="group/composer relative rounded-lg border border-line-strong bg-input transition-colors focus-within:border-subtle">
     {# Pinned at the top with "Aa", or floating above the box while text is selected (`float`). #}
     <div class="flex items-center gap-0.5 border-b border-line px-1.5 py-1 group-data-[format-bar=off]/composer:hidden
@@ -27,10 +26,10 @@ Shift+Enter for a new line all live in theme/static/js/tether.js ([data-format],
         <c-format-button format="codeblock" label="Code block" keys="Ctrl+Alt+Shift+C"><path d="M3.5 3A1.5 1.5 0 0 0 2 4.5v11A1.5 1.5 0 0 0 3.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 16.5 3h-13Zm0 1.5h13v11h-13v-11Zm4.03 2.72a.75.75 0 0 1 0 1.06L5.81 10l1.72 1.72a.75.75 0 1 1-1.06 1.06l-2.25-2.25a.75.75 0 0 1 0-1.06l2.25-2.25a.75.75 0 0 1 1.06 0Zm4.94 0a.75.75 0 0 1 1.06 0l2.25 2.25a.75.75 0 0 1 0 1.06l-2.25 2.25a.75.75 0 1 1-1.06-1.06L14.19 10l-1.72-1.72a.75.75 0 0 1 0-1.06Z"/></c-format-button>
     </div>
     <div class="flex items-end gap-1 px-1.5 py-1.5">
-        <label class="sr-only" for="composer-{{ target|slugify }}">{{ placeholder }}</label>
-        <textarea id="composer-{{ target|slugify }}" name="body" rows="1" required maxlength="8000" data-composer autofocus
-            placeholder="{{ placeholder }}"
-            class="peer block max-h-80 min-h-8 flex-1 resize-none bg-transparent px-2 py-1 text-[15px] leading-6 text-fg-strong [field-sizing:content] placeholder:text-subtle focus:outline-none"></textarea>
+        <input type="hidden" name="body" value="">
+        <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{ placeholder }}" data-placeholder="{{ placeholder }}"
+            data-editor data-autofocus data-members-url="{% url 'chat:mention_candidates' workspace.slug %}" {% if mentions_all %}data-mentions-all="true"{% endif %}
+            class="message-body max-h-80 min-h-8 min-w-0 flex-1 overflow-y-auto px-2 py-1 text-[15px] leading-6 break-words text-fg-strong focus:outline-none"></div>
         <button type="button" data-toggle-format aria-pressed="false" title="Show formatting" aria-label="Show formatting"
             class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[15px] font-bold text-muted hover:bg-hover hover:text-fg-strong aria-pressed:bg-hover aria-pressed:text-fg-strong">Aa</button>
         <button type="button" data-emoji-picker="insert" title="Emoji" aria-label="Insert emoji"
@@ -40,7 +39,7 @@ Shift+Enter for a new line all live in theme/static/js/tether.js ([data-format],
         <span class="mx-0.5 mb-1.5 h-5 w-px shrink-0 bg-line" aria-hidden="true"></span>
         {# Green once there's something to send, as in Slack. #}
         <button type="submit" aria-label="Send" title="Send (Enter)"
-            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-accent-fg hover:bg-accent-hover peer-placeholder-shown:bg-transparent peer-placeholder-shown:text-subtle peer-placeholder-shown:hover:bg-hover">
+            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-accent-fg hover:bg-accent-hover group-data-empty/composer:bg-transparent group-data-empty/composer:text-subtle group-data-empty/composer:hover:bg-hover">
             <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M3.105 2.288a.75.75 0 0 0-.826.95l1.414 4.926A1.5 1.5 0 0 0 5.135 9.25h6.115a.75.75 0 0 1 0 1.5H5.135a1.5 1.5 0 0 0-1.442 1.086l-1.414 4.926a.75.75 0 0 0 .826.95 28.897 28.897 0 0 0 15.293-7.155.75.75 0 0 0 0-1.114A28.897 28.897 0 0 0 3.105 2.288Z"/></svg>
         </button>
     </div>

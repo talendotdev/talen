@@ -10,7 +10,7 @@ for the copy of the parent at the top of the thread pane.
 {% endcomment %}
 <c-vars message conversation viewer editing="" oob="" in_thread="" readonly="" />
 <article id="{% if readonly %}thread-parent-{% else %}message-{% endif %}{{ message.id }}" {% if oob %}hx-swap-oob="true"{% endif %}
-    class="group relative flex gap-2 px-5 {% if editing %}bg-highlight{% elif not readonly %}hover:bg-hover has-[details[open]]:bg-hover{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-1{% endif %}">
+    class="group relative flex gap-2 px-5 {% if editing %}bg-highlight{% elif message|mentions:viewer and message.author_id != viewer.pk %}border-l-2 border-[#f2c744] bg-[#f2c744]/10 pl-[18px]{% elif not readonly %}hover:bg-hover has-[details[open]]:bg-hover{% endif %} {% if message.continues %}py-0.5{% else %}pt-2 pb-1{% endif %}">
     <div class="w-9 shrink-0">
         {% if message.continues %}
             <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
@@ -33,9 +33,10 @@ for the copy of the parent at the top of the thread pane.
             <form hx-post="{% url 'chat:message_edit' conversation.workspace.slug conversation.public_id message.id %}"
                 hx-target="#message-{{ message.id }}" hx-swap="outerHTML" class="mt-1 pb-2">
                 <div class="rounded-lg border border-line-strong bg-input focus-within:border-subtle">
-                    <label class="sr-only" for="edit-{{ message.id }}">Edit message</label>
-                    <textarea id="edit-{{ message.id }}" name="body" rows="1" required maxlength="8000" data-composer data-edit
-                        class="block max-h-60 w-full resize-none bg-transparent px-3 py-2.5 text-[15px] text-fg-strong [field-sizing:content] focus:outline-none">{{ message.body }}</textarea>
+                    <input type="hidden" name="body" value="{{ message.body }}">
+                    <div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Edit message" data-editor data-edit data-autofocus
+                        data-members-url="{% url 'chat:mention_candidates' conversation.workspace.slug %}" {% if conversation.is_channel %}data-mentions-all="true"{% endif %}
+                        class="message-body max-h-60 overflow-y-auto px-3 py-2.5 text-[15px] leading-[22px] break-words text-fg-strong focus:outline-none">{% message_html message viewer conversation edited=False %}</div>
                     <div class="flex items-center justify-end gap-2 px-2 pb-2">
                         <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-cancel
                             hx-get="{% url 'chat:message' conversation.workspace.slug conversation.public_id message.id %}"
@@ -48,7 +49,7 @@ for the copy of the parent at the top of the thread pane.
         {% elif message.deleted_at %}
             <p class="text-[15px] text-subtle italic">This message was deleted.</p>
         {% else %}
-            <div class="message-body text-[15px] leading-[22px] text-fg">{{ message|message_body }}</div>
+            <div class="message-body text-[15px] leading-[22px] text-fg">{% message_html message viewer conversation %}</div>
         {% endif %}
         {% if not readonly and not editing and not message.deleted_at %}
             <c-reactions :message="message" :conversation="conversation" :viewer="viewer" />

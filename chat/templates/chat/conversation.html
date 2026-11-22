@@ -72,7 +72,7 @@
             {% endif %}
         </div>
     {% elif conversation.is_member %}
-        <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" target="#messages"
+        <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" target="#messages" mentions_all="{% if conversation.is_channel %}true{% endif %}"
             placeholder="{% if conversation.is_channel %}Message {% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}{% else %}Message {{ conversation.partner.display_name }}{% endif %}" />
     {% else %}
         <form method="post" action="{% url 'chat:join' workspace.slug conversation.public_id %}"

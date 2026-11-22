@@ -1,4 +1,5 @@
 from django import template
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateformat import format as date_format
 from django.utils.html import format_html
@@ -16,19 +17,37 @@ def quick_reactions() -> list[str]:
     return QUICK_REACTIONS
 
 
-@register.filter
-def message_body(message) -> SafeString:
-    """A message's Markdown as HTML, with "(edited)" inside the last paragraph, as Slack shows it."""
-    html = markdown.render(message.body)
-    if not message.edited_at:
+@register.simple_tag
+def message_html(message, viewer=None, conversation=None, edited=True) -> SafeString:
+    """
+    `{% message_html message viewer conversation %}`: the body's Markdown as HTML, with
+    mentions named and linked to hover cards (needs chat.views.attach_mentions), mentions of
+    the viewer highlighted, and "(edited)" inside the last paragraph, as Slack shows it.
+    """
+    card_url = ""
+    if conversation is not None:
+        card_url = reverse("workspaces:profile_card", kwargs={"slug": conversation.workspace.slug, "member_id": 0})
+    html = markdown.render(
+        message.body,
+        members=getattr(message, "mention_map", None),
+        viewer_id=getattr(viewer, "pk", None),
+        card_url=card_url,
+    )
+    if not message.edited_at or not edited:
         return mark_safe(html)
     label = format_html(
-        ' <span class="text-xs text-subtle" title="{}">(edited)</span>',
+        ' <span class="text-xs text-subtle" title="{}" data-edited>(edited)</span>',
         date_format(timezone.localtime(message.edited_at), "l, F j, Y g:i A"),
     )
     if html.endswith("</p>"):
         return mark_safe(html[: -len("</p>")] + label + "</p>")
     return mark_safe(html + label)
+
+
+@register.filter
+def mentions(message, viewer) -> bool:
+    """`{% if message|mentions:viewer %}`: the message mentions the viewer, or @channel or @here."""
+    return getattr(viewer, "pk", None) in getattr(message, "mention_ids", ()) or bool(getattr(message, "mention_specials", ()))
 
 
 @register.filter

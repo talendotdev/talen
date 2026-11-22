@@ -21,6 +21,9 @@ const store = {
   },
 };
 
+// Shared with editor.js, which loads after this file.
+window.Tether = { store, modKey, get emojiData() { return emojiData; } };
+
 // Tell the server the browser's timezone so it renders local times (tether/middleware.py).
 (() => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -71,187 +74,6 @@ htmx.onLoad((root) => {
   }
 });
 
-// Composer -------------------------------------------------------------------------------------
-// Any textarea[data-composer]: Enter sends, Shift+Enter inserts a newline (and continues a
-// list), formatting shortcuts. Bodies are Markdown (chat/markdown.py).
-
-const FORMATS = {
-  bold: { wrap: "**" },
-  italic: { wrap: "_" },
-  strike: { wrap: "~~" },
-  code: { wrap: "`" },
-  codeblock: { block: "```" },
-  link: { link: true },
-  quote: { line: () => "> ", match: /^> ?/ },
-  bullet: { line: () => "- ", match: /^[-*] / },
-  ordered: { line: (i) => `${i + 1}. `, match: /^\d+\. / },
-};
-
-// Slack's shortcuts. `code` is the physical key, so Shift doesn't change it.
-const SHORTCUTS = [
-  { code: "KeyB", format: "bold" },
-  { code: "KeyI", format: "italic" },
-  { code: "KeyX", shift: true, format: "strike" },
-  { code: "KeyC", shift: true, format: "code" },
-  { code: "KeyC", shift: true, alt: true, format: "codeblock" },
-  { code: "KeyU", shift: true, format: "link" },
-  { code: "Digit7", shift: true, format: "ordered" },
-  { code: "Digit8", shift: true, format: "bullet" },
-  { code: "Digit9", shift: true, format: "quote" },
-];
-
-// Replace a range, keeping the browser's undo history where it can.
-function replaceRange(textarea, start, end, text) {
-  textarea.focus();
-  textarea.setSelectionRange(start, end);
-  // insertText with "" doesn't reliably delete just the selection; "delete" does.
-  const done = text ? document.execCommand("insertText", false, text) : start === end || document.execCommand("delete");
-  if (!done) {
-    textarea.setRangeText(text, start, end, "end");
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-}
-
-function applyFormat(textarea, name) {
-  const format = FORMATS[name];
-  const { value, selectionStart: start, selectionEnd: end } = textarea;
-  const selected = value.slice(start, end);
-
-  if (format.wrap) {
-    const mark = format.wrap;
-    if (value.slice(start - mark.length, start) === mark && value.slice(end, end + mark.length) === mark) {
-      replaceRange(textarea, start - mark.length, end + mark.length, selected);
-      textarea.setSelectionRange(start - mark.length, end - mark.length);
-    } else {
-      replaceRange(textarea, start, end, mark + selected + mark);
-      textarea.setSelectionRange(start + mark.length, end + mark.length);
-    }
-  } else if (format.block) {
-    const before = start > 0 && value[start - 1] !== "\n" ? "\n" : "";
-    replaceRange(textarea, start, end, `${before}${format.block}\n${selected}\n${format.block}`);
-    const inner = start + before.length + format.block.length + 1;
-    textarea.setSelectionRange(inner, inner + selected.length);
-  } else if (format.link) {
-    const isUrl = /^https?:\/\/\S+$/.test(selected);
-    const text = isUrl ? "" : selected;
-    replaceRange(textarea, start, end, `[${text}](${isUrl ? selected : "url"})`);
-    if (isUrl) textarea.setSelectionRange(start + 1, start + 1);
-    else textarea.setSelectionRange(start + text.length + 3, start + text.length + 6);
-  } else {
-    // A line format: applies to every line the selection touches, or removes itself.
-    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-    let lineEnd = value.indexOf("\n", end);
-    if (lineEnd === -1) lineEnd = value.length;
-    const lines = value.slice(lineStart, lineEnd).split("\n");
-    const remove = lines.every((line) => format.match.test(line));
-    const result = lines.map((line, i) => (remove ? line.replace(format.match, "") : format.line(i) + line)).join("\n");
-    replaceRange(textarea, lineStart, lineEnd, result);
-    if (start === end) {
-      textarea.setSelectionRange(lineStart + result.length, lineStart + result.length);
-    } else {
-      textarea.setSelectionRange(lineStart, lineStart + result.length);
-    }
-  }
-  syncFormatBar(textarea.closest("form[data-composer-form]"));
-}
-
-// Is the caret inside a ``` code block that hasn't been closed yet?
-const inOpenCodeBlock = (textarea) => (textarea.value.slice(0, textarea.selectionStart).match(/```/g)?.length ?? 0) % 2 === 1;
-
-document.addEventListener("keydown", (event) => {
-  const textarea = event.target.closest?.("textarea[data-composer]");
-  if (!textarea || event.isComposing) return;
-
-  if (modKey(event)) {
-    const shortcut = SHORTCUTS.find(
-      (s) => s.code === event.code && !!s.shift === event.shiftKey && !!s.alt === event.altKey,
-    );
-    if (shortcut) {
-      event.preventDefault();
-      applyFormat(textarea, shortcut.format);
-    }
-    return;
-  }
-  if (event.key !== "Enter") return;
-
-  if (event.shiftKey) {
-    // Continue a list on the next line; an empty item ends the list.
-    const { value, selectionStart: caret } = textarea;
-    const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
-    const match = value.slice(lineStart, caret).match(/^(\s*)([-*]|(\d+)\.) (.*)$/);
-    if (!match) return;
-    event.preventDefault();
-    if (!match[4]) {
-      replaceRange(textarea, lineStart, caret, "");
-    } else {
-      const marker = match[3] ? `${Number(match[3]) + 1}.` : match[2];
-      replaceRange(textarea, caret, caret, `\n${match[1]}${marker} `);
-    }
-    return;
-  }
-  if (inOpenCodeBlock(textarea)) return; // Enter adds lines to the code until it's closed.
-  event.preventDefault();
-  if (textarea.value.trim()) textarea.form.requestSubmit();
-});
-
-// The formatting bar: pinned open with "Aa" (remembered), or floating above the composer while
-// text is selected. Its state is data-format-bar on the form: on, off or float.
-function syncFormatBar(form) {
-  if (!form) return;
-  const pinned = store.get("format-bar", false);
-  const textarea = form.querySelector("textarea[data-composer]");
-  const selecting = document.activeElement === textarea && textarea.selectionStart !== textarea.selectionEnd;
-  form.dataset.formatBar = pinned ? "on" : selecting ? "float" : "off";
-  const toggle = form.querySelector("[data-toggle-format]");
-  toggle?.setAttribute("aria-pressed", String(pinned));
-  toggle?.setAttribute("aria-label", pinned ? "Hide formatting" : "Show formatting");
-  if (toggle) toggle.title = toggle.getAttribute("aria-label");
-}
-
-htmx.onLoad((root) => {
-  for (const form of root.querySelectorAll?.("form[data-composer-form]") ?? []) syncFormatBar(form);
-});
-
-for (const type of ["select", "keyup", "mouseup", "focusout"]) {
-  document.addEventListener(type, (event) => {
-    const textarea = event.target.closest?.("textarea[data-composer]");
-    if (textarea) setTimeout(() => syncFormatBar(textarea.closest("form[data-composer-form]")));
-  });
-}
-
-document.addEventListener("mousedown", (event) => {
-  // Keep the textarea's focus and selection when clicking the formatting bar.
-  if (event.target.closest?.("[data-format], [data-toggle-format]")) event.preventDefault();
-});
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest?.("[data-format]");
-  if (button) {
-    applyFormat(button.closest("form").querySelector("textarea[data-composer]"), button.dataset.format);
-    return;
-  }
-  const toggle = event.target.closest?.("[data-toggle-format]");
-  if (toggle) {
-    store.set("format-bar", !store.get("format-bar", false));
-    for (const form of document.querySelectorAll("form[data-composer-form]")) syncFormatBar(form);
-    toggle.closest("form").querySelector("textarea[data-composer]").focus();
-  }
-});
-
-// Inline message edit: focus the textarea with the caret at the end; Escape cancels.
-htmx.onLoad((root) => {
-  const textarea = root.querySelector?.("textarea[data-edit]");
-  if (!textarea) return;
-  textarea.focus();
-  textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-});
-document.addEventListener("keydown", (event) => {
-  const textarea = event.target.closest?.("textarea[data-edit]");
-  if (!textarea || event.key !== "Escape") return;
-  event.preventDefault();
-  textarea.form.querySelector("[data-cancel]")?.click();
-});
-
 // Emoji picker ---------------------------------------------------------------------------------
 // One popover per page (#emoji-picker in chat/shell.html), built the first time it opens from
 // chat/static/chat/emoji.json. Buttons opt in with data-emoji-picker:
@@ -260,6 +82,58 @@ document.addEventListener("keydown", (event) => {
 
 const DEFAULT_FREQUENT = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "✅", "🚀", "🙌", "🔥", "💯", "👏"];
 const FREQUENT_SHOWN = 18;
+
+// The emoji data, shared by the picker and the composer's `:` autocomplete (editor.js).
+const emojiData = {
+  promise: null,
+
+  load() {
+    this.promise ??= fetch(document.getElementById("emoji-picker").dataset.src)
+      .then((response) => response.json())
+      .then(({ groups }) => {
+        this.groups = groups;
+        this.index = groups.flatMap((g) => g.emoji).map((e) => ({ entry: e, text: `${e[2]} ${e[1].toLowerCase()}` }));
+        this.byChar = new Map(this.index.map((i) => [i.entry[0], i.entry]));
+        this.byCode = new Map();
+        for (const { entry } of this.index) for (const code of entry[2].split(" ")) if (!this.byCode.has(code)) this.byCode.set(code, entry[0]);
+        return this;
+      });
+    return this.promise;
+  },
+
+  // Best first: an exact shortcode, a shortcode or name that starts with the query, a word
+  // that does, then anything containing it. Ties keep Unicode's order. Returns entries:
+  // [emoji, name, "shortcode other_shortcode"].
+  search(query, limit = 180) {
+    query = query.trim().toLowerCase().replace(/^:|:$/g, "");
+    const rank = ({ entry: [, name, codes], text }) => {
+      const shortcodes = codes.split(" ");
+      if (shortcodes.includes(query)) return 0;
+      if (shortcodes.some((c) => c.startsWith(query)) || name.toLowerCase().startsWith(query)) return 1;
+      if (text.split(/[\s_-]+/).some((w) => w.startsWith(query))) return 2;
+      return text.includes(query) ? 3 : null;
+    };
+    return this.index
+      .map((item, order) => ({ item, order, score: rank(item) }))
+      .filter((r) => r.score !== null)
+      .sort((a, b) => a.score - b.score || a.order - b.order)
+      .slice(0, limit)
+      .map((r) => r.item.entry);
+  },
+
+  // "Frequently used": counts of picks, in localStorage.
+  record(emoji) {
+    const counts = store.get("emoji-frequent", {});
+    counts[emoji] = (counts[emoji] ?? 0) + 1;
+    store.set("emoji-frequent", counts);
+  },
+
+  frequent() {
+    const counts = store.get("emoji-frequent", {});
+    const used = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    return [...new Set([...used, ...DEFAULT_FREQUENT])].filter((e) => this.byChar.has(e)).slice(0, FREQUENT_SHOWN);
+  },
+};
 
 const emojiPicker = {
   el: null,
@@ -274,7 +148,7 @@ const emojiPicker = {
     if (this.closedAnchor === anchor && performance.now() - this.closedAt < 300) return; // A second click closes.
     this.anchor = anchor;
     if (!this.data) {
-      this.data = await (await fetch(this.el.dataset.src)).json();
+      this.data = await emojiData.load();
       this.build();
     }
     this.renderFrequent();
@@ -315,8 +189,6 @@ const emojiPicker = {
         </div>
       </div>`;
     this.button = button;
-    this.index = groups.flatMap((g) => g.emoji).map((e) => ({ entry: e, text: `${e[2]} ${e[1].toLowerCase()}` }));
-    this.byChar = new Map(this.index.map((i) => [i.entry[0], i.entry]));
 
     const search = this.el.querySelector("[data-emoji-search]");
     search.addEventListener("input", () => this.search(search.value));
@@ -354,10 +226,8 @@ const emojiPicker = {
   },
 
   renderFrequent() {
-    const counts = store.get("emoji-frequent", {});
-    const used = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-    const list = [...new Set([...used, ...DEFAULT_FREQUENT])].filter((e) => this.byChar.has(e)).slice(0, FREQUENT_SHOWN);
-    this.el.querySelector('[data-group="frequent"] .grid').innerHTML = list.map((e) => this.button(this.byChar.get(e))).join("");
+    const list = emojiData.frequent().map((e) => this.button(emojiData.byChar.get(e)));
+    this.el.querySelector('[data-group="frequent"] .grid').innerHTML = list.join("");
   },
 
   search(query) {
@@ -367,22 +237,8 @@ const emojiPicker = {
     this.el.querySelector("[data-emoji-tabs]").classList.toggle("invisible", !!query);
     results.hidden = !query;
     if (!query) return;
-    // Best first: an exact shortcode, a shortcode or name that starts with the query, a word
-    // that does, then anything containing it. Ties keep Unicode's order.
-    const rank = ({ entry: [, name, codes], text }) => {
-      const shortcodes = codes.split(" ");
-      if (shortcodes.includes(query)) return 0;
-      if (shortcodes.some((c) => c.startsWith(query)) || name.toLowerCase().startsWith(query)) return 1;
-      if (text.split(/[\s_-]+/).some((w) => w.startsWith(query))) return 2;
-      return text.includes(query) ? 3 : null;
-    };
-    const found = this.index
-      .map((item, order) => ({ item, order, score: rank(item) }))
-      .filter((r) => r.score !== null)
-      .sort((a, b) => a.score - b.score || a.order - b.order)
-      .slice(0, 180)
-      .map((r) => r.item);
-    this.el.querySelector("[data-emoji-result-grid]").innerHTML = found.map((i) => this.button(i.entry)).join("");
+    const found = emojiData.search(query);
+    this.el.querySelector("[data-emoji-result-grid]").innerHTML = found.map((entry) => this.button(entry)).join("");
     this.el.querySelector("[data-emoji-none]").hidden = found.length > 0;
   },
 
@@ -398,9 +254,7 @@ const emojiPicker = {
   },
 
   pick(emoji) {
-    const counts = store.get("emoji-frequent", {});
-    counts[emoji] = (counts[emoji] ?? 0) + 1;
-    store.set("emoji-frequent", counts);
+    emojiData.record(emoji);
     const anchor = this.anchor;
     this.el.hidePopover();
     if (anchor.dataset.emojiPicker === "react") {
@@ -411,8 +265,7 @@ const emojiPicker = {
         values: { emoji },
       });
     } else {
-      const textarea = anchor.closest("form").querySelector("textarea[data-composer]");
-      replaceRange(textarea, textarea.selectionStart, textarea.selectionEnd, emoji);
+      window.TetherEditor.insertText(anchor.closest("form").querySelector("[data-editor]"), emoji);
     }
   },
 };
@@ -561,6 +414,25 @@ document.addEventListener(
     const details = event.target;
     if (details instanceof HTMLDetailsElement && details.dataset.remember) {
       store.set(`open:${details.dataset.remember}`, details.open);
+    }
+  },
+  true,
+);
+
+// Menus open downwards, but flip up when they'd be cut off by the bottom of their scroll area
+// (the newest messages) or the window.
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.hasAttribute("data-menu") || !menu.open) return;
+    const panel = menu.querySelector(":scope > :not(summary)");
+    if (!panel || getComputedStyle(panel).position !== "absolute" || panel.classList.contains("bottom-0")) return;
+    panel.style.removeProperty("top");
+    panel.style.removeProperty("bottom");
+    const bottom = Math.min(window.innerHeight, menu.closest("[data-scroller]")?.getBoundingClientRect().bottom ?? Infinity);
+    if (panel.getBoundingClientRect().bottom > bottom - 4) {
+      Object.assign(panel.style, { top: "auto", bottom: "100%" });
     }
   },
   true,

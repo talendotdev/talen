@@ -188,6 +188,28 @@
   }
 }
 
+/* Mentions, in messages and in the editor (chat/markdown.py, theme/static/js/editor.js). */
+@layer components {
+  .mention {
+    border-radius: 3px;
+    padding: 0 2px;
+    color: var(--link);
+    background: color-mix(in srgb, var(--link) 15%, transparent);
+    cursor: pointer;
+    &.mention-self,
+    &.mention-all {
+      color: var(--fg-strong);
+      background: rgb(242 199 68 / 0.35);
+    }
+  }
+  [data-editor] .mention { cursor: default; }
+  [data-editor]:empty::before {
+    content: attr(data-placeholder);
+    color: var(--subtle);
+    pointer-events: none;
+  }
+}
+
 /*
  * Rendered message Markdown (chat/markdown.py). The HTML is generated, so it can't carry
  * utility classes: style it here, scoped to .message-body.

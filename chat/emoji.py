@@ -22,3 +22,15 @@ def all_emoji() -> frozenset[str]:
 
 def is_emoji(value: str) -> bool:
     return value in all_emoji()
+
+
+@cache
+def shortcodes() -> dict[str, str]:
+    """Every shortcode (`tada`, `party_popper`) to its emoji, for rendering `:tada:` in messages."""
+    groups = json.loads(DATA_FILE.read_text())["groups"]
+    codes: dict[str, str] = {}
+    for group in groups:
+        for char, _name, names in group["emoji"]:
+            for code in names.split():
+                codes.setdefault(code, char)
+    return codes

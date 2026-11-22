@@ -789,7 +789,7 @@ class ChannelSettingsTests(ChatTestCase):
         page = await self.async_client.get(self.url("conversation", self.bobs))
         self.assertContains(page, "It's read-only.")
         self.assertContains(page, "Unarchive channel")
-        self.assertNotContains(page, "data-composer")
+        self.assertNotContains(page, "data-editor")
         self.assertNotContains(page, f'id="sidebar-{self.bobs.public_id}"')
 
         post = await self.async_client.post(self.url("messages", self.bobs), {"body": "hi"}, **HTMX)
@@ -941,10 +941,10 @@ class MarkdownTests(SimpleTestCase):
         self.assertIn('href="https://example.com" target="_blank" rel="noopener noreferrer nofollow"', html)
 
     def test_edited_label_sits_in_the_last_paragraph(self):
-        from chat.templatetags.chat import message_body
+        from chat.templatetags.chat import message_html
 
         message = Message(body="hello", edited_at=timezone.now())
-        self.assertRegex(message_body(message), r"^<p>hello <span[^>]*>\(edited\)</span></p>$")
+        self.assertRegex(message_html(message), r"^<p>hello <span[^>]*>\(edited\)</span></p>$")
 
 
 class EmojiTests(SimpleTestCase):
@@ -996,3 +996,41 @@ class SwitcherTests(ChatTestCase):
         self.assertNotContains(response, self.url("conversation", secret))
         self.assertContains(response, "Alice")
         self.assertContains(response, "data-switcher-input")
+
+
+class MentionRenderingTests(ChatTestCase):
+    async def test_mentions_render_with_current_names_and_highlight_the_viewer(self):
+        message = await Message.objects.acreate(
+            conversation=self.general, author=self.bob_member, body=f"hi <@{self.alice_member.pk}> and <!here> :tada: `<@{self.bob_member.pk}>`"
+        )
+        await self.async_client.aforce_login(self.alice)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, f'class="mention mention-self" data-mention="{self.alice_member.pk}"')
+        self.assertContains(page, "@Alice")
+        self.assertContains(page, '<span class="mention mention-all" data-mention="here">@here</span>')
+        self.assertContains(page, "🎉")
+        self.assertContains(page, f"<code>&lt;@{self.bob_member.pk}&gt;</code>")  # Not a mention inside code.
+        self.assertContains(page, "border-[#f2c744]")  # The message is highlighted for Alice.
+        self.assertTrue(message.pk)
+
+    async def test_mentions_of_other_workspaces_members_render_as_unknown(self):
+        other = await sync_to_async(create_workspace)(user=self.bob, name="Other")
+        stranger = await other.members.aget(user=self.bob)
+        await Message.objects.acreate(conversation=self.general, author=self.alice_member, body=f"<@{stranger.pk}>")
+        await self.async_client.aforce_login(self.alice)
+        page = await self.async_client.get(self.url("conversation", self.general))
+        self.assertContains(page, '<span class="mention">@unknown</span>')
+
+    async def test_mention_candidates(self):
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.get(self.url("mention_candidates"))
+        names = [m["name"] for m in response.json()]
+        self.assertEqual(sorted(names), ["Alice", "Bob"])
+        self.assertEqual(set(response.json()[0]), {"id", "name", "title", "agent", "initials", "color"})
+
+
+class MentionParsingTests(SimpleTestCase):
+    def test_mentioned_ids_skip_code(self):
+        from chat.markdown import mentioned_ids
+
+        self.assertEqual(mentioned_ids("<@1> `<@2>` ```\n<@3>\n``` <!channel> <!nope>"), ({1}, {"channel"}))

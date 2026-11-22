@@ -128,7 +128,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                                 <span class="min-w-0 flex-1 truncate text-[15px] {% if dm.unread and dm.pk != current.pk %}font-black text-sidebar-strong{% else %}font-bold text-sidebar-strong{% endif %}">{{ dm.partner.display_name }}{% if dm.partner.pk == member.pk %} <span class="font-normal opacity-70">(you)</span>{% endif %}</span>
                                                 {% if dm.latest %}<span class="shrink-0 text-xs opacity-70">{% if dm.latest|date:"Ymd" == today %}{{ dm.latest|time:"g:i A" }}{% else %}{{ dm.latest|date:"M j" }}{% endif %}</span>{% endif %}
                                             </span>
-                                            <span class="mt-0.5 line-clamp-2 text-[13px] break-words opacity-80">{% if dm.latest_body %}{% if dm.latest_author == member.pk %}You: {% endif %}{{ dm.latest_body|truncatechars:120 }}{% else %}No messages yet{% endif %}</span>
+                                            <span class="mt-0.5 line-clamp-2 text-[13px] break-words opacity-80">{% if dm.latest_body %}{% if dm.latest_author == member.pk %}You: {% endif %}{{ dm.latest_preview|truncatechars:120 }}{% else %}No messages yet{% endif %}</span>
                                         </span>
                                     </a>
                                 </li>
@@ -243,6 +243,8 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 <div id="modal-root"></div>
 {# The hover card for names and avatars ([data-profile-card], tether.js). #}
 <div id="profile-card" popover="manual" class="m-0 overflow-hidden rounded-xl border border-line bg-raised p-0 text-fg shadow-2xl"></div>
+{# Emoji and mention suggestions while typing (theme/static/js/editor.js). #}
+<div id="suggest" popover="manual" class="m-0 max-h-72 w-72 overflow-y-auto rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl"></div>
 {# One emoji picker per page, opened by any [data-emoji-picker] button (tether.js). #}
 <div id="emoji-picker" popover class="m-0 h-[26rem] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl" data-src="{% static 'chat/emoji.json' %}"></div>
 

@@ -19,6 +19,7 @@ urlpatterns = [
     path("w/<slug:slug>/dm/", views.dm_start, name="dm_start"),
     path("w/<slug:slug>/dms/", views.dms_home, name="dms"),
     path("w/<slug:slug>/switcher/", views.switcher, name="switcher"),
+    path("w/<slug:slug>/members.json", views.mention_candidates, name="mention_candidates"),
     path(conversation, views.conversation_view, name="conversation"),
     path(conversation + "messages/", views.messages_view, name="messages"),
     path(conversation + "join/", views.join_view, name="join"),

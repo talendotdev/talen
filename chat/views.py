@@ -6,7 +6,14 @@ from asgiref.sync import sync_to_async
 from django.db import IntegrityError
 from django.db.models import Count, F, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseForbidden,
+    JsonResponse,
+    StreamingHttpResponse,
+)
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -18,6 +25,8 @@ from chat.display import decorate
 from chat.emoji import is_emoji
 from chat.forms import CHANNEL_FIELDS, ChannelForm, ChannelFieldForm, MessageForm
 from chat.live import Event, hub, sse_message
+from chat.markdown import mentioned_ids
+from chat.markdown import preview as markdown_preview
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
@@ -171,9 +180,31 @@ async def load_thread(parent: Message) -> list[Message]:
 
 
 async def attach_details(messages: list[Message]) -> None:
-    """Everything a message shows besides itself: reactions, and thread summaries for top-level ones."""
+    """Everything a message shows besides itself: mentions, reactions, and thread summaries for top-level ones."""
+    await attach_mentions(messages)
     await attach_reactions(messages)
     await attach_thread_summaries([m for m in messages if not m.parent_id])
+
+
+async def mention_members(bodies: list[str], conversation_ids: set[int]) -> dict[int, Member]:
+    """The members mentioned in `bodies`, by id, limited to the conversations' workspace."""
+    ids = set().union(*(mentioned_ids(body)[0] for body in bodies)) if bodies else set()
+    if not ids:
+        return {}
+    qs = Member.objects.filter(pk__in=ids, workspace__conversations__id__in=conversation_ids).distinct()
+    return {m.pk: m async for m in qs}
+
+
+async def attach_mentions(messages: list[Message]) -> None:
+    """
+    Set `mention_ids` and `mention_specials` ("channel", "here") on each message, and
+    `mention_map` (id to Member) for rendering names. One query for any number of messages.
+    """
+    for m in messages:
+        m.mention_ids, m.mention_specials = mentioned_ids(m.body)
+    members = await mention_members([m.body for m in messages], {m.conversation_id for m in messages})
+    for m in messages:
+        m.mention_map = members
 
 
 async def attach_reactions(messages: list[Message]) -> None:
@@ -238,6 +269,11 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
     for c in conversations:
         c.unread = c.latest_from_others is not None and (c.last_read is None or c.latest_from_others > c.last_read)
     await attach_partners(conversations, member)
+    if kind == Conversation.Kind.DM:
+        bodies = [c.latest_body for c in conversations if c.latest_body]
+        names = await mention_members(bodies, {c.pk for c in conversations})
+        for c in conversations:
+            c.latest_preview = markdown_preview(c.latest_body, names) if c.latest_body else ""
     return conversations
 
 
@@ -840,6 +876,23 @@ async def dms_home(request: WorkspaceRequest) -> HttpResponse:
         return redirect(dms[0])
     context = await shell_context(request)
     return render(request, "chat/dms_empty.html", context)
+
+
+@workspace_view
+async def mention_candidates(request: WorkspaceRequest) -> HttpResponse:
+    """Everyone who can be @mentioned, for the composer's suggestions (theme/static/js/editor.js)."""
+    members = [
+        {
+            "id": m.pk,
+            "name": m.display_name,
+            "title": m.title,
+            "agent": m.is_agent,
+            "initials": m.initials,
+            "color": m.avatar_color,
+        }
+        async for m in request.workspace.members.filter(deactivated_at=None).order_by("display_name")
+    ]
+    return JsonResponse(members, safe=False)
 
 
 # Quick switcher ------------------------------------------------------------------------------
