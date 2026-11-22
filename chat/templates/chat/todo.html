@@ -1,0 +1,33 @@
+{% extends "chat/shell.html" %}
+{% load static %}
+{% comment %}
+The rail's To-do page (chat.tasks.todo_home): All tasks, from every list in the sidebar, grouped
+by status like one list (it reuses chat/list.html's partials). Each row says which list it's in.
+New tasks go to the workspace's own list.
+{% endcomment %}
+{% block title %}All tasks · {{ workspace.name }}{% endblock %}
+{% block scripts %}<script src="{% static 'js/tasks.js' %}" defer></script>{% endblock %}
+
+{% block main %}
+<header class="flex h-[49px] shrink-0 items-center gap-3 border-b border-line px-4">
+    <c-doc-icon kind="list" class="size-5 shrink-0 text-muted" />
+    <div class="min-w-0 flex-1">
+        <h1 class="truncate text-lg font-black text-fg-strong">All tasks</h1>
+    </div>
+    <p class="hidden truncate text-[13px] text-muted md:block">From {{ todo_lists|length }} list{{ todo_lists|length|pluralize }}. Lists in channels you haven't joined aren't included.</p>
+</header>
+{# No data-doc-id: changes to any list refresh it (tasks.js). #}
+<div class="min-h-0 flex-1 overflow-y-auto" data-task-list data-doc-id="">
+    <div class="mx-auto max-w-4xl px-5 py-5">
+        <form hx-post="{% url 'chat:task_new' workspace.slug own_list.public_id %}" hx-swap="none" hx-on::after-request="if (event.detail.successful) { this.reset(); this.title.focus() }" class="flex gap-2">
+            <label for="new-task" class="sr-only">New task</label>
+            <input id="new-task" name="title" maxlength="300" required autocomplete="off" placeholder="Add a task to {{ own_list.title }}, then press Enter"
+                class="block h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-input px-3 text-[15px] text-fg-strong placeholder:text-subtle focus:border-focus focus:ring-2 focus:ring-focus/30 focus:outline-none">
+            <c-button type="submit" class="shrink-0">Add</c-button>
+        </form>
+        {% include "chat/list.html#tasks" %}
+    </div>
+</div>
+{% endblock %}
+
+{% block thread %}{% if task %}{% include "chat/list.html#pane" %}{% endif %}{% endblock %}

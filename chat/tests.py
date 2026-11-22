@@ -1769,41 +1769,44 @@ class TaskListTests(ChatTestCase):
 
 
 class TodoTabTests(ChatTestCase):
-    async def test_workspace_list_in_the_sidebar(self):
+    async def test_all_tasks_and_the_lists_sidebar(self):
         from chat.models import Task, TaskList
 
         await self.async_client.aforce_login(self.alice)
-        opened = await self.async_client.get(self.url("todo"))
+        page = await self.async_client.get(self.url("todo"))
         todo = await TaskList.objects.select_related("workspace").aget(is_workspace_list=True)
-        self.assertRedirects(opened, todo.get_absolute_url(), fetch_redirect_response=False)
-        page = await self.async_client.get(todo.get_absolute_url())
+        self.assertContains(page, "All tasks")
         self.assertContains(page, 'id="todo-panel"')
-        self.assertContains(page, "Add a to-do for everyone")
-        self.assertNotContains(page, "Delete list")  # The workspace's list can't be deleted.
         delete = reverse("chat:document_delete", kwargs={"slug": "acme", "kind": "list", "doc_id": todo.public_id})
-        self.assertEqual((await self.async_client.post(delete)).status_code, 403)
+        self.assertEqual((await self.async_client.post(delete)).status_code, 403)  # The workspace's list can't be deleted.
 
-        # Bob (in no channels) adds one from the sidebar; a task he claims elsewhere shows as his.
-        await self.async_client.aforce_login(self.bob)
+        # Tasks from the workspace's list, a standalone list and a list in #side (Alice is in it).
         await self.async_client.post(reverse("chat:task_new", kwargs={"slug": "acme", "doc_id": todo.public_id}), {"title": "Book the venue"}, **HTMX)
-        other = await TaskList.objects.acreate(workspace=self.workspace, title="Ops")
-        claimed = await Task.objects.acreate(task_list=other, number=1, title="Rotate keys", claimed_by=self.bob_member, lease_until=timezone.now() + timedelta(hours=1))
-        panel = await self.async_client.get(self.url("todo_panel"), **HTMX)
-        self.assertContains(panel, "Book the venue")
-        self.assertContains(panel, "Claimed by you")
-        self.assertContains(panel, "Ops · You · 59m left")
-        await Task.objects.filter(pk=claimed.pk).aupdate(done_at=timezone.now())
-        self.assertNotContains(await self.async_client.get(self.url("todo_panel"), **HTMX), "Rotate keys")
-        self.assertEqual(await TaskList.objects.filter(is_workspace_list=True).acount(), 1)
+        ops = await TaskList.objects.acreate(workspace=self.workspace, title="Ops")
+        sprint = await TaskList.objects.acreate(workspace=self.workspace, conversation=self.side, title="Sprint")
+        await Task.objects.acreate(task_list=ops, number=1, title="Rotate keys", claimed_by=self.alice_member, lease_until=timezone.now() + timedelta(hours=1))
+        await Task.objects.acreate(task_list=sprint, number=1, title="Ship the beta")
+        await Task.objects.acreate(task_list=sprint, number=2, title="Write the notes", done_at=timezone.now())
+        tasks = (await self.async_client.get(self.url("todo"), headers={"HX-Request": "true", "HX-Target": "tasks"})).content.decode()
+        for title in ("Book the venue", "Rotate keys", "Ship the beta", "Write the notes"):
+            self.assertIn(title, tasks)
+        self.assertIn("Sprint · #side", tasks)
+        self.assertLess(tasks.index("Rotate keys"), tasks.index("Book the venue"))  # In progress, then ready, then done.
+        self.assertLess(tasks.index("Book the venue"), tasks.index("Write the notes"))
+        self.assertIn(f"?list={ops.public_id}&amp;task=1", tasks)
+        mine = (await self.async_client.get(self.url("todo") + "?show=mine", headers={"HX-Request": "true", "HX-Target": "tasks"})).content.decode()
+        self.assertIn("Rotate keys", mine)
+        self.assertNotIn("Ship the beta", mine)
+        pane = await self.async_client.get(self.url("todo") + f"?list={sprint.public_id}&task=1")
+        self.assertContains(pane, "Task #1")
 
-        # A list in #side: its open tasks show for Alice (in #side), not for Bob (who isn't).
-        side_list = await TaskList.objects.acreate(workspace=self.workspace, conversation=self.side, title="Sprint")
-        await Task.objects.acreate(task_list=side_list, number=1, title="Ship the beta")
-        await Task.objects.acreate(task_list=side_list, number=2, title="Already shipped", done_at=timezone.now())
-        self.assertNotContains(await self.async_client.get(self.url("todo_panel"), **HTMX), "Ship the beta")
-        await self.async_client.aforce_login(self.alice)
         panel = (await self.async_client.get(self.url("todo_panel"), **HTMX)).content.decode()
-        self.assertIn("Ship the beta", panel)
-        self.assertIn("#side", panel)
-        self.assertNotIn("Already shipped", panel)
-        self.assertLess(panel.index("Book the venue"), panel.index("Ship the beta"))  # The workspace's list comes first.
+        self.assertLess(panel.index("All tasks"), panel.index(todo.get_absolute_url()))
+        self.assertLess(panel.index(todo.get_absolute_url()), panel.index("Sprint"))  # The workspace's list first.
+        for title in ("Ops", "Sprint", "#side"):
+            self.assertIn(title, panel)
+
+        # Bob isn't in #side: its list and tasks stay out of his To-do.
+        await self.async_client.aforce_login(self.bob)
+        self.assertNotIn("Ship the beta", (await self.async_client.get(self.url("todo"), headers={"HX-Request": "true", "HX-Target": "tasks"})).content.decode())
+        self.assertNotIn("Sprint", (await self.async_client.get(self.url("todo_panel"), **HTMX)).content.decode())

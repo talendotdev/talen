@@ -33,6 +33,7 @@ LEASES = [(30, "30 minutes"), (60, "1 hour"), (240, "4 hours"), (1440, "1 day")]
 DEFAULT_LEASE = 60
 MAX_LABELS = 12
 MAX_TASKS = 1000
+MAX_SHOWN = 2000  # Tasks one page loads (All tasks gathers several lists).
 # Tells the page to re-fetch its tasks with its current filters (tasks.js), as a live update does.
 TRIGGER = "tether:tasks-changed"
 FILTERS = [("all", "All"), ("ready", "Ready"), ("claimed", "In progress"), ("blocked", "Blocked"), ("done", "Done")]
@@ -55,11 +56,16 @@ def with_people(qs):
     return qs.select_related("claimed_by", "done_by", "created_by")
 
 
-async def load_tasks(task_list) -> list[Task]:
-    """The list's tasks with their dependencies, each with `status` and `blockers` set."""
+async def load_tasks(*task_lists) -> list[Task]:
+    """
+    The lists' tasks with their dependencies, each with `status` and `blockers` set, and
+    `task_list` (one of those given, so its `can_edit` comes along: rows use it).
+    """
+    by_id = {tl.pk: tl for tl in task_lists}
     deps = Prefetch("depends_on", queryset=Task.objects.only("id", "number", "title", "done_at"), to_attr="deps")
-    tasks = [t async for t in with_people(task_list.tasks.all()).prefetch_related(deps)]
+    tasks = [t async for t in with_people(Task.objects.filter(task_list_id__in=by_id)).prefetch_related(deps)[:MAX_SHOWN]]
     for t in tasks:
+        t.task_list = by_id[t.task_list_id]
         decorate(t)
     return tasks
 
@@ -88,9 +94,22 @@ async def get_task(task_list, number: int) -> Task:
     return decorate(task)
 
 
-def visible(tasks: list[Task], show: str, label: str) -> list[Task]:
-    shown = [t for t in tasks if (show == "all" or t.status == show) and (not label or label in t.labels)]
-    return sorted(shown, key=lambda t: (ORDER.index(t.status), -(t.done_at.timestamp()) if t.done_at else t.number))
+def visible(tasks: list[Task], show: str, label: str, member) -> list[Task]:
+    """Filtered by `show` (a status, "all", or "mine": claimed by `member`) and `label`, grouped by status."""
+
+    def shown(t: Task) -> bool:
+        if show == "mine":
+            return t.status == Task.Status.CLAIMED and t.claimed_by_id == member.pk
+        return show == "all" or t.status == show
+
+    order = {}  # Lists in the order given (the workspace's first, on All tasks).
+    for t in tasks:
+        order.setdefault(t.task_list_id, len(order))
+    picked = [t for t in tasks if shown(t) and (not label or label in t.labels)]
+    return sorted(
+        picked,
+        key=lambda t: (ORDER.index(t.status), -t.done_at.timestamp() if t.done_at else 0, order[t.task_list_id], t.number),
+    )
 
 
 def list_url(task_list) -> str:
@@ -98,24 +117,26 @@ def list_url(task_list) -> str:
 
 
 async def list_context(request: WorkspaceRequest, task_list) -> dict:
-    """What the task list (chat/list.html#tasks) needs, with `?show=` and `?label=` applied."""
-    tasks = await load_tasks(task_list)
+    """What one list's tasks (chat/list.html#tasks) need, with `?show=` and `?label=` applied."""
+    return {"doc": task_list, **tasks_context(request, await load_tasks(task_list), FILTERS)}
+
+
+def tasks_context(request: WorkspaceRequest, tasks: list[Task], filters) -> dict:
     show = request.GET.get("show", "all")
-    show = show if show in dict(FILTERS) else "all"
+    show = show if show in dict(filters) else "all"
     label = request.GET.get("label", "")
     counts = {status: sum(t.status == status for t in tasks) for status in Task.Status.values}
+    counts["mine"] = sum(t.status == Task.Status.CLAIMED and t.claimed_by_id == request.member.pk for t in tasks)
     return {
         "workspace": request.workspace,
         "member": request.member,
-        "doc": task_list,
-        "tasks": visible(tasks, show, label),
+        "tasks": visible(tasks, show, label, request.member),
         "task_count": len(tasks),
         "counts": counts,
-        "filters": FILTERS,
+        "filters": filters,
         "show": show,
         "label": label,
         "leases": LEASES,
-        "now": timezone.now(),
     }
 
 
@@ -357,8 +378,7 @@ def task_url(task_list, task: Task) -> str:
 
 # The rail's To-do tab --------------------------------------------------------------------------
 
-TODO_LISTS = 30  # Lists the sidebar looks at, most recently changed first.
-TODO_PER_LIST = 8  # Open tasks shown per list; the rest are "N more".
+TODO_LISTS = 50  # Lists To-do gathers, most recently changed first.
 
 
 async def workspace_list(workspace, member):
@@ -379,60 +399,65 @@ async def workspace_list(workspace, member):
     return task_list
 
 
-async def todo_context(request: WorkspaceRequest) -> dict:
+async def todo_lists(request: WorkspaceRequest) -> list:
     """
-    The To-do sidebar (chat/shell.html#todo_panel): everything open in the lists that concern
-    you, which are the workspace's own list, standalone lists, and lists in conversations you're
-    in. First what you've claimed, then each list's open tasks, the workspace list first and the
-    rest by latest change. (Lists in public channels you haven't joined stay out: open them from
-    the channel.)
+    The lists that concern you, for To-do: the workspace's own first, then standalone lists and
+    lists in conversations you're in, most recently changed first, each with `open_count` and
+    `can_edit`. (Lists in public channels you haven't joined stay out: open them from the channel.)
     """
-    from django.db.models import Q
+    from django.db.models import Count, Q
 
+    from chat.documents import can_edit
     from chat.models import TaskList
 
     own = await workspace_list(request.workspace, request.member)
+    open_tasks = Count("tasks", filter=Q(tasks__done_at=None), distinct=True)
     lists = [
         tl
-        async for tl in TaskList.objects.select_related("workspace", "conversation")
+        async for tl in TaskList.objects.select_related("workspace", "conversation__workspace")
         .filter(workspace=request.workspace)
-        .filter(Q(conversation=None) | Q(conversation__memberships__member=request.member, conversation__archived_at=None))
-        .exclude(pk=own.pk)
+        .filter(Q(pk=own.pk) | Q(conversation=None) | Q(conversation__memberships__member=request.member, conversation__archived_at=None))
+        .annotate(open_count=open_tasks)
         .distinct()
-        .order_by("-updated_at")[:TODO_LISTS]
+        .order_by("-is_workspace_list", "-updated_at")[:TODO_LISTS]
     ]
-    lists.insert(0, own)
-    by_id = {tl.pk: tl for tl in lists}
-    deps = Prefetch("depends_on", queryset=Task.objects.only("id", "number", "title", "done_at"), to_attr="deps")
-    groups = {tl.pk: [] for tl in lists}
-    async for t in with_people(Task.objects.filter(task_list_id__in=by_id, done_at=None)).prefetch_related(deps).order_by("number"):
-        t.task_list = by_id[t.task_list_id]  # Loaded already; rows link to it.
-        groups[t.task_list_id].append(decorate(t))
-    me = request.member.pk
-    mine = sorted((t for ts in groups.values() for t in ts if t.status == Task.Status.CLAIMED and t.claimed_by_id == me), key=lambda t: t.lease_until)
-    sections = []
     for tl in lists:
-        rest = [t for t in groups[tl.pk] if not (t.status == Task.Status.CLAIMED and t.claimed_by_id == me)]
-        rest.sort(key=lambda t: (ORDER.index(t.status), t.number))
-        if rest or tl.pk == own.pk:
-            sections.append({"list": tl, "tasks": rest[:TODO_PER_LIST], "more": max(0, len(rest) - TODO_PER_LIST)})
-    return {
-        "todo_list": own,
-        "todo_mine": mine,
-        "todo_sections": sections,
-        "todo_done": await own.tasks.exclude(done_at=None).acount(),
-    }
+        tl.kind = "list"
+        tl.can_edit = await can_edit(request.member, tl)
+    return lists
+
+
+async def todo_context(request: WorkspaceRequest) -> dict:
+    """The To-do sidebar (chat/shell.html#todo_panel): All tasks, then each list."""
+    lists = await todo_lists(request)
+    return {"todo_lists": lists, "todo_open": sum(tl.open_count for tl in lists)}
+
+
+ALL_FILTERS = [("all", "All"), ("mine", "Mine"), *FILTERS[1:]]
 
 
 @workspace_view
 async def todo_home(request: WorkspaceRequest) -> HttpResponse:
-    """The rail's To-do: the sidebar shows every list's open tasks, and the page opens the workspace's list."""
-    from django.shortcuts import redirect
+    """
+    The rail's To-do: All tasks, from every list in todo_lists, grouped by status like a list.
+    New tasks go to the workspace's own list. `?list=<id>&task=<number>` opens a task's pane.
+    Over htmx (HX-Target: tasks), just the tasks.
+    """
+    from chat.documents import load_document as load
+    from chat.views import SIDEBAR_TAB_KEY, shell_context
 
-    from chat.views import SIDEBAR_TAB_KEY
-
+    lists = await todo_lists(request)
+    context = tasks_context(request, await load_tasks(*lists), ALL_FILTERS)
+    context.update(all_tasks=True, own_list=lists[0])
+    if request.htmx and request.headers.get("HX-Target") == "tasks":
+        return render(request, "chat/list.html#tasks", context)
     await request.session.aset(SIDEBAR_TAB_KEY, "todo")
-    return redirect(await workspace_list(request.workspace, request.member))
+    context = {**await shell_context(request), **context}
+    number, list_id = request.GET.get("task", ""), request.GET.get("list", "")
+    if number.isdigit() and list_id:
+        task_list = await load(request, "list", list_id)
+        context.update(await pane_context(request, task_list, await get_task(task_list, int(number))))
+    return render(request, "chat/todo.html", context)
 
 
 @workspace_view
@@ -440,5 +465,6 @@ async def todo_panel(request: WorkspaceRequest) -> HttpResponse:
     """The To-do sidebar alone (htmx only), re-fetched when any list changes (tether.js)."""
     if not request.htmx:
         raise Http404
-    context = {"workspace": request.workspace, "member": request.member, **await todo_context(request)}
+    current = request.GET.get("current", "")
+    context = {"workspace": request.workspace, "member": request.member, "todo_current": current, **await todo_context(request)}
     return render(request, "chat/shell.html#todo_panel", context)

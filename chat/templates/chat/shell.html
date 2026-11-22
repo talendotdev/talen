@@ -153,33 +153,32 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                 {% elif sidebar_tab == "todo" %}
                     {# The workspace's own list (chat.tasks.todo_context). Re-fetched whenever a list changes (tether.js). #}
                     {% partialdef todo_panel inline %}
-                    <div id="todo-panel" class="flex min-h-0 flex-1 flex-col" data-todo-panel data-refresh-url="{% url 'chat:todo_panel' workspace.slug %}">
+                    <div id="todo-panel" class="flex min-h-0 flex-1 flex-col" data-todo-panel data-refresh-url="{% url 'chat:todo_panel' workspace.slug %}"
+                        data-current="{% if all_tasks %}all{% elif doc.kind == 'list' %}{{ doc.public_id }}{% else %}{{ todo_current }}{% endif %}">
+                        {% with current=todo_current|default:"" %}
                         <div class="flex h-[49px] shrink-0 items-center gap-2 px-4">
                             <h2 class="flex-1 truncate text-lg font-black text-sidebar-strong">To-do</h2>
-                            <a href="{{ todo_list.get_absolute_url }}" class="rounded-md px-2 py-1 text-[13px] font-bold text-sidebar-fg hover:bg-sidebar-hover hover:text-sidebar-strong">Open list</a>
+                            <button type="button" hx-post="{% url 'chat:document_new' workspace.slug 'list' %}"
+                                class="flex h-8 items-center gap-1 rounded-lg bg-sidebar-hover px-2.5 text-[13px] font-bold text-sidebar-strong hover:bg-sidebar-active">+ New list</button>
                         </div>
-                        <form hx-post="{% url 'chat:task_new' workspace.slug todo_list.public_id %}" hx-swap="none" hx-on::after-request="if (event.detail.successful) this.reset()" class="px-3 pb-2">
-                            <label for="todo-new" class="sr-only">Add a to-do</label>
-                            <input id="todo-new" name="title" maxlength="300" required autocomplete="off" placeholder="Add a to-do for everyone"
-                                class="block h-8 w-full rounded-md border border-sidebar-line bg-black/20 px-3 text-sm text-sidebar-strong placeholder:text-sidebar-fg focus:border-focus focus:outline-none">
-                        </form>
-                        <div class="flex-1 overflow-y-auto pb-3">
-                            {% if todo_mine %}
-                                <h3 class="px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">Claimed by you</h3>
-                                <ul>{% for t in todo_mine %}<c-todo-row :task="t" :member="member" :workspace="workspace" show_list="true" />{% endfor %}</ul>
-                            {% endif %}
-                            {% for section in todo_sections %}
-                                <a href="{{ section.list.get_absolute_url }}" class="mt-2 flex items-baseline gap-1.5 px-4 pt-2 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase hover:text-sidebar-strong">
-                                    <span class="truncate">{{ section.list.title }}</span>
-                                    {% if section.list.conversation %}<span class="shrink-0 font-normal normal-case tracking-normal opacity-80">{% if section.list.conversation.is_channel %}#{{ section.list.conversation.name }}{% else %}in a DM{% endif %}</span>{% endif %}
+                        <nav class="flex-1 overflow-y-auto px-2 pb-3" aria-label="Lists">
+                            <a href="{% url 'chat:todo' workspace.slug %}"
+                                class="flex items-center gap-2 rounded-md px-2 py-1.5 text-[15px] {% if all_tasks or current == 'all' %}bg-sidebar-active text-sidebar-active-fg{% else %}hover:bg-sidebar-hover{% endif %}">
+                                <svg viewBox="0 0 20 20" fill="currentColor" class="size-4 shrink-0" aria-hidden="true"><path d="M3 4.75A.75.75 0 0 1 3.75 4h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 4.75Zm0 5A.75.75 0 0 1 3.75 9h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 9.75Zm0 5a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H3.75a.75.75 0 0 1-.75-.75Z"/></svg>
+                                <span class="flex-1 truncate font-bold">All tasks</span>
+                                {% if todo_open %}<span class="text-[13px] opacity-80">{{ todo_open }}</span>{% endif %}
+                            </a>
+                            <h3 class="px-2 pt-4 pb-1 text-[12px] font-bold tracking-wide text-sidebar-fg uppercase">Lists</h3>
+                            {% for l in todo_lists %}
+                                <a href="{{ l.get_absolute_url }}" data-context-menu="{% url 'chat:file_menu' workspace.slug 'list' l.public_id %}"
+                                    class="flex items-center gap-2 rounded-md px-2 py-1.5 text-[15px] {% if not all_tasks and current != 'all' and l.public_id == doc.public_id or l.public_id == current %}bg-sidebar-active text-sidebar-active-fg{% else %}hover:bg-sidebar-hover{% endif %}">
+                                    <c-doc-icon kind="list" class="size-4 shrink-0" />
+                                    <span class="min-w-0 flex-1 truncate">{{ l.title }}{% if l.conversation %} <span class="text-[13px] opacity-70">{% if l.conversation.is_channel %}#{{ l.conversation.name }}{% else %}DM{% endif %}</span>{% endif %}</span>
+                                    {% if l.open_count %}<span class="text-[13px] opacity-80">{{ l.open_count }}</span>{% endif %}
                                 </a>
-                                <ul>
-                                    {% for t in section.tasks %}<c-todo-row :task="t" :member="member" :workspace="workspace" />{% empty %}<li class="px-4 py-2 text-sm">Nothing to do. Add something above: everyone in {{ workspace.name }} sees it.</li>{% endfor %}
-                                    {% if section.more %}<li><a href="{{ section.list.get_absolute_url }}" class="block px-4 py-1 text-[13px] hover:text-sidebar-strong hover:underline">{{ section.more }} more</a></li>{% endif %}
-                                </ul>
                             {% endfor %}
-                            {% if todo_done %}<a href="{{ todo_list.get_absolute_url }}?show=done" class="block px-4 pt-3 text-[13px] hover:text-sidebar-strong hover:underline">{{ todo_done }} done in {{ todo_list.title }}</a>{% endif %}
-                        </div>
+                        </nav>
+                        {% endwith %}
                     </div>
                     {% endpartialdef %}
                 {% elif sidebar_tab == "activity" %}

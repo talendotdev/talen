@@ -1,4 +1,5 @@
-// To-do lists (chat/list.html, chat.tasks). The tasks (#tasks) are re-fetched, keeping the
+// To-do lists (chat/list.html, and All tasks: chat/todo.html, which has no data-doc-id and
+// follows every list). The tasks (#tasks) are re-fetched, keeping the
 // page's filters (its ?show= and ?label=), whenever they change: after your own action (the
 // server's HX-Trigger: tether:tasks-changed) or someone else's (a `doc` live event for this
 // list). An open task pane is re-fetched too, unless you're typing in it.
@@ -14,7 +15,8 @@
 
   function refreshPane() {
     const pane = document.querySelector("[data-task-pane]");
-    if (!pane || pane.dataset.docId !== list.dataset.docId) return;
+    // On All tasks (no data-doc-id) the pane may show a task from any list.
+    if (!pane || (list.dataset.docId && pane.dataset.docId !== list.dataset.docId)) return;
     if (pane.contains(document.activeElement) && document.activeElement.matches("input, textarea, select")) return;
     htmx.ajax("GET", pane.dataset.paneUrl, { target: "#thread-pane", swap: "innerHTML" });
   }
@@ -27,7 +29,7 @@
   });
   document.addEventListener("tether:doc", (event) => {
     const { kind, id } = event.detail;
-    if (kind !== "list" || id !== list.dataset.docId) return;
+    if (kind !== "list" || (list.dataset.docId && id !== list.dataset.docId)) return;
     refresh();
     refreshPane();
   });

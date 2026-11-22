@@ -503,21 +503,17 @@ function toast(text) {
   toast.timer = setTimeout(() => el.matches(":popover-open") && el.hidePopover(), 1600);
 }
 
-// The rail's To-do sidebar (#todo-panel, chat/shell.html) shows tasks from every list, so any
-// list's change re-fetches it: yours (HX-Trigger: tether:tasks-changed) or someone else's (a
-// `doc` live event for a list). Not while you're typing a new to-do, and once a minute anyway,
-// so claims' "time left" stays true.
-function refreshTodo(event) {
+// The rail's To-do sidebar (#todo-panel, chat/shell.html) lists every list with its open
+// count, so any list's change re-fetches it: yours (HX-Trigger: tether:tasks-changed) or someone
+// else's (a `doc` live event for a list), and once a minute anyway.
+function refreshTodo() {
   const panel = document.getElementById("todo-panel");
-  // The panel's own add box triggers this before it clears itself: that's not typing.
-  const own = panel?.contains(event?.target);
-  const typing = !own && panel?.querySelector("input")?.value && panel.contains(document.activeElement);
-  if (!panel || typing) return;
-  const adding = document.activeElement?.id === "todo-new"; // Keep adding after the panel is replaced.
-  htmx.ajax("GET", panel.dataset.refreshUrl, { target: panel, swap: "outerHTML" }).then(() => adding && document.getElementById("todo-new")?.focus());
+  if (!panel) return;
+  const url = `${panel.dataset.refreshUrl}?current=${encodeURIComponent(panel.dataset.current || "")}`; // Keeps the open list highlighted.
+  htmx.ajax("GET", url, { target: panel, swap: "outerHTML" });
 }
 document.addEventListener("tether:tasks-changed", refreshTodo);
-document.addEventListener("tether:doc", (event) => event.detail.kind === "list" && refreshTodo());  // event.target is the document: not "own".
+document.addEventListener("tether:doc", (event) => event.detail.kind === "list" && refreshTodo());
 setInterval(() => document.visibilityState === "visible" && refreshTodo(), 60_000);
 
 // A conversation's tabs changed (chat.tabs): here (HX-Trigger), or elsewhere (a live `tabs`

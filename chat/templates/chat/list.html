@@ -46,19 +46,28 @@ task opens in the side pane (#pane) with its labels, dependencies, notes and act
                             <li class="border-b border-line bg-hover px-3 py-1.5 text-[11px] font-bold tracking-wide text-muted uppercase {% if not forloop.first %}border-t{% endif %}">{{ t.status_label }}</li>
                         {% endifchanged %}
                         <li id="task-{{ t.number }}" class="group flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0 hover:bg-hover">
-                            {% if doc.can_edit %}
-                                <button type="button" hx-post="{% url 'chat:task_action' workspace.slug doc.public_id t.number %}" hx-vals='{"action": "{% if t.done_at %}reopen{% else %}complete{% endif %}", "from": "list"}' hx-swap="none"
+                            {% if t.task_list.can_edit %}
+                                <button type="button" hx-post="{% url 'chat:task_action' workspace.slug t.task_list.public_id t.number %}" hx-vals='{"action": "{% if t.done_at %}reopen{% else %}complete{% endif %}", "from": "list"}' hx-swap="none"
                                     title="{% if t.done_at %}Reopen{% else %}Mark done{% endif %}" aria-label="{% if t.done_at %}Reopen{% else %}Mark done{% endif %}: {{ t.title }}"
                                     class="flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] {% if t.done_at %}border-accent bg-accent text-white{% else %}border-line-strong text-transparent hover:border-accent hover:text-accent{% endif %}">
                                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="size-3" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>
                                 </button>
                             {% endif %}
-                            <a href="?task={{ t.number }}" hx-get="{% url 'chat:task' workspace.slug doc.public_id t.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?task={{ t.number }}"
+                            {% if all_tasks %}
+                            <a href="?list={{ t.task_list.public_id }}&amp;task={{ t.number }}" hx-get="{% url 'chat:task' workspace.slug t.task_list.public_id t.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?list={{ t.task_list.public_id }}&amp;task={{ t.number }}"
+                            {% else %}
+                            <a href="?task={{ t.number }}" hx-get="{% url 'chat:task' workspace.slug t.task_list.public_id t.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?task={{ t.number }}"
+                            {% endif %}
                                 class="flex min-w-0 flex-1 items-baseline gap-2 text-left">
                                 <span class="shrink-0 text-[13px] text-subtle tabular-nums">#{{ t.number }}</span>
                                 <span class="truncate text-[15px] {% if t.done_at %}text-muted line-through{% else %}text-fg-strong{% endif %}">{{ t.title }}</span>
                                 {% if t.notes %}<svg viewBox="0 0 20 20" fill="currentColor" class="size-3.5 shrink-0 self-center text-subtle" aria-label="Has notes"><path d="M3 4.75A.75.75 0 0 1 3.75 4h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 4.75Zm0 5A.75.75 0 0 1 3.75 9h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 9.75Zm0 5a.75.75 0 0 1 .75-.75h7.5a.75.75 0 0 1 0 1.5h-7.5a.75.75 0 0 1-.75-.75Z"/></svg>{% endif %}
                             </a>
+                            {% if all_tasks %}
+                                <a href="{{ t.task_list.get_absolute_url }}" class="hidden max-w-44 shrink-0 truncate rounded px-1.5 py-0.5 text-[12px] text-muted hover:bg-app hover:text-fg-strong md:block" title="Open {{ t.task_list.title }}">
+                                    {{ t.task_list.title }}{% if t.task_list.conversation %} · {% if t.task_list.conversation.is_channel %}#{{ t.task_list.conversation.name }}{% else %}DM{% endif %}{% endif %}
+                                </a>
+                            {% endif %}
                             <span class="hidden shrink-0 flex-wrap justify-end gap-1 sm:flex">
                                 {% for l in t.labels %}
                                     <a href="?show={{ show }}&label={{ l|urlencode }}" hx-get="?show={{ show }}&label={{ l|urlencode }}" hx-target="#tasks" hx-swap="outerHTML" hx-push-url="true"
@@ -73,8 +82,8 @@ task opens in the side pane (#pane) with its labels, dependencies, notes and act
                                     <span class="truncate text-[#c4891a] dark:text-[#e8b34a]">Waiting on {% for b in t.blockers %}#{{ b.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
                                 {% elif t.status == "done" %}
                                     <span class="truncate">Done{% if t.done_by %} by {% if t.done_by_id == member.pk %}you{% else %}{{ t.done_by.display_name }}{% endif %}{% endif %}</span>
-                                {% elif doc.can_edit %}
-                                    <button type="button" hx-post="{% url 'chat:task_action' workspace.slug doc.public_id t.number %}" hx-vals='{"action": "claim", "from": "list"}' hx-swap="none"
+                                {% elif t.task_list.can_edit %}
+                                    <button type="button" hx-post="{% url 'chat:task_action' workspace.slug t.task_list.public_id t.number %}" hx-vals='{"action": "claim", "from": "list"}' hx-swap="none"
                                         class="rounded-md border border-line-strong px-2 py-0.5 text-[12px] font-bold text-fg opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-app" title="Claim it for 1 hour">Claim</button>
                                 {% endif %}
                             </span>
