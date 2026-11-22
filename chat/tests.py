@@ -1684,3 +1684,85 @@ class SlackIdTests(ChatTestCase):
         old = await self.async_client.get(f"/w/acme/drawings/{drawing.pk}/")
         self.assertRedirects(old, f"/w/acme/drawings/{drawing.public_id}/", status_code=301, fetch_redirect_response=False)
         self.assertEqual((await self.async_client.get(f"/w/acme/canvases/{canvas.pk + 1000}/")).status_code, 404)
+
+
+class TaskListTests(ChatTestCase):
+    async def make_list(self):
+        from chat.models import Tab, TaskList
+
+        await self.async_client.aforce_login(self.alice)
+        response = await self.async_client.post(
+            reverse("chat:document_new", kwargs={"slug": "acme", "kind": "list"}), {"conversation": self.side.public_id, "tab": "1"}
+        )
+        task_list = await TaskList.objects.select_related("workspace").aget(conversation=self.side)
+        self.assertRedirects(response, task_list.get_absolute_url(), fetch_redirect_response=False)
+        self.assertTrue(await Tab.objects.filter(kind="list", list=task_list).aexists())
+        return task_list
+
+    def act(self, task_list, number, **data):
+        url = reverse("chat:task_action", kwargs={"slug": "acme", "doc_id": task_list.public_id, "number": number})
+        return self.async_client.post(url, data, **HTMX)
+
+    async def add(self, task_list, title):
+        url = reverse("chat:task_new", kwargs={"slug": "acme", "doc_id": task_list.public_id})
+        response = await self.async_client.post(url, {"title": title}, **HTMX)
+        self.assertEqual(response["HX-Trigger"], "tether:tasks-changed")
+
+    async def test_claim_lease_dependencies_and_done(self):
+        from chat.models import Task, TaskEvent
+
+        task_list = await self.make_list()
+        await self.add(task_list, "Write the fix")
+        await self.add(task_list, "Review the fix")
+        self.assertEqual([t async for t in Task.objects.values_list("number", flat=True)], [1, 2])
+
+        # #2 waits on #1, so it's blocked and can't be claimed. #1 can't then wait on #2.
+        await self.act(task_list, 2, action="depend", on="1")
+        self.assertEqual((await self.act(task_list, 1, action="depend", on="2")).status_code, 400)
+        self.assertEqual((await self.act(task_list, 2, action="claim")).status_code, 400)
+        page = await self.async_client.get(task_list.get_absolute_url())
+        self.assertContains(page, "Waiting on #1")
+
+        # Alice claims #1; Bob (now in #side) can't take it while her lease runs.
+        pane = await self.act(task_list, 1, action="claim", minutes="30")
+        self.assertContains(pane, "You have it")
+        await ConversationMember.objects.acreate(conversation=self.side, member=self.bob_member)
+        await self.async_client.aforce_login(self.bob)
+        self.assertEqual((await self.act(task_list, 1, action="claim")).status_code, 409)
+        self.assertEqual((await self.act(task_list, 1, action="release")).status_code, 400)  # Not his claim.
+
+        # Her lease runs out: the task is free, and Bob claims it.
+        await Task.objects.filter(number=1).aupdate(lease_until=timezone.now() - timedelta(seconds=1))
+        self.assertContains(await self.act(task_list, 1, action="claim"), "You have it")
+        await self.act(task_list, 1, action="complete")
+        first = await Task.objects.select_related("done_by").aget(number=1)
+        self.assertEqual((first.done_by.display_name, first.claimed_by_id), ("Bob", None))
+        self.assertContains(await self.async_client.get(task_list.get_absolute_url() + "?show=ready", headers={"HX-Request": "true", "HX-Target": "tasks"}), "Review the fix")
+
+        kinds = [k async for k in TaskEvent.objects.filter(task=first).values_list("kind", flat=True)]
+        self.assertEqual(kinds, ["created", "claimed", "claimed", "completed"])
+
+    async def test_labels_comments_filters_and_access(self):
+        task_list = await self.make_list()
+        await self.add(task_list, "Triage the crash")
+        await self.act(task_list, 1, action="label", label="kind=bug")
+        await self.act(task_list, 1, action="label", label="  urgent ")
+        pane = await self.act(task_list, 1, action="comment", body="Repro: open **settings**")
+        self.assertContains(pane, "<strong>settings</strong>")
+        self.assertContains(pane, "added the label urgent")
+        await self.add(task_list, "Unrelated")
+        filtered = await self.async_client.get(task_list.get_absolute_url() + "?label=kind%3Dbug", headers={"HX-Request": "true", "HX-Target": "tasks"})
+        self.assertContains(filtered, "Triage the crash")
+        self.assertNotContains(filtered, "Unrelated")
+
+        await self.async_client.aforce_login(self.bob)  # Can read #side (public) but isn't in it.
+        view = await self.async_client.get(task_list.get_absolute_url() + "?task=1")
+        self.assertContains(view, "Task #1")
+        self.assertNotContains(view, "Add a task")
+        self.assertEqual((await self.act(task_list, 1, action="complete")).status_code, 403)
+
+        await self.async_client.aforce_login(self.alice)
+        deleted = await self.act(task_list, 2, action="delete")
+        self.assertIn("tether:close-pane", deleted["HX-Trigger"])
+        files = await self.async_client.get(self.url("conversation_files", self.side) + "?type=list")
+        self.assertContains(files, task_list.title)

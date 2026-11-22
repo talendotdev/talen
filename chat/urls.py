@@ -1,6 +1,6 @@
 from django.urls import path, register_converter
 
-from chat import documents, tabs, uploads, views
+from chat import documents, tabs, tasks, uploads, views
 from chat.ids import ConversationIdConverter, FileIdConverter, MessageTsConverter
 
 register_converter(ConversationIdConverter, "cid")
@@ -34,6 +34,10 @@ urlpatterns = [
     path("w/<slug:slug>/new/<str:kind>/", documents.document_new, name="document_new"),
     path("w/<slug:slug>/canvases/<fid:doc_id>/", documents.canvas_view, name="canvas"),
     path("w/<slug:slug>/canvases/<fid:doc_id>/content/", documents.canvas_content, name="canvas_content"),
+    path("w/<slug:slug>/lists/<fid:doc_id>/", tasks.list_view, name="list"),
+    path("w/<slug:slug>/lists/<fid:doc_id>/tasks/new/", tasks.task_new, name="task_new"),
+    path("w/<slug:slug>/lists/<fid:doc_id>/tasks/<int:number>/", tasks.task_view, name="task"),
+    path("w/<slug:slug>/lists/<fid:doc_id>/tasks/<int:number>/action/", tasks.task_action, name="task_action"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/", documents.drawing_view, name="drawing"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/scene/", documents.drawing_scene, name="drawing_scene"),
     path("w/<slug:slug>/drawings/<fid:doc_id>/preview.svg", documents.drawing_preview, name="drawing_preview"),

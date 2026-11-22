@@ -377,7 +377,9 @@ document.addEventListener("click", (event) => {
   if (!event.target.closest?.("[data-close-pane]")) return;
   document.getElementById("thread-pane").replaceChildren();
   const path = location.pathname.replace(/p\d{16}\/thread\/$/, "");
-  if (path !== location.pathname) history.pushState({}, "", path);
+  const url = new URL(location.href);
+  url.searchParams.delete("task"); // A list's task pane (tasks.js).
+  if (path !== location.pathname || url.search !== location.search) history.pushState({}, "", path + url.search);
 });
 
 // Right-click menus ----------------------------------------------------------------------------

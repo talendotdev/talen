@@ -29,20 +29,22 @@ from django_htmx.http import HttpResponseClientRedirect
 from chat.access import can_read, is_participant
 from chat.live import Event, hub
 from chat.markdown import render as render_markdown
-from chat.models import Canvas, Conversation, Drawing, Message, Tab, Upload
+from chat.models import Canvas, Conversation, Drawing, Message, Tab, TaskList, Upload
 from chat.notify import record_message
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
 from workspaces.permissions import Action, can
 
-KINDS = {"canvas": Canvas, "drawing": Drawing}
-DEFAULT_TITLES = {"canvas": "Untitled canvas", "drawing": "Untitled drawing"}
+KINDS = {"canvas": Canvas, "list": TaskList, "drawing": Drawing}
+DEFAULT_TITLES = {"canvas": "Untitled canvas", "list": "Untitled list", "drawing": "Untitled drawing"}
+# The URL segment for each kind.
+PATHS = {"canvas": "canvases", "list": "lists", "drawing": "drawings"}
 MAX_PREVIEW = 1_000_000  # Characters of SVG.
 MAX_ELEMENTS = 20_000
 # Links to documents in messages, which render as cards (attach_documents).
 # Old links used database ids; they still resolve (legacy_redirect).
-LINK_RE = re.compile(r"/w/([a-z0-9-]+)/(canvases|drawings)/(F[0-9A-Z]{10}|\d+)/")
+LINK_RE = re.compile(r"/w/([a-z0-9-]+)/(canvases|lists|drawings)/(F[0-9A-Z]{10}|\d+)/")
 
 
 # Access ----------------------------------------------------------------------------------------
@@ -506,7 +508,7 @@ async def attach_documents(messages: list[Message]) -> None:
     A document's title only shows when everyone who can read the message may also read it:
     it's standalone, in a public channel, or in the same conversation (`hidden` otherwise).
     """
-    wanted: dict[str, set[str]] = {"canvases": set(), "drawings": set()}
+    wanted: dict[str, set[str]] = {path: set() for path in PATHS.values()}
     links = {}
     for m in messages:
         m.documents = []
@@ -518,14 +520,15 @@ async def attach_documents(messages: list[Message]) -> None:
         return
     conversation_ids = {m.conversation_id for m in messages}
     loaded = {}
-    for kind, model in (("canvases", Canvas), ("drawings", Drawing)):
+    for doc_kind, path in PATHS.items():
+        kind, model = path, KINDS[doc_kind]
         if wanted[kind]:
             legacy = [int(i) for i in wanted[kind] if i.isdigit()]
             qs = model.objects.select_related("workspace", "conversation").filter(
                 Q(public_id__in=wanted[kind]) | Q(pk__in=legacy), workspace__conversations__id__in=conversation_ids
             ).distinct()
             async for doc in qs:
-                doc.kind = "canvas" if kind == "canvases" else "drawing"
+                doc.kind = doc_kind
                 loaded[(kind, doc.public_id)] = loaded[(kind, str(doc.pk))] = doc
     for m in messages:
         for key in links[m.pk]:

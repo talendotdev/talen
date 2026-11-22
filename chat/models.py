@@ -251,6 +251,86 @@ class Drawing(Document):
         return reverse("chat:drawing", kwargs={"slug": self.workspace.slug, "doc_id": self.public_id})
 
 
+class TaskList(Document):
+    """
+    A to-do list, after Vercel Board's tasks: people (and, later, agents) add tasks, claim one
+    under a lease while they work on it, and complete it. Tasks can wait on others. See chat.tasks.
+    """
+
+    def get_absolute_url(self) -> str:
+        return reverse("chat:list", kwargs={"slug": self.workspace.slug, "doc_id": self.public_id})
+
+
+class Task(models.Model):
+    """
+    One task in a TaskList. Its status isn't stored but follows from its fields (`status`):
+    done, claimed (someone holds an unexpired lease), blocked (a task it depends on isn't done)
+    or ready. An expired lease frees the task without anyone having to release it.
+    """
+
+    class Status(models.TextChoices):
+        CLAIMED = "claimed", "In progress"
+        READY = "ready", "Ready"
+        BLOCKED = "blocked", "Blocked"
+        DONE = "done", "Done"
+
+    task_list = models.ForeignKey(TaskList, on_delete=models.CASCADE, related_name="tasks")
+    # Shown as #12 and used in URLs. Counts up within the list, never reused.
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=300)
+    notes = models.TextField(blank=True, max_length=20_000)  # Markdown.
+    # Free-form: "urgent", or key=value pairs like "kind=bug" (as in Vercel Board).
+    labels = models.JSONField(default=list, blank=True)
+    # This task can't start until these are done.
+    depends_on = models.ManyToManyField("self", symmetrical=False, related_name="dependents", blank=True)
+    claimed_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    lease_until = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["task_list", "number"], name="one_task_per_number"),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.number} {self.title}"
+
+    @property
+    def is_claimed(self) -> bool:
+        from django.utils import timezone
+
+        return self.done_at is None and self.claimed_by_id is not None and self.lease_until is not None and self.lease_until > timezone.now()
+
+
+class TaskEvent(models.Model):
+    """What happened to a task, and who did it: its activity log. Comments are events too."""
+
+    class Kind(models.TextChoices):
+        CREATED = "created", "created this"
+        CLAIMED = "claimed", "claimed this"
+        RENEWED = "renewed", "renewed their claim"
+        RELEASED = "released", "released their claim"
+        COMPLETED = "completed", "marked this done"
+        REOPENED = "reopened", "reopened this"
+        EDITED = "edited", "edited this"
+        COMMENTED = "commented", "commented"
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    # A comment's Markdown, or a detail for the others ("for 1 hour", "added the label urgent").
+    body = models.TextField(blank=True, max_length=8000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+
+
 class Tab(models.Model):
     """
     A tab in a conversation's header, after Messages (Slack's channel tabs): one of the
@@ -262,6 +342,7 @@ class Tab(models.Model):
     class Kind(models.TextChoices):
         CANVAS = "canvas", "Canvas"
         DRAWING = "drawing", "Drawing"
+        LIST = "list", "List"
         LINK = "link", "Link"
         FOLDER = "folder", "Folder"
 
@@ -271,6 +352,8 @@ class Tab(models.Model):
     kind = models.CharField(max_length=10, choices=Kind.choices)
     canvas = models.ForeignKey(Canvas, on_delete=models.CASCADE, null=True, blank=True, related_name="tabs")
     drawing = models.ForeignKey(Drawing, on_delete=models.CASCADE, null=True, blank=True, related_name="tabs")
+    # Named like the kind, as `canvas` and `drawing` are, so code can say Tab(**{kind: doc}).
+    list = models.ForeignKey(TaskList, on_delete=models.CASCADE, null=True, blank=True, related_name="tabs")
     # Links and folders. Canvases and drawings show their own title.
     title = models.CharField(max_length=200, blank=True)
     url = models.URLField(max_length=2000, blank=True)
@@ -284,10 +367,12 @@ class Tab(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["conversation", "canvas"], condition=Q(canvas__isnull=False), name="tab_canvas_once"),
             models.UniqueConstraint(fields=["conversation", "drawing"], condition=Q(drawing__isnull=False), name="tab_drawing_once"),
+            models.UniqueConstraint(fields=["conversation", "list"], condition=Q(list__isnull=False), name="tab_list_once"),
             models.CheckConstraint(
-                condition=Q(kind="canvas", canvas__isnull=False, drawing__isnull=True)
-                | Q(kind="drawing", drawing__isnull=False, canvas__isnull=True)
-                | Q(kind__in=["link", "folder"], canvas__isnull=True, drawing__isnull=True),
+                condition=Q(kind="canvas", canvas__isnull=False, drawing__isnull=True, list__isnull=True)
+                | Q(kind="drawing", drawing__isnull=False, canvas__isnull=True, list__isnull=True)
+                | Q(kind="list", list__isnull=False, canvas__isnull=True, drawing__isnull=True)
+                | Q(kind__in=["link", "folder"], canvas__isnull=True, drawing__isnull=True, list__isnull=True),
                 name="tab_kind_matches_target",
             ),
         ]
@@ -297,7 +382,7 @@ class Tab(models.Model):
 
     @property
     def document(self):
-        return self.canvas if self.kind == self.Kind.CANVAS else self.drawing if self.kind == self.Kind.DRAWING else None
+        return {self.Kind.CANVAS: self.canvas, self.Kind.DRAWING: self.drawing, self.Kind.LIST: self.list}.get(self.kind)
 
     @property
     def key(self) -> str:

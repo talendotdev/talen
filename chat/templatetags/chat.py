@@ -61,3 +61,34 @@ def mentions(message, viewer) -> bool:
 @register.filter
 def markdown_inline(text: str) -> SafeString:
     return mark_safe(markdown.render_inline(text or ""))
+
+
+@register.filter
+def ago(value) -> str:
+    """'just now' for the last minute, then Django's timesince ('5 minutes ago')."""
+    from django.utils import timezone
+    from django.utils.timesince import timesince
+
+    if not value:
+        return ""
+    if (timezone.now() - value).total_seconds() < 60:
+        return "just now"
+    return f"{timesince(value).split(',')[0]} ago"
+
+
+@register.filter
+def remaining(value) -> str:
+    """Time left until `value`, short: '45m', '3h 20m', '2d'. 'under a minute' when nearly up."""
+    from django.utils import timezone
+
+    if not value:
+        return ""
+    minutes = int((value - timezone.now()).total_seconds() // 60)
+    if minutes < 1:
+        return "under a minute"
+    if minutes < 60:
+        return f"{minutes}m"
+    if minutes < 1440:
+        hours, rest = divmod(minutes, 60)
+        return f"{hours}h {rest}m" if rest else f"{hours}h"
+    return f"{minutes // 1440}d"

@@ -1,3 +1,4 @@
+{% load chat %}
 {% comment %}
 The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where it lives, its title
 (editable in place), save status, Share and a menu. Behaviour in theme/static/js/documents.js.
@@ -16,7 +17,7 @@ The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where i
         {% endif %}
         <p class="truncate px-1.5 text-xs text-muted">
             {% if doc.conversation %}In {% if doc.conversation.is_channel %}{% if doc.conversation.is_private %}🔒{% else %}#{% endif %}{{ doc.conversation.name }}{% else %}a direct message{% endif %}{% else %}Shared with everyone in {{ workspace.name }}{% endif %}
-            · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|timesince }} ago</span>
+            · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|ago }}</span>
             {% if not doc.can_edit %}· View only{% endif %}
         </p>
     </div>
@@ -31,7 +32,7 @@ The bar above a canvas or drawing (chat/canvas.html, chat/drawing.html): where i
             {% if can_delete %}
                 <form method="post" action="{% url 'chat:document_delete' workspace.slug doc.kind doc.public_id %}">
                     {% csrf_token %}
-                    <c-menu-item danger="true" onclick="if (confirm('Delete {{ doc.title|escapejs }}? This can\'t be undone.')) this.form.requestSubmit()">Delete {% if doc.kind == "canvas" %}canvas{% else %}drawing{% endif %}</c-menu-item>
+                    <c-menu-item danger="true" onclick="if (confirm('Delete {{ doc.title|escapejs }}? This can\'t be undone.')) this.form.requestSubmit()">Delete {{ doc.kind }}</c-menu-item>
                 </form>
             {% endif %}
         </div>

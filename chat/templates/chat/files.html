@@ -19,6 +19,8 @@ the tabs or not, and the files shared in its messages, newest first.
                 <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
                     hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" hx-vals='{"conversation": "{{ conversation.public_id }}"}'>New canvas</c-button>
                 <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
+                    hx-post="{% url 'chat:document_new' workspace.slug 'list' %}" hx-vals='{"conversation": "{{ conversation.public_id }}"}'>New list</c-button>
+                <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
                     hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" hx-vals='{"conversation": "{{ conversation.public_id }}"}'>New drawing</c-button>
             {% endif %}
         </div>
@@ -52,7 +54,7 @@ the tabs or not, and the files shared in its messages, newest first.
                             </a>
                             <span class="min-w-0 flex-1">
                                 <a href="{{ f.get_absolute_url }}" class="block truncate text-[15px] font-bold text-fg-strong hover:underline">{{ f.title }}</a>
-                                <span class="block truncate text-xs text-muted">{% if f.kind == "canvas" %}Canvas{% else %}Drawing{% endif %} · Edited {{ f.updated_at|timesince }} ago{% if f.updated_by %} by {{ f.updated_by.display_name }}{% endif %}</span>
+                                <span class="block truncate text-xs text-muted">{{ f.kind|capfirst }} · Edited {{ f.updated_at|timesince }} ago{% if f.updated_by %} by {{ f.updated_by.display_name }}{% endif %}</span>
                             </span>
                             {% if f.pinned %}<span class="shrink-0 rounded-sm bg-badge px-1.5 py-0.5 text-[11px] font-bold text-muted uppercase">In tabs</span>{% endif %}
                             {% if can_edit_tabs %}

@@ -161,6 +161,8 @@ Second round of feedback.
 - [x] A conversation's Files tab: all its canvases and drawings (pin or unpin them as tabs) and the files shared in it.
 - [x] Delete canvases, drawings, links and shared files from their tab's menu, the Files tab, and the rail's Files list (right-click).
 - [x] Drawings use Excalidraw's own UI for Share, the menu (Copy link, Rename, Delete) and the title. The Library starts with the Basic UX/wireframing library plus the Forms shapes it lacks, keeps what you add, and "Browse libraries" can add more.
+- [x] Lists, like Vercel Board's tasks: a list is a document (tabs, Files, sharing). Tasks are numbered, claimed under a lease (30 minutes to a day) that you renew or release, can wait on other tasks (blocked until they're done), carry labels (`kind=bug`), notes and comments, and log who did what. Filter by status or label; live for everyone.
+  - [ ] Follow-ups: let agents claim and complete tasks (agent API); assignees and due dates; reorder tasks by dragging; Activity for claims and comments on your tasks; a task linking to a message or thread, and back.
 - [x] File uploads: attach files and images to messages (button, paste, drag and drop; image previews, file cards), and put images and files in canvases. Access follows the conversation or canvas; only real images show inline.
 - [x] The rail's Files tab lists every canvas, drawing and shared file you can see. Create from there, the rail's + menu, or a conversation's tabs.
 - [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).

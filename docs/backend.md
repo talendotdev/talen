@@ -87,6 +87,15 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - **Deleting:** from the document's own menu, a tab's right-click menu, the Files tab, or a right-click in the rail's Files list (`file_menu`, which covers uploads too). `document_delete` returns to `next` when given (and safe), so deleting from a list stays on that list.
 - **Sharing** (`document_share`) posts the document's link, with an optional note, as the member, in a conversation they're in.
 
+## Lists (tasks)
+
+- `chat.tasks`, models `TaskList` (a Document, like canvases and drawings: `F…` id, `/lists/<id>/`, tabs, Files, cards, sharing), `Task` and `TaskEvent`. Modelled on Vercel Board's tasks: claim under a lease, renew, release, complete; dependencies; labels (`kind=bug`); and a log of who did what.
+- A task's status isn't stored: `decorate` works it out (done, claimed while the lease is live, blocked while a dependency isn't done, else ready). So an expired lease needs no job to clear it: the task simply reads as ready, and the next claim overwrites the old claimer.
+- Claiming is a conditional `UPDATE` (no live lease held by anyone else), so two people claiming at once can't both win; the loser gets 409. Blocked and done tasks can't be claimed. Only the claimer renews or releases.
+- `number` (#12) counts up per list (`one_task_per_number`); `task_new` retries if two adds race for the same number. Dependencies stay within the list and can't form a cycle (`waiting_on` walks the dependents).
+- Every change bumps the list's `version` and publishes `doc.updated` (kind `list`). The page that made the change gets `HX-Trigger: tether:tasks-changed`; both make tasks.js re-fetch `#tasks` with the page's own `?show=`/`?label=`, and the open task pane if you aren't typing in it.
+- Agents can't use lists yet (no agent API). Claims, leases and the event log are there so they can.
+
 ## Conversation tabs
 
 - `chat.tabs`. A `Tab` is a canvas or drawing of the conversation, a link (URL, name, emoji) or a folder; `folder` nests items one level deep, and `position` orders siblings. A document can be a tab once per conversation, and deleting it deletes its tabs. This replaced a fixed Canvas tab (one canvas per conversation) and a Drawings tab: migration 0013 turned those into tabs.

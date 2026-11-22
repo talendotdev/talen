@@ -24,7 +24,7 @@ tether.js in #context-menu), and the Edit tabs modal.
                 {% if folder %}<p class="text-[13px] text-muted">Adds it to the {{ folder.title }} folder.</p>{% endif %}
             {% else %}
                 <c-field :field="form.title" />
-                {% if not item %}<p class="text-[13px] text-muted">Group canvases, drawings and links under one tab. Add to it from the folder's menu, or right-click a tab and pick Move to folder.</p>{% endif %}
+                {% if not item %}<p class="text-[13px] text-muted">Group canvases, lists, drawings and links under one tab. Add to it from the folder's menu, or right-click a tab and pick Move to folder.</p>{% endif %}
             {% endif %}
             <div class="flex justify-end gap-3">
                 <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
@@ -39,6 +39,9 @@ tether.js in #context-menu), and the Edit tabs modal.
     {% with vals_folder=folder.pk|default:"" %}
     <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ vals_folder }}"}'>
         <c-doc-icon kind="canvas" class="size-5 shrink-0" />Canvas
+    </c-menu-item>
+    <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'list' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ vals_folder }}"}'>
+        <c-doc-icon kind="list" class="size-5 shrink-0" />List
     </c-menu-item>
     <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ vals_folder }}"}'>
         <c-doc-icon kind="drawing" class="size-5 shrink-0" />Drawing
@@ -77,6 +80,7 @@ tether.js in #context-menu), and the Edit tabs modal.
         <div class="my-2 border-t border-line"></div>
         <c-submenu label="Add to folder">
             <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'canvas' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ folder.pk }}"}'><c-doc-icon kind="canvas" class="size-5 shrink-0" />New canvas</c-menu-item>
+            <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'list' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ folder.pk }}"}'><c-doc-icon kind="list" class="size-5 shrink-0" />New list</c-menu-item>
             <c-menu-item hx-post="{% url 'chat:document_new' workspace.slug 'drawing' %}" hx-vals='{"conversation": "{{ conversation.public_id }}", "tab": "1", "folder": "{{ folder.pk }}"}'><c-doc-icon kind="drawing" class="size-5 shrink-0" />New drawing</c-menu-item>
             <c-menu-item hx-get="{% url 'chat:tab_new' workspace.slug conversation.public_id 'link' %}?folder={{ folder.pk }}" hx-target="#modal-root"><c-doc-icon kind="link" class="size-5 shrink-0" />Link…</c-menu-item>
         </c-submenu>
@@ -124,7 +128,7 @@ tether.js in #context-menu), and the Edit tabs modal.
         <div class="my-2 border-t border-line"></div>
         {% if item.kind == "folder" %}
             <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none"
-                hx-confirm="Delete the {{ item.title }} folder? What's in it leaves the tabs too. Canvases and drawings stay in Files.">Delete folder</c-menu-item>
+                hx-confirm="Delete the {{ item.title }} folder? What's in it leaves the tabs too. Canvases, lists and drawings stay in Files.">Delete folder</c-menu-item>
         {% elif item.kind == "link" %}
             <c-menu-item danger="true" hx-post="{% url 'chat:tab_action' workspace.slug conversation.public_id item.pk %}" hx-vals='{"action": "remove"}' hx-swap="none">Delete link</c-menu-item>
         {% else %}

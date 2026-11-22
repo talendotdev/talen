@@ -1,0 +1,255 @@
+{% extends "chat/shell.html" %}
+{% load static chat %}
+{% comment %}
+A to-do list (chat.tasks): add tasks, claim them under a lease, mark them done. The tasks
+(#tasks) are re-fetched after every change, here or elsewhere (theme/static/js/tasks.js). A
+task opens in the side pane (#pane) with its labels, dependencies, notes and activity.
+{% endcomment %}
+{% block title %}{{ doc.title }} · {{ workspace.name }}{% endblock %}
+{% block scripts %}
+    <script src="{% static 'js/documents.js' %}" defer></script>
+    <script src="{% static 'js/tasks.js' %}" defer></script>
+{% endblock %}
+
+{% block main %}
+{% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}
+<c-doc-toolbar :doc="doc" can_delete="{% if can_delete %}true{% endif %}" />
+<div class="min-h-0 flex-1 overflow-y-auto" data-task-list data-doc-id="{{ doc.public_id }}">
+    <div class="mx-auto max-w-4xl px-5 py-5">
+        {% if doc.can_edit %}
+            <form hx-post="{% url 'chat:task_new' workspace.slug doc.public_id %}" hx-swap="none" hx-on::after-request="if (event.detail.successful) { this.reset(); this.title.focus() }" class="flex gap-2">
+                <label for="new-task" class="sr-only">New task</label>
+                <input id="new-task" name="title" maxlength="300" required autocomplete="off" placeholder="Add a task, then press Enter" {% if not task_count %}autofocus{% endif %}
+                    class="block h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-input px-3 text-[15px] text-fg-strong placeholder:text-subtle focus:border-focus focus:ring-2 focus:ring-focus/30 focus:outline-none">
+                <c-button type="submit" class="shrink-0">Add</c-button>
+            </form>
+        {% endif %}
+        {% partialdef tasks inline %}
+        <div id="tasks" class="mt-4">
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show">
+                {% for value, name in filters %}
+                    <a href="?show={{ value }}{% if label %}&label={{ label|urlencode }}{% endif %}" hx-get="?show={{ value }}{% if label %}&label={{ label|urlencode }}{% endif %}" hx-target="#tasks" hx-swap="outerHTML" hx-push-url="true"
+                        {% if value == show %}aria-current="true"{% endif %}
+                        class="flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[13px] font-bold text-muted hover:bg-hover aria-[current]:border-transparent aria-[current]:bg-fg-strong aria-[current]:text-app">
+                        {{ name }}{% if value == "all" %} <span class="opacity-70">{{ task_count }}</span>{% else %}{% for status, n in counts.items %}{% if status == value and n %} <span class="opacity-70">{{ n }}</span>{% endif %}{% endfor %}{% endif %}
+                    </a>
+                {% endfor %}
+                {% if label %}
+                    <a href="?show={{ show }}" hx-get="?show={{ show }}" hx-target="#tasks" hx-swap="outerHTML" hx-push-url="true" title="Stop filtering by this label"
+                        class="ml-1 flex items-center gap-1 rounded-full bg-link/15 px-2.5 py-1 text-[13px] font-bold text-link hover:bg-link/25">{{ label }} <span aria-hidden="true">×</span></a>
+                {% endif %}
+            </div>
+            {% if tasks %}
+                <ul class="mt-3 overflow-hidden rounded-lg border border-line">
+                    {% for t in tasks %}
+                        {% ifchanged t.status %}
+                            <li class="border-b border-line bg-hover px-3 py-1.5 text-[11px] font-bold tracking-wide text-muted uppercase {% if not forloop.first %}border-t{% endif %}">{{ t.status_label }}</li>
+                        {% endifchanged %}
+                        <li id="task-{{ t.number }}" class="group flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0 hover:bg-hover">
+                            {% if doc.can_edit %}
+                                <button type="button" hx-post="{% url 'chat:task_action' workspace.slug doc.public_id t.number %}" hx-vals='{"action": "{% if t.done_at %}reopen{% else %}complete{% endif %}", "from": "list"}' hx-swap="none"
+                                    title="{% if t.done_at %}Reopen{% else %}Mark done{% endif %}" aria-label="{% if t.done_at %}Reopen{% else %}Mark done{% endif %}: {{ t.title }}"
+                                    class="flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] {% if t.done_at %}border-accent bg-accent text-white{% else %}border-line-strong text-transparent hover:border-accent hover:text-accent{% endif %}">
+                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="size-3" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>
+                                </button>
+                            {% endif %}
+                            <a href="?task={{ t.number }}" hx-get="{% url 'chat:task' workspace.slug doc.public_id t.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?task={{ t.number }}"
+                                class="flex min-w-0 flex-1 items-baseline gap-2 text-left">
+                                <span class="shrink-0 text-[13px] text-subtle tabular-nums">#{{ t.number }}</span>
+                                <span class="truncate text-[15px] {% if t.done_at %}text-muted line-through{% else %}text-fg-strong{% endif %}">{{ t.title }}</span>
+                                {% if t.notes %}<svg viewBox="0 0 20 20" fill="currentColor" class="size-3.5 shrink-0 self-center text-subtle" aria-label="Has notes"><path d="M3 4.75A.75.75 0 0 1 3.75 4h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 4.75Zm0 5A.75.75 0 0 1 3.75 9h12.5a.75.75 0 0 1 0 1.5H3.75A.75.75 0 0 1 3 9.75Zm0 5a.75.75 0 0 1 .75-.75h7.5a.75.75 0 0 1 0 1.5h-7.5a.75.75 0 0 1-.75-.75Z"/></svg>{% endif %}
+                            </a>
+                            <span class="hidden shrink-0 flex-wrap justify-end gap-1 sm:flex">
+                                {% for l in t.labels %}
+                                    <a href="?show={{ show }}&label={{ l|urlencode }}" hx-get="?show={{ show }}&label={{ l|urlencode }}" hx-target="#tasks" hx-swap="outerHTML" hx-push-url="true"
+                                        class="rounded-full bg-badge px-2 py-0.5 text-[12px] text-fg hover:bg-line-strong" title="Show tasks labelled {{ l }}">{{ l }}</a>
+                                {% endfor %}
+                            </span>
+                            <span class="flex w-44 shrink-0 items-center justify-end gap-1.5 text-[13px] text-muted">
+                                {% if t.status == "claimed" %}
+                                    <c-avatar :member="t.claimed_by" size="xs" />
+                                    <span class="truncate" title="Claimed until {{ t.lease_until|date:'g:i A' }}">{% if t.claimed_by_id == member.pk %}You{% else %}{{ t.claimed_by.display_name }}{% endif %} · {{ t.lease_until|remaining }} left</span>
+                                {% elif t.status == "blocked" %}
+                                    <span class="truncate text-[#c4891a] dark:text-[#e8b34a]">Waiting on {% for b in t.blockers %}#{{ b.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                                {% elif t.status == "done" %}
+                                    <span class="truncate">Done{% if t.done_by %} by {% if t.done_by_id == member.pk %}you{% else %}{{ t.done_by.display_name }}{% endif %}{% endif %}</span>
+                                {% elif doc.can_edit %}
+                                    <button type="button" hx-post="{% url 'chat:task_action' workspace.slug doc.public_id t.number %}" hx-vals='{"action": "claim", "from": "list"}' hx-swap="none"
+                                        class="rounded-md border border-line-strong px-2 py-0.5 text-[12px] font-bold text-fg opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-app" title="Claim it for 1 hour">Claim</button>
+                                {% endif %}
+                            </span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% elif task_count %}
+                <p class="mt-10 text-center text-[15px] text-muted">No tasks match.</p>
+            {% else %}
+                <div class="mt-14 flex flex-col items-center gap-3 text-center">
+                    <c-doc-icon kind="list" class="size-10 text-muted" />
+                    <p class="max-w-md text-[15px] text-muted">No tasks yet. Add one above. Claim a task while you work on it, so nobody else picks it up, and make tasks wait on others.</p>
+                </div>
+            {% endif %}
+        </div>
+        {% endpartialdef %}
+    </div>
+</div>
+{% endblock %}
+
+{% block thread %}{% if task %}
+{% partialdef pane inline %}
+{% url 'chat:task_action' workspace.slug doc.public_id task.number as action_url %}
+<div class="flex h-full flex-col" data-task-pane data-pane-url="{% url 'chat:task' workspace.slug doc.public_id task.number %}" data-doc-id="{{ doc.public_id }}">
+    <header class="flex h-[49px] shrink-0 items-center gap-3 border-b border-line px-4">
+        <h2 class="min-w-0 flex-1 truncate text-lg font-black text-fg-strong">Task #{{ task.number }} <span class="text-[13px] font-normal text-muted">in {{ doc.title }}</span></h2>
+        <button type="button" data-close-pane class="-m-1 rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg-strong" aria-label="Close">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+        </button>
+    </header>
+    <div class="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        {% if doc.can_edit %}
+            <label for="task-title" class="sr-only">Title</label>
+            <textarea id="task-title" name="title" rows="2" maxlength="300" hx-post="{{ action_url }}" hx-vals='{"action": "edit"}' hx-trigger="change" hx-target="#thread-pane" hx-swap="innerHTML"
+                class="block w-full resize-none rounded-md border border-transparent bg-transparent px-1.5 py-1 text-lg leading-snug font-bold text-fg-strong hover:border-line focus:border-focus focus:outline-none {% if task.done_at %}line-through{% endif %}">{{ task.title }}</textarea>
+        {% else %}
+            <h3 class="text-lg font-bold text-fg-strong">{{ task.title }}</h3>
+        {% endif %}
+
+        {# Status and what you can do about it. #}
+        <section class="space-y-2 rounded-lg border border-line p-3">
+            <p class="flex items-center gap-2 text-[15px] text-fg">
+                <span class="rounded-full px-2 py-0.5 text-[12px] font-bold {% if task.status == 'claimed' %}bg-link/15 text-link{% elif task.status == 'ready' %}bg-accent/15 text-accent{% elif task.status == 'blocked' %}bg-[#f2c744]/20 text-[#a8740f] dark:text-[#e8b34a]{% else %}bg-badge text-muted{% endif %}">{{ task.status_label }}</span>
+                {% if task.status == "claimed" %}
+                    <span class="min-w-0 truncate">{% if is_mine %}You have it{% else %}{{ task.claimed_by.display_name }} has it{% endif %} · {{ task.lease_until|remaining }} left</span>
+                {% elif task.status == "blocked" %}
+                    <span>Waiting on {% for b in task.blockers %}#{{ b.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                {% elif task.status == "done" %}
+                    <span class="min-w-0 truncate">{% if task.done_by %}{{ task.done_by.display_name }} finished it{% else %}Finished{% endif %} {{ task.done_at|ago }}</span>
+                {% else %}
+                    <span>Nobody's on it</span>
+                {% endif %}
+            </p>
+            {% if doc.can_edit %}
+                <div class="flex flex-wrap items-center gap-2">
+                    {% if task.status == "ready" or is_mine %}
+                        <form hx-post="{{ action_url }}" hx-target="#thread-pane" hx-swap="innerHTML" class="flex items-center gap-1.5">
+                            <input type="hidden" name="action" value="{% if is_mine %}renew{% else %}claim{% endif %}">
+                            <c-button type="submit" class="px-3 py-1 text-[13px]">{% if is_mine %}Renew{% else %}Claim{% endif %}</c-button>
+                            <label class="sr-only" for="task-lease">For</label>
+                            <select id="task-lease" name="minutes" class="h-7 rounded-md border border-line-strong bg-input px-1.5 text-[13px] text-fg focus:border-focus focus:outline-none">
+                                {% for minutes, name in leases %}<option value="{{ minutes }}" {% if minutes == 60 %}selected{% endif %}>for {{ name }}</option>{% endfor %}
+                            </select>
+                        </form>
+                    {% endif %}
+                    {% if is_mine %}
+                        <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" hx-post="{{ action_url }}" hx-vals='{"action": "release"}' hx-target="#thread-pane" hx-swap="innerHTML">Release</c-button>
+                    {% endif %}
+                    {% if task.done_at %}
+                        <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" hx-post="{{ action_url }}" hx-vals='{"action": "reopen"}' hx-target="#thread-pane" hx-swap="innerHTML">Reopen</c-button>
+                    {% elif task.status != "blocked" %}
+                        <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" hx-post="{{ action_url }}" hx-vals='{"action": "complete"}' hx-target="#thread-pane" hx-swap="innerHTML">Mark done</c-button>
+                    {% endif %}
+                </div>
+                {% if task.status == "ready" or is_mine %}<p class="text-xs text-muted">A claim lasts as long as you choose. Renew it to keep going; when it runs out, the task is free for anyone again.</p>{% endif %}
+            {% endif %}
+        </section>
+
+        <section class="space-y-2">
+            <h4 class="text-[13px] font-bold text-muted">Labels</h4>
+            <div class="flex flex-wrap items-center gap-1.5">
+                {% for l in task.labels %}
+                    <span class="flex items-center gap-1 rounded-full bg-badge py-0.5 pr-1 pl-2.5 text-[13px] text-fg">{{ l }}
+                        {% if doc.can_edit %}<button type="button" hx-post="{{ action_url }}" hx-vals='{"action": "unlabel", "label": "{{ l|escapejs }}"}' hx-target="#thread-pane" hx-swap="innerHTML" class="flex size-4 items-center justify-center rounded-full text-muted hover:bg-line-strong hover:text-fg-strong" aria-label="Remove {{ l }}">×</button>{% endif %}
+                    </span>
+                {% empty %}
+                    {% if not doc.can_edit %}<span class="text-[13px] text-subtle">None</span>{% endif %}
+                {% endfor %}
+                {% if doc.can_edit %}
+                    <form hx-post="{{ action_url }}" hx-target="#thread-pane" hx-swap="innerHTML">
+                        <input type="hidden" name="action" value="label">
+                        <label for="task-label" class="sr-only">Add a label</label>
+                        <input id="task-label" name="label" maxlength="40" autocomplete="off" placeholder="+ label, or key=value"
+                            class="h-7 w-44 rounded-full border border-dashed border-line-strong bg-transparent px-2.5 text-[13px] text-fg placeholder:text-subtle focus:border-focus focus:outline-none">
+                    </form>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="space-y-2">
+            <h4 class="text-[13px] font-bold text-muted">Waiting on</h4>
+            {% if task.deps %}
+                <ul class="space-y-1">
+                    {% for d in task.deps %}
+                        <li class="flex items-center gap-2 text-[14px]">
+                            <span class="size-2 shrink-0 rounded-full {% if d.done_at %}bg-accent{% else %}bg-[#f2c744]{% endif %}" aria-hidden="true"></span>
+                            <a href="?task={{ d.number }}" hx-get="{% url 'chat:task' workspace.slug doc.public_id d.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?task={{ d.number }}"
+                                class="min-w-0 flex-1 truncate hover:underline {% if d.done_at %}text-muted line-through{% else %}text-fg-strong{% endif %}"><span class="text-subtle">#{{ d.number }}</span> {{ d.title }}</a>
+                            {% if doc.can_edit %}<button type="button" hx-post="{{ action_url }}" hx-vals='{"action": "undepend", "on": "{{ d.number }}"}' hx-target="#thread-pane" hx-swap="innerHTML" class="rounded px-1 text-muted hover:bg-hover hover:text-fg-strong" aria-label="Stop waiting on #{{ d.number }}">×</button>{% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% elif not doc.can_edit %}
+                <p class="text-[13px] text-subtle">Nothing</p>
+            {% endif %}
+            {% if doc.can_edit and dependency_choices %}
+                <form hx-post="{{ action_url }}" hx-target="#thread-pane" hx-swap="innerHTML" hx-trigger="change">
+                    <input type="hidden" name="action" value="depend">
+                    <label for="task-depend" class="sr-only">Wait on another task</label>
+                    <select id="task-depend" name="on" class="h-8 w-full rounded-md border border-line-strong bg-input px-2 text-[13px] text-fg focus:border-focus focus:outline-none">
+                        <option value="">+ Wait on another task…</option>
+                        {% for c in dependency_choices %}<option value="{{ c.number }}">#{{ c.number }} {{ c.title|truncatechars:60 }}</option>{% endfor %}
+                    </select>
+                </form>
+            {% endif %}
+            {% if dependents %}
+                <p class="pt-1 text-[13px] text-muted">Holding up: {% for t in dependents %}<a href="?task={{ t.number }}" hx-get="{% url 'chat:task' workspace.slug doc.public_id t.number %}" hx-target="#thread-pane" hx-swap="innerHTML" hx-push-url="?task={{ t.number }}" class="text-link hover:underline">#{{ t.number }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+        </section>
+
+        <section class="space-y-2">
+            <h4 class="text-[13px] font-bold text-muted">Notes</h4>
+            {% if doc.can_edit %}
+                <label for="task-notes" class="sr-only">Notes</label>
+                <textarea id="task-notes" name="notes" rows="4" maxlength="20000" placeholder="Context, links, acceptance criteria… (Markdown)"
+                    hx-post="{{ action_url }}" hx-vals='{"action": "edit"}' hx-trigger="change" hx-target="#thread-pane" hx-swap="innerHTML"
+                    class="block w-full resize-y rounded-lg border border-line-strong bg-input px-3 py-2 text-[14px] leading-6 text-fg-strong placeholder:text-subtle focus:border-focus focus:outline-none">{{ task.notes }}</textarea>
+            {% elif task.notes %}
+                <p class="text-[14px] whitespace-pre-wrap text-fg">{{ task.notes }}</p>
+            {% else %}
+                <p class="text-[13px] text-subtle">None</p>
+            {% endif %}
+        </section>
+
+        <section class="space-y-3">
+            <h4 class="text-[13px] font-bold text-muted">Activity</h4>
+            <ol class="space-y-3">
+                {% for e in events %}
+                    <li class="flex gap-2.5">
+                        {% if e.actor %}<c-avatar :member="e.actor" size="xs" class="mt-0.5" />{% else %}<span class="mt-0.5 size-5 shrink-0 rounded bg-badge"></span>{% endif %}
+                        <div class="min-w-0 flex-1 text-[14px]">
+                            <p class="text-fg"><span class="font-bold text-fg-strong">{{ e.actor.display_name|default:"Someone" }}</span>
+                                {% if e.kind == "commented" %}{% elif e.kind == "edited" and e.body %}{{ e.body }}{% else %}{{ e.get_kind_display }}{% if e.body %} {{ e.body }}{% endif %}{% endif %}
+                                <time class="text-xs text-muted" datetime="{{ e.created_at|date:'c' }}" title="{{ e.created_at|date:'l, F j, Y g:i A' }}">{{ e.created_at|ago }}</time></p>
+                            {% if e.kind == "commented" %}<div class="message-body mt-0.5 text-[14px] leading-[22px] text-fg">{{ e.html|safe }}</div>{% endif %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ol>
+            {% if doc.can_edit %}
+                <form hx-post="{{ action_url }}" hx-target="#thread-pane" hx-swap="innerHTML" class="space-y-2">
+                    <input type="hidden" name="action" value="comment">
+                    <label for="task-comment" class="sr-only">Comment</label>
+                    <textarea id="task-comment" name="body" rows="2" maxlength="8000" required placeholder="Comment (Markdown)"
+                        onkeydown="if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) this.form.requestSubmit()"
+                        class="block w-full resize-y rounded-lg border border-line-strong bg-input px-3 py-2 text-[14px] text-fg-strong placeholder:text-subtle focus:border-focus focus:outline-none"></textarea>
+                    <div class="flex items-center justify-between gap-2">
+                        <button type="button" hx-post="{{ action_url }}" hx-vals='{"action": "delete"}' hx-swap="none" hx-confirm="Delete task #{{ task.number }}? This can't be undone."
+                            class="rounded-md px-2 py-1 text-[13px] font-bold text-danger hover:bg-danger hover:text-white">Delete task</button>
+                        <c-button type="submit" class="px-3 py-1 text-[13px]">Comment</c-button>
+                    </div>
+                </form>
+            {% endif %}
+        </section>
+    </div>
+</div>
+{% endpartialdef %}
+{% endif %}{% endblock %}

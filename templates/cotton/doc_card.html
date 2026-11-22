@@ -17,7 +17,7 @@ conversation not everyone here can read, so its title isn't shown.
         {% endif %}
         <span class="min-w-0 flex-1 px-3 py-2">
             <span class="block truncate text-[15px] font-bold text-fg-strong">{{ doc.title }}</span>
-            <span class="block truncate text-xs text-muted">{% if doc.kind == "canvas" %}Canvas{% else %}Drawing{% endif %} · Edited {{ doc.updated_at|timesince }} ago</span>
+            <span class="block truncate text-xs text-muted">{{ doc.kind|capfirst }} · Edited {{ doc.updated_at|timesince }} ago</span>
         </span>
     </a>
 {% endif %}

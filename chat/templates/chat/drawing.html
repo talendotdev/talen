@@ -1,5 +1,5 @@
 {% extends "chat/shell.html" %}
-{% load static %}
+{% load static chat %}
 {% comment %}
 A drawing (chat.documents.drawing_view): the Excalidraw editor, from the bundle built in
 frontend/excalidraw. theme/static/js/drawing.js mounts it, saves changed elements and merges
@@ -39,7 +39,7 @@ other people's.
             {% endif %}
             <p class="truncate px-1 text-[11px] leading-4 text-muted">
                 {% if doc.conversation %}In {% if doc.conversation.is_channel %}{% if doc.conversation.is_private %}🔒{% else %}#{% endif %}{{ doc.conversation.name }}{% else %}a direct message{% endif %}{% else %}Shared with everyone{% endif %}
-                · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|timesince }} ago</span>{% if not doc.can_edit %} · View only{% endif %}
+                · <span data-doc-status>{% if doc.updated_by %}Edited by {{ doc.updated_by.display_name }}{% else %}Created{% endif %} {{ doc.updated_at|ago }}</span>{% if not doc.can_edit %} · View only{% endif %}
             </p>
         </div>
     </div>

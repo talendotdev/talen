@@ -35,7 +35,7 @@ TRIGGER = "tether:tabs-changed"
 
 
 def with_targets(qs):
-    return qs.select_related("canvas__workspace", "drawing__workspace")
+    return qs.select_related("canvas__workspace", "drawing__workspace", "list__workspace")
 
 
 async def load_tabs(conversation: Conversation) -> list[Tab]:
@@ -346,9 +346,11 @@ async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpRespon
     except PermissionError:
         return forbidden()
     kind = request.POST.get("kind")
-    if kind not in ("canvas", "drawing"):
-        return HttpResponseBadRequest("Pin a canvas or a drawing.")
-    model = Canvas if kind == "canvas" else Drawing
+    from chat.documents import KINDS
+
+    if kind not in KINDS:
+        return HttpResponseBadRequest("Pin a canvas, a list or a drawing.")
+    model = KINDS[kind]
     try:
         doc = await model.objects.select_related("workspace", "updated_by").aget(conversation=conversation, public_id=request.POST.get("id", ""))
     except model.DoesNotExist:
@@ -368,7 +370,7 @@ async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpRespon
 
 # The Files tab ---------------------------------------------------------------------------------
 
-FILE_FILTERS = [("all", "All"), ("canvas", "Canvases"), ("drawing", "Drawings"), ("upload", "Files")]
+FILE_FILTERS = [("all", "All"), ("canvas", "Canvases"), ("list", "Lists"), ("drawing", "Drawings"), ("upload", "Files")]
 
 
 @workspace_view
@@ -380,13 +382,15 @@ async def conversation_files(request: WorkspaceRequest, conversation_id: str) ->
     context = await shell_context(request, current=conversation)
     context.update(await header_context(request, conversation, tab="files"))
     pinned = {
-        (kind, canvas_id or drawing_id)
-        async for kind, canvas_id, drawing_id in Tab.objects.filter(
-            conversation=conversation, kind__in=[Tab.Kind.CANVAS, Tab.Kind.DRAWING]
-        ).values_list("kind", "canvas_id", "drawing_id")
+        (kind, canvas_id or drawing_id or list_id)
+        async for kind, canvas_id, drawing_id, list_id in Tab.objects.filter(
+            conversation=conversation, kind__in=[Tab.Kind.CANVAS, Tab.Kind.DRAWING, Tab.Kind.LIST]
+        ).values_list("kind", "canvas_id", "drawing_id", "list_id")
     }
     items = []
-    for kind, model in (("canvas", Canvas), ("drawing", Drawing)):
+    from chat.documents import KINDS
+
+    for kind, model in KINDS.items():
         async for doc in model.objects.select_related("workspace", "updated_by").filter(conversation=conversation):
             doc.kind, doc.pinned, doc.sort_at = kind, (kind, doc.pk) in pinned, doc.updated_at
             doc.can_delete = can(request.member, Action.DELETE_DOCUMENT, doc)
