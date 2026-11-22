@@ -29,3 +29,8 @@ def message_body(message) -> SafeString:
     if html.endswith("</p>"):
         return mark_safe(html[: -len("</p>")] + label + "</p>")
     return mark_safe(html + label)
+
+
+@register.filter
+def markdown_inline(text: str) -> SafeString:
+    return mark_safe(markdown.render_inline(text or ""))

@@ -1,0 +1,92 @@
+{% load chat %}
+{% comment %}
+A member's profile (workspaces.profiles). `card` is the hover card (tether.js, [data-profile-card]);
+`pane` fills #thread-pane. `profile` is the member shown, `member` the viewer.
+{% endcomment %}
+
+{% partialdef card %}
+<div class="w-80">
+    <div class="flex gap-4 p-5">
+        <c-avatar :member="profile" size="lg" ring="ring-raised" />
+        <div class="min-w-0 flex-1 pt-1">
+            <p class="flex items-center gap-2 text-lg leading-6 font-black text-fg-strong"><span class="truncate">{{ profile.display_name }}</span>{% if profile.is_agent %}<c-agent-badge />{% endif %}</p>
+            {% if profile.title %}<p class="mt-1 text-[15px] break-words text-fg">{{ profile.title }}</p>{% endif %}
+            {% if not profile.is_active %}<p class="mt-1 text-[13px] text-muted">Deactivated</p>{% endif %}
+        </div>
+    </div>
+    {% if profile.local_time %}
+        <p class="flex items-center gap-2 px-5 pb-4 text-[13px] text-muted">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-13a.75.75 0 0 0-1.5 0v5c0 .2.08.39.22.53l3 3a.75.75 0 1 0 1.06-1.06l-2.78-2.78V5Z" clip-rule="evenodd"/></svg>
+            {{ profile.local_time|time:"g:i A" }} local time
+        </p>
+    {% endif %}
+    <div class="flex gap-2 border-t border-line p-4">
+        {% if profile.is_active %}
+            <form method="post" action="{% url 'chat:dm_start' workspace.slug %}" class="flex-1">
+                {% csrf_token %}
+                <input type="hidden" name="member" value="{{ profile.pk }}">
+                <c-button type="submit" variant="secondary" class="w-full px-3 py-1.5 text-[13px]">Message</c-button>
+            </form>
+        {% endif %}
+        <c-button type="button" variant="secondary" class="flex-1 px-3 py-1.5 text-[13px]"
+            hx-get="{% url 'workspaces:profile' workspace.slug profile.pk %}" hx-target="#thread-pane" hx-swap="innerHTML">View profile</c-button>
+    </div>
+</div>
+{% endpartialdef %}
+
+{% partialdef pane %}
+<div class="flex h-full flex-col">
+    <header class="flex h-[49px] shrink-0 items-center gap-3 border-b border-line px-4">
+        <h2 class="flex-1 text-lg font-black text-fg-strong">Profile</h2>
+        <button type="button" data-close-pane aria-label="Close profile" class="rounded-md p-1 text-muted hover:bg-hover hover:text-fg-strong">
+            <svg viewBox="0 0 20 20" fill="currentColor" class="size-5" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+        </button>
+    </header>
+    <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="flex justify-center pt-6"><c-avatar :member="profile" size="xl" ring="ring-app" /></div>
+        <div class="px-5 pt-4">
+            <h3 class="flex items-center gap-2 text-[22px] leading-7 font-black text-fg-strong"><span class="break-words">{{ profile.display_name }}</span>{% if profile.is_agent %}<c-agent-badge />{% endif %}</h3>
+            {% if profile.full_name and profile.full_name != profile.display_name %}<p class="text-[15px] text-muted">{{ profile.full_name }}</p>{% endif %}
+            {% if profile.title %}<p class="mt-1 text-[15px] break-words text-fg">{{ profile.title }}</p>{% endif %}
+            {% if not profile.is_active %}<p class="mt-1 text-[13px] text-muted">Deactivated</p>{% endif %}
+            {% if profile.local_time %}<p class="mt-3 text-[13px] text-muted">{{ profile.local_time|time:"g:i A" }} local time</p>{% endif %}
+            <div class="mt-4 flex flex-wrap gap-2">
+                {% if profile.is_active %}
+                    <form method="post" action="{% url 'chat:dm_start' workspace.slug %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="member" value="{{ profile.pk }}">
+                        <c-button type="submit" variant="secondary" class="px-3 py-1.5 text-[13px]">Message</c-button>
+                    </form>
+                {% endif %}
+                {% if can_edit %}
+                    <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
+                        hx-get="{% url 'workspaces:profile_edit' workspace.slug profile.pk %}" hx-target="#modal-root">Edit profile</c-button>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if entries %}
+            <dl class="mt-6 space-y-4 border-t border-line px-5 pt-5">
+                {% for entry in entries %}
+                    <div>
+                        <dt class="text-[13px] font-bold text-fg-strong">{{ entry.field.label }}</dt>
+                        <dd class="mt-0.5 text-[15px] break-words text-fg [&_a]:text-link [&_a]:hover:underline [&_code]:rounded [&_code]:bg-code [&_code]:px-1 [&_code]:text-code-fg">
+                            {% if entry.field.kind == "date" %}{{ entry.date|date:"F j, Y" }}
+                            {% elif entry.field.kind == "link" %}<a href="{{ entry.value }}" target="_blank" rel="noopener noreferrer nofollow">{{ entry.value|cut:"https://"|cut:"http://" }}</a>
+                            {% else %}{{ entry.value|markdown_inline }}{% endif %}
+                        </dd>
+                    </div>
+                {% endfor %}
+            </dl>
+        {% endif %}
+
+        {% if managers or reports %}
+            <section class="mt-6 border-t border-line px-5 pt-5 pb-6">
+                <h4 class="text-[15px] font-black text-fg-strong">People</h4>
+                {% if managers %}<c-people-list label="Manager" :people="managers" />{% endif %}
+                {% if reports %}<c-people-list label="Direct reports" :people="reports" />{% endif %}
+            </section>
+        {% endif %}
+    </div>
+</div>
+{% endpartialdef %}

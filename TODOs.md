@@ -130,6 +130,26 @@ Feedback after the first pass: Tether should look and work much more like Slack.
 - [x] Full emoji picker for reactions and the composer: every Unicode emoji, searchable by name and Slack-style shortcode, grouped by category, with "Frequently used". The server accepts any emoji in the set.
 - [ ] Follow-ups: skin-tone choice in the picker; `:shortcode:` autocomplete in the composer and rendering `:tada:` as 🎉; a WYSIWYG composer (the composer edits Markdown source, with toolbar and shortcuts, rather than showing formatting as you type); underline (Markdown has none); live updates for channel renames and privacy changes; real message search behind the top bar's box.
 
+## 9. Profiles, mentions, notifications and organisation
+
+Second round of feedback.
+
+- [ ] Profiles (a new `profiles` area in `workspaces`):
+  - [ ] Edit your own profile: display name, full name, title (shown under your name).
+  - [ ] Managers: self-declared, any number. The profile lists your managers and your direct reports.
+  - [ ] Custom profile fields defined by workspace admins: text (rich text: Markdown and emoji), date or link. Everyone fills in their own.
+  - [ ] Local time: remember each human's timezone from their browser and show it on their profile.
+  - [ ] Hover card on names and avatars: avatar, name, title, local time, "Message" and "View profile".
+  - [ ] Full profile in the right-hand pane.
+- [ ] WYSIWYG composer: formatting shows as you type (bold, italic, strikethrough, links, lists, quotes, code, code blocks), Markdown typing shortcuts convert in place, and the message is still stored as Markdown. Used for editing messages too.
+- [ ] Emoji autocomplete: `:` and two letters open a suggestion list; a complete `:shortcode:` turns into the emoji. Shortcodes in messages (from agents) render as emoji.
+- [ ] Mentions: `@` opens a member picker (humans and agents), plus `@channel` and `@here`. Stored as `<@id>` so names can change. Mentions of you are highlighted.
+- [ ] Notification preference per channel: all new posts, just mentions (default) or mute and hide. Drives unread styling, mention badges and desktop notifications.
+- [ ] Desktop notifications: opt in from Preferences; delivered over the live connection when the tab isn't focused.
+- [ ] Activity tab in the rail: mentions, replies in threads you're part of, and reactions to your messages, with an unread badge. Opening an item jumps to the message.
+- [ ] Sidebar sections: create your own, rename, reorder and delete them, and move channels and DMs into them (menu or drag and drop).
+- [ ] Right-click menus on messages, sidebar channels and DMs, and people.
+
 ## Later
 
 Not in scope yet. Listed so current work doesn't block them.

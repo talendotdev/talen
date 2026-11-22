@@ -58,7 +58,15 @@ class Member(models.Model):
         blank=True,
         related_name="memberships",
     )
+    # The name shown on messages. Each member edits their own (workspaces.profiles).
     display_name = models.CharField(max_length=80)
+    full_name = models.CharField(max_length=120, blank=True)
+    # Shown under the name on profiles, hover cards and member lists.
+    title = models.CharField(max_length=150, blank=True)
+    # An IANA name ("Europe/Paris"), recorded from the browser's tz cookie (chat.views.shell_context).
+    timezone = models.CharField(max_length=64, blank=True)
+    # Self-declared: a member names their own managers. The reverse is their direct reports.
+    managers = models.ManyToManyField("self", symmetrical=False, related_name="reports", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     # Removing someone from a workspace deactivates them rather than deleting the row, so
     # their messages keep an author. Deactivated members can't open the workspace.
@@ -109,6 +117,52 @@ class Member(models.Model):
     def avatar_color(self) -> str:
         """Background and text classes for the initials avatar, fixed per member (Slack-style)."""
         return AVATAR_COLORS[(self.pk or 0) % len(AVATAR_COLORS)]
+
+    @property
+    def local_time(self):
+        """The current time where the member is, or None if their timezone isn't known."""
+        import zoneinfo
+
+        from django.utils import timezone
+
+        try:
+            return timezone.localtime(timezone=zoneinfo.ZoneInfo(self.timezone)) if self.timezone else None
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            return None
+
+
+class ProfileField(models.Model):
+    """A profile field a workspace's admins define, which every member fills in for themselves."""
+
+    class Kind(models.TextChoices):
+        TEXT = "text", "Text"
+        DATE = "date", "Date"
+        LINK = "link", "Link"
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="profile_fields")
+    label = models.CharField(max_length=60)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.TEXT)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self) -> str:
+        return self.label
+
+
+class ProfileValue(models.Model):
+    """
+    One member's value for one ProfileField, stored as text: Markdown for text fields,
+    an ISO date (YYYY-MM-DD) for dates, a URL for links.
+    """
+
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="profile_values")
+    field = models.ForeignKey(ProfileField, on_delete=models.CASCADE, related_name="values")
+    value = models.TextField(max_length=2000)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["member", "field"], name="one_value_per_field_per_member")]
 
 
 # Full class names, so Tailwind finds them when it scans this file.

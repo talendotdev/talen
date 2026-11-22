@@ -35,6 +35,7 @@ class CanTests(SimpleTestCase):
             Action.DELETE_WORKSPACE: (True, False, False),
             Action.RENAME_WORKSPACE: (True, True, False),
             Action.MANAGE_MEMBERS: (True, True, False),
+            Action.MANAGE_PROFILE_FIELDS: (True, True, False),
             Action.CREATE_CHANNEL: (True, True, True),
         }
         for action, expected in table.items():
@@ -62,6 +63,13 @@ class CanTests(SimpleTestCase):
             self.assertFalse(can(self.owner, action, general), action)
         dm = Conversation(workspace_id=1, kind=Conversation.Kind.DM, dm_key="1:2")
         self.assertFalse(can(self.owner, Action.EDIT_CHANNEL, dm))
+
+    def test_profiles(self):
+        self.assertTrue(can(self.alice, Action.EDIT_PROFILE, self.alice))
+        self.assertFalse(can(self.alice, Action.EDIT_PROFILE, self.bob))
+        self.assertFalse(can(self.owner, Action.EDIT_PROFILE, self.alice))  # Humans own their profiles...
+        self.assertTrue(can(self.admin, Action.EDIT_PROFILE, self.agent))  # ...admins speak for agents.
+        self.assertFalse(can(self.alice, Action.EDIT_PROFILE, self.agent))
 
     def test_message_actions(self):
         mine = Message(author_id=3)

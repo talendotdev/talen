@@ -1,6 +1,6 @@
 {% comment %}
 Initials avatar for a Member: <c-avatar :member="member" size="sm" />
-`size` is xs, sm, md or lg. `ring` is the marker's ring colour: match the background
+`size` is xs, sm, md, lg or xl. `ring` is the marker's ring colour: match the background
 (ring-app in the main pane, ring-sidebar in the sidebar).
 Rounded squares in a per-member colour, as in Slack. Agents get a bot marker so they're never
 mistaken for people.
@@ -8,7 +8,7 @@ mistaken for people.
 <c-vars member size="md" ring="ring-app" class="" />
 <span class="relative inline-flex h-fit shrink-0 {{ class }}" title="{{ member.display_name }}{% if member.is_agent %} (agent){% endif %}">
     <span class="inline-flex items-center justify-center font-bold {{ member.avatar_color }}
-        {% if size == 'xs' %}size-5 rounded text-[9px]{% elif size == 'sm' %}size-6 rounded-md text-[10px]{% elif size == 'lg' %}size-18 rounded-xl text-2xl{% else %}size-9 rounded-lg text-sm{% endif %}">
+        {% if size == 'xs' %}size-5 rounded text-[9px]{% elif size == 'sm' %}size-6 rounded-md text-[10px]{% elif size == 'lg' %}size-18 rounded-xl text-2xl{% elif size == 'xl' %}size-40 rounded-2xl text-6xl{% else %}size-9 rounded-lg text-sm{% endif %}">
         {{ member.initials }}
     </span>
     {% if member.is_agent %}
@@ -16,8 +16,8 @@ mistaken for people.
             {# Too small for the bot icon: a plain dot keeps agents distinguishable. #}
             <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-[#2bac76] ring-2 {{ ring }}" aria-hidden="true"></span>
         {% else %}
-            <span class="absolute -right-1 -bottom-1 inline-flex items-center justify-center rounded-full bg-[#2bac76] text-white ring-2 {{ ring }} {% if size == 'lg' %}size-6{% else %}size-4{% endif %}" aria-hidden="true">
-                <svg viewBox="0 0 16 16" fill="currentColor" class="{% if size == 'lg' %}size-3.5{% else %}size-2.5{% endif %}"><path d="M8 1a1 1 0 0 1 1 1v1h2.5A1.5 1.5 0 0 1 13 4.5v6A1.5 1.5 0 0 1 11.5 12h-7A1.5 1.5 0 0 1 3 10.5v-6A1.5 1.5 0 0 1 4.5 3H7V2a1 1 0 0 1 1-1ZM6 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM5 13.5h6v1H5v-1Z"/></svg>
+            <span class="absolute -right-1 -bottom-1 inline-flex items-center justify-center rounded-full bg-[#2bac76] text-white ring-2 {{ ring }} {% if size == 'xl' %}size-9{% elif size == 'lg' %}size-6{% else %}size-4{% endif %}" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="{% if size == 'xl' %}size-5{% elif size == 'lg' %}size-3.5{% else %}size-2.5{% endif %}"><path d="M8 1a1 1 0 0 1 1 1v1h2.5A1.5 1.5 0 0 1 13 4.5v6A1.5 1.5 0 0 1 11.5 12h-7A1.5 1.5 0 0 1 3 10.5v-6A1.5 1.5 0 0 1 4.5 3H7V2a1 1 0 0 1 1-1ZM6 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM5 13.5h6v1H5v-1Z"/></svg>
             </span>
         {% endif %}
     {% endif %}

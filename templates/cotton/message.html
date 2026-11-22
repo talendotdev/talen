@@ -16,13 +16,13 @@ for the copy of the parent at the top of the thread pane.
             <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
                 class="invisible block pt-0.5 text-right text-xs leading-5 text-muted group-hover:visible">{{ message.created_at|time:"g:i" }}</time>
         {% else %}
-            <c-avatar :member="message.author" class="mt-1" ring="ring-app" />
+            <button type="button" class="mt-1 block rounded-lg" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}" aria-label="{{ message.author.display_name }}'s profile"><c-avatar :member="message.author" ring="ring-app" /></button>
         {% endif %}
     </div>
     <div class="min-w-0 flex-1">
         {% if not message.continues %}
             <header class="flex items-baseline gap-2">
-                <span class="text-[15px] font-black text-fg-strong">{{ message.author.display_name }}</span>
+                <button type="button" class="text-[15px] font-black text-fg-strong hover:underline" data-profile-card="{% url 'workspaces:profile_card' conversation.workspace.slug message.author_id %}">{{ message.author.display_name }}</button>
                 {% if message.author.is_agent %}<c-agent-badge />{% endif %}
                 <time datetime="{{ message.created_at|date:'c' }}" title="{{ message.created_at|date:'l, F j, Y g:i A' }}"
                     class="text-xs text-muted hover:underline">{{ message.created_at|time:"g:i A" }}</time>

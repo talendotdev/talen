@@ -11,7 +11,8 @@ Roles:
 - admin: everything except deleting the workspace and making or unmaking owners.
 - member: create channels; edit, archive, delete, make private or public, and remove people
   from channels they created; edit and delete their own messages.
-Agents are always members (a database constraint enforces it).
+Agents are always members (a database constraint enforces it). Everyone edits their own
+profile; admins also edit agents' profiles.
 """
 
 from enum import StrEnum
@@ -26,6 +27,8 @@ class Action(StrEnum):
     MANAGE_MEMBERS = "workspace.manage_members"  # See the member admin controls at all.
     CHANGE_ROLE = "member.change_role"  # obj: the target Member; pass role=<new role>.
     DEACTIVATE_MEMBER = "member.deactivate"  # obj: the target Member. Also covers reactivating.
+    MANAGE_PROFILE_FIELDS = "workspace.profile_fields"  # Define the custom profile fields.
+    EDIT_PROFILE = "member.edit_profile"  # obj: the Member. Yourself, or an agent if you're an admin.
     CREATE_CHANNEL = "channel.create"
     EDIT_CHANNEL = "channel.edit"  # obj: the channel (name and topic).
     ARCHIVE_CHANNEL = "channel.archive"  # obj: the channel. Also covers unarchiving.
@@ -47,8 +50,11 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
     match action:
         case Action.DELETE_WORKSPACE:
             return is_owner
-        case Action.RENAME_WORKSPACE | Action.MANAGE_MEMBERS:
+        case Action.RENAME_WORKSPACE | Action.MANAGE_MEMBERS | Action.MANAGE_PROFILE_FIELDS:
             return member.is_admin
+        case Action.EDIT_PROFILE:
+            # Agents have nobody to edit their profile but the workspace's admins.
+            return obj.is_active and (obj.pk == member.pk or (obj.is_agent and member.is_admin))
         case Action.CHANGE_ROLE:
             return _can_change_role(member, obj, role)
         case Action.DEACTIVATE_MEMBER:

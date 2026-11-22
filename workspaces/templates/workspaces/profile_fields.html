@@ -1,0 +1,39 @@
+{% comment %}Admins define the workspace's custom profile fields (workspaces.profiles.profile_fields).{% endcomment %}
+<c-modal title="Profile fields">
+    {% partialdef body inline %}
+        <div id="profile-fields-body">
+            <p class="text-[15px] text-muted">Everyone in {{ workspace.name }} can fill these in on their profile.</p>
+            <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
+                {% for field in fields %}
+                    <li class="flex items-center gap-3 px-4 py-2.5">
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-[15px] font-bold text-fg-strong">{{ field.label }}</span>
+                            <span class="text-[13px] text-muted">{{ field.get_kind_display }}</span>
+                        </span>
+                        <button type="button" hx-post="{% url 'workspaces:profile_fields' workspace.slug %}" hx-vals='{"action": "up", "field": "{{ field.pk }}"}' hx-target="#profile-fields-body" hx-swap="outerHTML"
+                            {% if forloop.first %}disabled{% endif %} aria-label="Move {{ field.label }} up" class="rounded-md p-1 text-muted hover:bg-hover hover:text-fg-strong disabled:opacity-30">↑</button>
+                        <button type="button" hx-post="{% url 'workspaces:profile_fields' workspace.slug %}" hx-vals='{"action": "down", "field": "{{ field.pk }}"}' hx-target="#profile-fields-body" hx-swap="outerHTML"
+                            {% if forloop.last %}disabled{% endif %} aria-label="Move {{ field.label }} down" class="rounded-md p-1 text-muted hover:bg-hover hover:text-fg-strong disabled:opacity-30">↓</button>
+                        <button type="button" hx-post="{% url 'workspaces:profile_fields' workspace.slug %}" hx-vals='{"action": "delete", "field": "{{ field.pk }}"}' hx-target="#profile-fields-body" hx-swap="outerHTML"
+                            hx-confirm="Delete the {{ field.label }} field? Everyone's answers to it are deleted too."
+                            class="rounded-md px-2 py-1 text-[13px] font-bold text-danger hover:bg-danger/10">Delete</button>
+                    </li>
+                {% empty %}
+                    <li class="px-4 py-3 text-[15px] text-muted">No custom fields yet.</li>
+                {% endfor %}
+            </ul>
+            <form hx-post="{% url 'workspaces:profile_fields' workspace.slug %}" hx-target="#profile-fields-body" hx-swap="outerHTML" class="mt-5 space-y-3">
+                <input type="hidden" name="action" value="add">
+                <h3 class="text-[15px] font-bold text-fg-strong">Add a field</h3>
+                <div class="flex items-end gap-2">
+                    <div class="flex-1"><c-field :field="form.label" /></div>
+                    <div>
+                        <label for="{{ form.kind.id_for_label }}" class="block pb-1.5 text-[15px] font-bold text-fg-strong">Type</label>
+                        <div class="[&_select]:h-[42px] [&_select]:rounded-lg [&_select]:border [&_select]:border-line-strong [&_select]:bg-input [&_select]:px-2 [&_select]:text-[15px] [&_select]:text-fg-strong">{{ form.kind }}</div>
+                    </div>
+                    <c-button type="submit" class="h-[42px]">Add</c-button>
+                </div>
+            </form>
+        </div>
+    {% endpartialdef %}
+</c-modal>

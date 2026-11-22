@@ -1,0 +1,19 @@
+{# A labelled list of members on a profile ("Manager", "Direct reports"). Each opens that member's profile. #}
+<c-vars label people />
+<div class="mt-4">
+    <p class="text-[13px] text-muted">{{ label }}<span class="ml-2">{{ people|length }}</span></p>
+    <ul class="-mx-2 mt-1">
+        {% for person in people %}
+            <li>
+                <button type="button" hx-get="{% url 'workspaces:profile' workspace.slug person.pk %}" hx-target="#thread-pane" hx-swap="innerHTML"
+                    class="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-hover">
+                    <c-avatar :member="person" ring="ring-app" />
+                    <span class="min-w-0">
+                        <span class="block truncate text-[15px] font-bold text-fg-strong">{{ person.display_name }}</span>
+                        {% if person.title %}<span class="block truncate text-[13px] text-muted">{{ person.title }}</span>{% endif %}
+                    </span>
+                </button>
+            </li>
+        {% endfor %}
+    </ul>
+</div>

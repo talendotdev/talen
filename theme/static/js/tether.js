@@ -422,6 +422,92 @@ document.addEventListener("click", (event) => {
   if (anchor) emojiPicker.open(anchor);
 });
 
+// Profile hover cards --------------------------------------------------------------------------
+// [data-profile-card="<card url>"] on names and avatars: hovering (after a short delay) or
+// clicking shows the member's card in #profile-card (chat/shell.html). Cards are cached per page.
+
+const profileCard = {
+  el: null,
+  cache: new Map(),
+  anchor: null,
+  showTimer: null,
+  hideTimer: null,
+
+  async show(anchor) {
+    this.el ??= document.getElementById("profile-card");
+    if (!this.el) return;
+    clearTimeout(this.hideTimer);
+    if (this.anchor === anchor && this.el.matches(":popover-open")) return;
+    const url = anchor.dataset.profileCard;
+    if (!this.cache.has(url)) {
+      const response = await fetch(url, { headers: { "HX-Request": "true" } });
+      if (!response.ok) return;
+      this.cache.set(url, await response.text());
+    }
+    this.anchor = anchor;
+    this.el.innerHTML = this.cache.get(url);
+    htmx.process(this.el);
+    if (!this.el.matches(":popover-open")) this.el.showPopover();
+    this.position();
+  },
+
+  position() {
+    const rect = this.anchor.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = this.el;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    Object.assign(this.el.style, { inset: "auto", left: `${left}px`, top: `${top}px` });
+  },
+
+  hideSoon() {
+    clearTimeout(this.showTimer);
+    clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => this.hide(), 250);
+  },
+
+  hide() {
+    if (this.el?.matches(":popover-open")) this.el.hidePopover();
+    this.anchor = null;
+  },
+};
+
+document.addEventListener("mouseover", (event) => {
+  const anchor = event.target.closest?.("[data-profile-card]");
+  if (anchor) {
+    clearTimeout(profileCard.hideTimer);
+    clearTimeout(profileCard.showTimer);
+    profileCard.showTimer = setTimeout(() => profileCard.show(anchor), 500);
+  } else if (event.target.closest?.("#profile-card")) {
+    clearTimeout(profileCard.hideTimer);
+  }
+});
+document.addEventListener("mouseout", (event) => {
+  const from = event.target.closest?.("[data-profile-card], #profile-card");
+  if (from && !from.contains(event.relatedTarget)) profileCard.hideSoon();
+});
+document.addEventListener("click", (event) => {
+  const anchor = event.target.closest?.("[data-profile-card]");
+  if (anchor) {
+    clearTimeout(profileCard.showTimer);
+    profileCard.show(anchor);
+  } else if (!event.target.closest?.("#profile-card")) {
+    profileCard.hide();
+  } else if (event.target.closest("a, button")) {
+    profileCard.hide();
+  }
+});
+document.addEventListener("keydown", (event) => event.key === "Escape" && profileCard.hide());
+
+// The profile pane shares #thread-pane. Closing it empties the pane, and if a thread's URL
+// was showing, goes back to the conversation's.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("[data-close-pane]")) return;
+  document.getElementById("thread-pane").replaceChildren();
+  const path = location.pathname.replace(/messages\/\d+\/thread\/$/, "");
+  if (path !== location.pathname) history.pushState({}, "", path);
+});
+
 // Quick switcher -------------------------------------------------------------------------------
 // Ctrl+K (⌘K) opens the top bar's search. Enter jumps to the first match; arrows move.
 

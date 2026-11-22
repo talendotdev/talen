@@ -1,5 +1,6 @@
 import asyncio
 import secrets
+import zoneinfo
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError
@@ -20,6 +21,7 @@ from chat.live import Event, hub, sse_message
 from chat.models import GENERAL_CHANNEL, Conversation, ConversationMember, Message, Reaction
 from chat.services import create_channel, ensure_general, get_or_create_dm
 from tether.http import WorkspaceRequest
+from tether.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
 from workspaces.models import Member
 from workspaces.permissions import Action, can
@@ -239,12 +241,27 @@ async def sidebar_conversations(member: Member, kind: str) -> list[Conversation]
     return conversations
 
 
+async def remember_timezone(request: WorkspaceRequest) -> None:
+    """Store the browser's timezone (the tz cookie) on the member, for "local time" on their profile."""
+    name = request.COOKIES.get(TIMEZONE_COOKIE, "")
+    member = request.member
+    if member.is_agent or not name or name == member.timezone or len(name) > 64:
+        return
+    try:
+        zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return
+    member.timezone = name
+    await Member.objects.filter(pk=member.pk).aupdate(timezone=name)
+
+
 SIDEBAR_TAB_KEY = "sidebar_tab"
 SIDEBAR_TABS = ("home", "dms")
 
 
 async def shell_context(request: WorkspaceRequest, current: Conversation | None = None) -> dict:
     """Context for chat/shell.html: the rail, sidebar, workspace switcher and live connection."""
+    await remember_timezone(request)
     tab = await request.session.aget(SIDEBAR_TAB_KEY, "home")
     if current is not None and current.is_channel:
         tab = "home"  # The DMs tab only lists DMs; opening a channel goes back to Home.

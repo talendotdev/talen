@@ -95,3 +95,28 @@ def delete_workspace(*, actor: Member, workspace: Workspace) -> None:
     """Deletes every channel, DM, message and membership in it. Users themselves stay."""
     _check(actor, "workspace.delete")
     workspace.delete()
+
+
+@transaction.atomic
+def update_profile(member: Member, data: dict, fields) -> Member:
+    """Save a validated ProfileForm's `cleaned_data` for `member`."""
+    from workspaces.forms import field_key
+    from workspaces.models import ProfileValue
+
+    member.display_name = data["display_name"]
+    member.full_name = data["full_name"]
+    member.title = data["title"]
+    member.save(update_fields=["display_name", "full_name", "title"])
+    member.managers.set(
+        Member.objects.filter(workspace=member.workspace_id, pk__in=data["managers"], deactivated_at=None).exclude(pk=member.pk)
+    )
+    for field in fields:
+        value = data[field_key(field)]
+        if hasattr(value, "isoformat"):
+            value = value.isoformat()
+        value = (value or "").strip()
+        if value:
+            ProfileValue.objects.update_or_create(member=member, field=field, defaults={"value": value})
+        else:
+            ProfileValue.objects.filter(member=member, field=field).delete()
+    return member

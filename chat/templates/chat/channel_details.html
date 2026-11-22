@@ -112,12 +112,15 @@ removing people. `about_row`, `about_form` and `field_saved` edit one field in p
                     {% for m in members %}
                         <li data-filter-text="{{ m.display_name|lower }}" class="group/row flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-badge/50">
                             <c-avatar :member="m" ring="ring-app" />
-                            <span class="flex min-w-0 flex-1 items-center gap-2 text-[15px]">
-                                <span class="truncate font-bold text-fg-strong">{{ m.display_name }}</span>
-                                {% if m.is_agent %}<c-agent-badge />{% endif %}
-                                {% if m.pk == member.pk %}<span class="text-muted">(you)</span>{% endif %}
-                                {% if m.pk == channel.created_by_id %}<span class="text-[13px] text-muted">Channel creator</span>{% endif %}
-                            </span>
+                            <button type="button" class="min-w-0 flex-1 text-left" data-profile-card="{% url 'workspaces:profile_card' workspace.slug m.pk %}">
+                                <span class="flex items-center gap-2 text-[15px]">
+                                    <span class="truncate font-bold text-fg-strong">{{ m.display_name }}</span>
+                                    {% if m.is_agent %}<c-agent-badge />{% endif %}
+                                    {% if m.pk == member.pk %}<span class="text-muted">(you)</span>{% endif %}
+                                    {% if m.pk == channel.created_by_id %}<span class="text-[13px] text-muted">Channel creator</span>{% endif %}
+                                </span>
+                                {% if m.title %}<span class="block truncate text-[13px] text-muted">{{ m.title }}</span>{% endif %}
+                            </button>
                             {% if allowed.remove and m.pk != member.pk %}
                                 <button type="button"
                                     hx-post="{% url 'chat:channel_remove' workspace.slug channel.public_id %}" hx-vals='{"member": "{{ m.pk }}"}'

@@ -1,0 +1,35 @@
+{% comment %}Edit a profile (workspaces.profiles.profile_edit).{% endcomment %}
+<c-modal title="{% if profile.pk == member.pk %}Edit your profile{% else %}Edit {{ profile.display_name }}'s profile{% endif %}" size="lg">
+    {% partialdef form inline %}
+        <form hx-post="{% url 'workspaces:profile_edit' workspace.slug profile.pk %}" hx-target="this" hx-swap="outerHTML" class="space-y-5">
+            <c-form-errors :form="form" />
+            <c-field :field="form.display_name" />
+            <c-field :field="form.full_name" />
+            <c-field :field="form.title" />
+            {% for field in form.custom_fields %}<c-field :field="field" />{% endfor %}
+            <fieldset>
+                <legend class="text-[15px] font-bold text-fg-strong">Managers</legend>
+                <p class="text-[13px] text-muted">The people you report to. They'll show your profile under Direct reports.</p>
+                {% with chosen=form.manager_ids %}
+                    <div class="mt-2"><c-filter-input list="#manager-list" placeholder="Find a person or agent" /></div>
+                    <ul id="manager-list" class="mt-2 max-h-48 overflow-y-auto rounded-lg border border-line">
+                        {% for pk, name in form.candidates %}
+                            <li data-filter-text="{{ name|lower }}">
+                                <label class="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-[15px] hover:bg-hover">
+                                    <input type="checkbox" name="managers" value="{{ pk }}" {% if pk|stringformat:"s" in chosen %}checked{% endif %} class="size-4 accent-link">
+                                    {{ name }}
+                                </label>
+                            </li>
+                        {% empty %}
+                            <li class="px-3 py-2 text-[13px] text-muted">There's nobody else in this workspace yet.</li>
+                        {% endfor %}
+                    </ul>
+                {% endwith %}
+            </fieldset>
+            <div class="flex justify-end gap-3">
+                <c-button type="button" variant="secondary" onclick="this.closest('dialog').close()">Cancel</c-button>
+                <c-button type="submit">Save changes</c-button>
+            </div>
+        </form>
+    {% endpartialdef %}
+</c-modal>

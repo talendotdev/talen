@@ -28,3 +28,8 @@ _md.add_render_rule("link_open", _link_open)
 
 def render(text: str) -> str:
     return _md.render(text).strip()
+
+
+def render_inline(text: str) -> str:
+    """One line of Markdown (no paragraphs or blocks), for profile fields."""
+    return _md.renderInline(text).strip()
