@@ -12,9 +12,16 @@
         </c-theme-option>
     </fieldset>
 
-    <h3 class="mt-8 text-[15px] font-bold text-fg-strong">Desktop notifications</h3>
-    <p class="mt-1 text-[13px] text-muted">For DMs, mentions and replies to your threads, while Tether isn't the window in front. Each channel's bell menu changes what it notifies you about.</p>
-    <div class="mt-3" data-notification-settings>
+    <h3 class="mt-8 text-[15px] font-bold text-fg-strong">Notifications</h3>
+    <p class="mt-1 text-[13px] text-muted">For DMs, mentions and replies to your threads. Each channel's bell menu changes what it notifies you about.</p>
+    <div class="mt-3 space-y-3" data-notification-settings>
+        <div class="flex items-center gap-3">
+            <label class="flex flex-1 cursor-pointer items-center gap-3 text-[15px] text-fg-strong">
+                <input type="checkbox" data-sound-toggle class="size-4 accent-link"> Play a sound
+            </label>
+            <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-sound-test>Play</c-button>
+        </div>
+        <p class="text-[13px] text-muted">Desktop notifications appear while Tether isn't the window in front.</p>
         <div data-notify-state="default" hidden><c-button type="button" variant="secondary" data-notify-request>Allow notifications</c-button></div>
         <label data-notify-state="granted" hidden class="flex cursor-pointer items-center gap-3 text-[15px] text-fg-strong">
             <input type="checkbox" data-notify-toggle class="size-4 accent-link"> Show desktop notifications on this device

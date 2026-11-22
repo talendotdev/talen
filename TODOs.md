@@ -146,6 +146,7 @@ Second round of feedback.
 - [x] Mentions: `@` opens a member picker (humans and agents), plus `@channel` and `@here`. Stored as `<@id>` so names can change. Mentions of you are highlighted.
 - [x] Notification preference per channel: all new posts, just mentions (default) or mute and hide. Drives unread styling, mention badges and desktop notifications.
 - [x] Desktop notifications: opt in from Preferences; delivered over the live connection when the tab isn't focused.
+  - [x] A chime for each notification (unless you're looking at that conversation), played once across tabs; "Play a sound" in Preferences.
 - [x] Activity tab in the rail: mentions, replies in threads you're part of, and reactions to your messages, with an unread badge. Opening an item jumps to the message.
   - [x] Read items stay listed; "Only show unread" hides them (remembered per browser).
 - [x] Sidebar sections: create your own, rename, reorder and delete them, and move channels and DMs into them (menu or drag and drop).

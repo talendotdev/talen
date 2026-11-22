@@ -627,14 +627,64 @@ htmx.onLoad((root) => {
   target.classList.add("highlight-flash");
 });
 
-// Desktop notifications ------------------------------------------------------------------------
-// The live stream sends `notify` events (chat.notify.notification_for) as JSON. Show them when
-// the page isn't in front, if the browser allows it and Preferences hasn't turned them off.
+// Notifications --------------------------------------------------------------------------------
+// The live stream sends `notify` events (chat.notify.notification_for) as JSON. Each plays a
+// chime, unless you're looking at that conversation, and shows a desktop notification while the
+// page isn't in front (if the browser allows it). Both can be turned off in Preferences.
+
+// The chime is synthesized, so there's no sound file: two soft sine notes. Browsers only allow
+// audio after the person has interacted with the page, so the AudioContext starts on the first
+// click or key press and stays running in the background.
+const chime = {
+  context: null,
+
+  unlock() {
+    if (!window.AudioContext) return;
+    this.context ??= new AudioContext();
+    if (this.context.state === "suspended") this.context.resume();
+  },
+
+  play() {
+    if (!this.context || this.context.state !== "running") return;
+    const now = this.context.currentTime;
+    for (const [frequency, start] of [[880, 0], [1318.5, 0.11]]) {
+      const oscillator = this.context.createOscillator();
+      const gain = this.context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, now + start);
+      gain.gain.linearRampToValueAtTime(0.18, now + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + 0.45);
+      oscillator.connect(gain).connect(this.context.destination);
+      oscillator.start(now + start);
+      oscillator.stop(now + start + 0.5);
+    }
+  },
+
+  // Every connected tab gets the same event; only the first to take this lock plays it.
+  playOnce(tag) {
+    // A tab that can't play (no click yet) leaves the lock for one that can.
+    if (!this.context || this.context.state !== "running") return;
+    if (!navigator.locks) return this.play();
+    navigator.locks.request(`tether-chime-${tag}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
+      this.play();
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    });
+  },
+};
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => chime.unlock(), { capture: true });
 
 function showNotification(note) {
+  const focused = document.visibilityState === "visible" && document.hasFocus();
+  const conversation = (url) => new URL(url, location.href).pathname.split("/").slice(0, 4).join("/");
+  const looking = focused && conversation(note.url) === conversation(location.href);
+  const sound = store.get("notification-sound", true);
+  if (sound && !looking) chime.playOnce(note.tag);
   if (!("Notification" in window) || Notification.permission !== "granted" || !store.get("notifications", true)) return;
-  if (document.visibilityState === "visible" && document.hasFocus()) return;
-  const notification = new Notification(note.title, { body: note.body, tag: note.tag });
+  if (focused) return;
+  // silent: the chime already played; don't add the system's sound on top.
+  const notification = new Notification(note.title, { body: note.body, tag: note.tag, silent: sound });
   notification.onclick = () => {
     window.focus();
     location.href = note.url;
@@ -650,6 +700,8 @@ function syncNotificationSettings(root = document) {
   for (const part of box.querySelectorAll("[data-notify-state]")) part.hidden = part.dataset.notifyState !== state;
   const toggle = box.querySelector("input[data-notify-toggle]");
   if (toggle) toggle.checked = store.get("notifications", true);
+  const sound = box.querySelector("input[data-sound-toggle]");
+  if (sound) sound.checked = store.get("notification-sound", true);
 }
 htmx.onLoad(syncNotificationSettings);
 document.addEventListener("click", async (event) => {
@@ -660,6 +712,13 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("change", (event) => {
   const toggle = event.target.closest?.("input[data-notify-toggle]");
   if (toggle) store.set("notifications", toggle.checked);
+  const sound = event.target.closest?.("input[data-sound-toggle]");
+  if (sound) store.set("notification-sound", sound.checked);
+});
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("[data-sound-test]")) return;
+  chime.unlock();
+  chime.play();
 });
 
 // Live updates ---------------------------------------------------------------------------------
