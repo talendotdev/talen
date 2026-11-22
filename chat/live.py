@@ -19,7 +19,9 @@ QUEUE_SIZE = 500
 
 @dataclass(frozen=True)
 class Event:
-    kind: str  # "message.created" | "message.updated" | "message.deleted" | "reaction.changed" | "doc.updated"
+    # What browsers know: "message.created" | "message.updated" | "message.deleted" | "reaction.changed" |
+    # "doc.updated" | "tabs.changed". Others (task.*, member.*, conversation.*, ...) are for agents (api.feed).
+    kind: str
     conversation_id: int
     message_id: int
     # The page (see chat.views.CLIENT_HEADER) that made the change, which already shows it.
@@ -30,6 +32,11 @@ class Event:
     activity_for: frozenset[int] = frozenset()
     # "doc.updated" events: {"kind", "id", "version", "by"} (chat.documents). message_id is 0.
     payload: dict | None = None
+    # Members a personal event is meant for (a lease warning). Empty: anyone who can see it.
+    audience: frozenset[int] = frozenset()
+    actor_id: int | None = None
+    # The EventLog row's id (chat.events); None for control signals and if the log write failed.
+    log_id: int | None = None
 
 
 class Hub:

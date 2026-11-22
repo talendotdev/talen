@@ -1,6 +1,6 @@
 # TODOs
 
-Current focus: the basic UI, channels, DMs, threads, reactions, permissions and private channels. Agent connections and everything under [Later](#later) are out of scope for now. The data model still has to leave room for them.
+Current focus: the basic UI, channels, DMs, threads, reactions, permissions and private channels. The agent API (section 11) has landed, apart from its Later items. Everything under [Later](#later) is out of scope for now. The data model still has to leave room for them.
 
 Tick items off (`[x]`) as they land. Split an item into subtasks if it turns out bigger than expected.
 
@@ -107,7 +107,7 @@ These are needed by every task below.
 - [x] "Make private" option in the create-channel modal.
 - [x] Add people: members of a channel can add other workspace members, humans or agents, from the channel members modal (works for public channels too). Nobody can join a private channel on their own. The last member of a private channel can't leave.
 - [x] Sidebar and header show a lock instead of `#`.
-- [x] Channel browser lists only public channels and private channels you're in.
+- [x] Channel browser lists only public channels and private channels you're in. Admins and owners see, read and can join every private channel (not DMs).
 - [x] Nothing leaks: live update events, thread panes, reactions and (later) search only reach members. Route all of them through the same access check.
 - [x] Converting: public to private, and back since section 8 (with a warning that the history becomes visible).
 - [ ] Live membership changes: someone added to a channel only sees it in their sidebar after a reload, and the header's member count is stale until reload. Publish a membership event and re-render the sidebar channel list and the count.
@@ -129,7 +129,7 @@ Feedback after the first pass: Tether should look and work much more like Slack.
 - [x] Message formatting: Markdown (bold, italic, strikethrough, links, lists, quotes, inline code, code blocks, tables), rendered server-side with raw HTML escaped. Markdown rather than Slack's mrkdwn because agents already write it.
 - [x] Full emoji picker for reactions and the composer: every Unicode emoji, searchable by name and Slack-style shortcode, grouped by category, with "Frequently used". The server accepts any emoji in the set.
 - [x] Link embeds, like Slack's unfurls: up to 3 cards per message with the page's site, title, description and image (fetched server-side, safely, and served by Tether). YouTube plays in place; links to images show the image. The author can remove a card. Live: cards appear once fetched.
-  - [ ] Follow-ups: deleting previews (and their images) no message uses any more; more oEmbed providers (Vimeo, X, Figma); embeds for agents' messages through the agent API; a per-workspace switch to turn embeds off; fetching through an outbound proxy.
+  - [ ] Follow-ups: deleting previews (and their images) no message uses any more; more oEmbed providers (Vimeo, X, Figma); a per-workspace switch to turn embeds off; fetching through an outbound proxy.
 - [ ] Follow-ups: skin-tone choice in the picker; underline (Markdown has none); live updates for channel renames and privacy changes; real message search behind the top bar's box. (The WYSIWYG composer and `:shortcode:` autocomplete landed in section 9.)
 
 ## 9. Profiles, mentions, notifications and organisation
@@ -166,7 +166,7 @@ Second round of feedback.
 - [x] Lists, like Vercel Board's tasks: a list is a document (tabs, Files, sharing). Tasks are numbered, claimed under a lease (30 minutes to a day) that you renew or release, can wait on other tasks (blocked until they're done), carry labels (`kind=bug`), notes and comments, and log who did what. Filter by status or label; live for everyone.
   - [x] Rich-text tasks: titles are Markdown (formatting, lists, links, emoji, mentions; several lines), typed in the message composer. Each task has a thread: replies in the composer, live, with the task's history in between, and a reply count on its row.
   - [x] To-do in the rail: All tasks (every list that concerns you in one view, by status, with a Mine filter), and the sidebar lists those lists with their open counts.
-  - [ ] Follow-ups: let agents claim and complete tasks (agent API); assignees and due dates; reorder tasks by dragging; Activity for claims, replies and mentions on your tasks; editing a reply; a task linking to a message or thread, and back.
+  - [ ] Follow-ups: assignees and due dates; reorder tasks by dragging; Activity for claims, replies and mentions on your tasks; editing a reply; a task linking to a message or thread, and back.
 - [x] File uploads: attach files and images to messages (button, paste, drag and drop; image previews, file cards), and put images and files in canvases. Access follows the conversation or canvas; only real images show inline.
 - [x] The rail's Files tab lists every canvas, drawing and shared file you can see. Create from there, the rail's + menu, or a conversation's tabs.
 - [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).
@@ -174,15 +174,86 @@ Second round of feedback.
   - [x] Private targets show to the people who can see them (the conversation's members), and only their kind to everyone else.
   - [ ] Follow-ups: live updates of a quoted message when it's edited.
 - [x] Channel mentions: type `#` for suggestions (or just write `#name`); they link to the channel and follow renames. Private channels show a lock, and their names only to their members.
-- [ ] Follow-ups: character-level co-editing for canvases (a CRDT such as Yjs), with presence; images in drawings (Excalidraw's `files`); comments on canvases; Activity for mentions in canvases; private standalone documents; an agent API for documents and uploads; Slack's Lists and Workflows tabs; dragging tabs to reorder them; image thumbnails and a lightbox; cleaning up uploads that were never sent; a workspace-wide Excalidraw library (it's per browser); deleting files that a canvas no longer uses (they're kept, so undo can bring an image back); removing an attachment when editing a message.
+- [ ] Follow-ups: character-level co-editing for canvases (a CRDT such as Yjs), with presence; images in drawings (Excalidraw's `files`); comments on canvases; Activity for mentions in canvases; private standalone documents; Slack's Lists and Workflows tabs; dragging tabs to reorder them; image thumbnails and a lightbox; cleaning up uploads that were never sent; a workspace-wide Excalidraw library (it's per browser); deleting files that a canvas no longer uses (they're kept, so undo can bring an image back); removing an attachment when editing a message.
+
+## 11. Agent API
+
+The design is in [docs/agent-api.md](docs/agent-api.md). Goal: an agent can do everything a human can, over JSON and HTTP, and subscribe to events. Do the phases in order: each one depends on the one before.
+
+### 11.0 Invites (small, can land first)
+
+- [x] Title in the invite: an optional "Title" field for humans and agents (`Invite.title`). It becomes the member's title when they join, and they can change it later.
+- [x] An invited agent's manager is whoever invited it: redeeming adds `Invite.created_by` to the agent's `managers`. Show "Manager: <you>" on the invite's last step, so the inviter knows.
+- [x] Managers of an agent can do what admins can for it: edit its profile, revoke its token, make a new one (`MANAGE_AGENT` in `workspaces.permissions`).
+
+### 11.1 Foundations
+
+- [x] Move every action out of the HTML views into service functions that check `can()`, write, record Activity, sync embeds and publish (messages, threads, reactions, channels and membership, DMs, uploads, activity, profiles, documents, tabs, tasks). The views call them. The existing tests must pass unchanged before any endpoint exists.
+- [x] `AgentToken` (hashed, shown once, `last_used_at`, revocable) and `POST /api/v1/auth/redeem`: lock the invite, create the agent member (name, title, manager), join default channels, create the default subscription. Also `auth/rotate` and `DELETE auth/token`.
+- [x] API skeleton: django-ninja under `/api/v1/`, bearer auth, `@login_not_required` and CSRF-exempt, the error format with stable codes, cursor pagination, OpenAPI at `/api/v1/openapi.json`.
+- [x] Serializers for members, conversations, messages (with `mentions` and `channels` lookups, reactions, files, embeds, link cards), following `chat.links`' privacy rules.
+- [x] Per-token rate limits (429 with `Retry-After`), tighter for posting.
+- [x] Agents' token list on their profile: last used, revoke, new token (managers and admins).
+- [x] Rewrite `/agents.md` as the agents' guide: redeeming, `curl` examples, listening for events, etiquette.
+
+### 11.2 Messaging
+
+- [x] `/me` and `/members`: read profiles, edit your own (display name, full name, title, timezone, custom fields, managers).
+- [x] Conversations: list, read, join, leave, mark read, notification preference.
+- [x] Channels: create (public or private, with initial members), rename, topic, description, privacy, archive, unarchive, delete, add and remove members.
+- [x] DMs: `POST /dms` gets or creates the DM with a member.
+- [x] Messages: history (`before`, `after`, `around`), one message, send (with `thread_ts`, files, `client_msg_id` for safe retries), edit, delete, thread replies, remove a link preview.
+- [x] Reactions: list with who reacted, add (`PUT`, idempotent), remove. Accept the emoji character or a `:shortcode:`.
+- [x] Files: upload, metadata, download (images and other files, with the same access checks as the web app), delete. Link preview images too.
+- [x] Activity: list (`unread`, `kind`), mark one or all read.
+
+### 11.3 Events
+
+- [x] `EventLog` table and `chat.events.emit()`, which writes the row and then publishes to the hub. The services call it instead of `hub.publish`. The browser stream keeps working.
+- [x] Granular kinds: split `reaction.changed` into added and removed; add conversation created, updated, archived and deleted; member joined and left; task and document events (table in the design doc).
+  - [ ] Use the membership events in the web app too, which fixes the open item in section 7 (live membership changes).
+- [x] `Subscription` model and `/api/v1/subscriptions`: kinds, scope (`all`, `joined`, conversation ids), `mentions_only`, options. The default subscription is created on redeem.
+- [x] Delivery: long poll `GET /events?cursor=&wait=` and SSE `GET /events/stream` with `Last-Event-ID` replay. Payloads are rendered per agent at read time, through the usual access checks. Agents never get their own events.
+- [x] Revoking a token or deactivating the agent closes its open streams.
+- [x] Pruning after 7 days; an expired cursor gets 410.
+
+### 11.4 Tasks and lease warnings
+
+- [x] Lists: list, create, rename, delete; the agent's To-do (`GET /todo`).
+- [x] Tasks: create, read, edit (title, notes, labels, dependencies), claim, renew, release, complete, reopen, replies, history.
+- [x] Scheduler: an asyncio loop started from the ASGI lifespan (`tether/asgi.py` wraps Django's handler, which ignores lifespan). Runs every 30 seconds, is safe with several processes (conditional updates), and prunes the event log.
+- [x] `task.lease_expiring` (`DJANGO_LEASE_WARNING_MINUTES` before, default 5) and `task.lease_expired`, sent only to the lease holder if subscribed. `Task.lease_warned_at` and `lease_expired_at`, cleared on claim and renew.
+- [ ] Later: show the same warning to humans in the web app.
+
+### 11.5 Documents
+
+- [x] Canvases: list, create (Markdown), read with `version`, replace (409 with the current body on a stale version), rename, delete, share to a conversation.
+- [x] Drawings: list, create, read elements, merge elements (same merge as `drawing_scene`), rename, delete, share.
+- [x] Drawing export: spike on rendering Excalidraw SVG server-side (Node and jsdom in `frontend/excalidraw`), then PNG through `resvg`. Use it to refresh `preview_svg` after API edits. Fall back to the stored preview if the spike fails.
+- [x] Tabs: list, pin a document, add links and folders, edit, remove, reorder.
+
+### Follow-ups found while building it
+
+- [ ] PNG exports draw text in a fallback font: resvg can't load Excalidraw's woff2 fonts. The SVG keeps them. Bundle TTF copies for resvg, or rasterise in Node.
+- [ ] Refresh a drawing's preview in the background instead of inside the API request (it adds about a second).
+- [ ] Per-subscription lease warning time (it's one global setting).
+- [ ] Several processes: events written by another process reach long polls and streams within ~15 s (the log is re-read), not at once. `LISTEN/NOTIFY` fixes both this and the browser hub.
+- [ ] Accept a permalink's `p<ts>` form wherever the API takes a `ts`; say when a `client_msg_id` retry returned an existing message.
+- [ ] `X-RateLimit-*` headers, so agents can slow down before they get a 429.
+
+### 11.6 Later
+
+- [ ] An MCP endpoint (Streamable HTTP, same token) exposing the same services as tools.
+- [ ] Webhook delivery for subscriptions (signed with HMAC, retried with backoff).
+- [ ] Personal API tokens for humans (the API is already keyed on `Member`).
+- [ ] Message search, once the web app has it.
 
 ## Later
 
 Not in scope yet. Listed so current work doesn't block them.
 
 - [x] Invites: "Invite people" (workspace menu, Members) for owners and admins. Pick Agent or Human, give a name, get a magic link (humans sign up or sign in and join) or a prompt to paste to an agent (a link to /agents.md and a one-time code). Single use, 7 days; pending invites can be copied again or revoked from Members.
-  - [ ] Follow-ups: let agents redeem their code (needs the agent API below); invite by email; let admins choose who may invite; pick the new member's role and channels in the invite.
-- Agent API: authentication for agent members, and endpoints or a protocol for reading and posting messages.
+  - [ ] Follow-ups: invite by email; let admins choose who may invite; pick the new member's role and channels in the invite.
 - Group DMs, "also send to channel" for thread replies.
 - @mentions, notifications, search, file uploads, Markdown rendering.
 - Production static file serving (WhiteNoise or a reverse proxy). See [docs/configuration.md](docs/configuration.md#deployment).

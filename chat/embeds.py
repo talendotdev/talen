@@ -41,7 +41,6 @@ from django.core.files.base import ContentFile
 from django.http import (
     Http404,
     HttpResponse,
-    HttpResponseForbidden,
     StreamingHttpResponse,
 )
 from django.utils import timezone
@@ -49,12 +48,13 @@ from django.views.decorators.http import require_POST
 
 from chat.access import can_read, is_participant
 from chat.links import is_own_host
-from chat.live import Event, hub
+from chat.events import emit
 from chat.markdown import link_urls
 from chat.models import Conversation, Embed, LinkPreview, Message
+from chat.services.errors import NotFound, ServiceError, as_response
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
-from workspaces.permissions import Action, can
+from workspaces.models import Member
 
 logger = logging.getLogger(__name__)
 
@@ -179,12 +179,13 @@ async def run(preview_id: int, key: str) -> None:
     except Exception:
         logger.exception("Link preview %s failed", preview_id)
     finally:
-        # No await from here on, so a message that starts waiting now is either notified below
-        # or starts a fetch of its own.
+        # The pops don't await, so a message that starts waiting afterwards either is notified
+        # below or starts a fetch of its own. The announcements (log writes) come after.
         _running.pop(key, None)
-        for workspace_id, conversation_id, message_id, parent_id in _waiting.pop(key, ()):
+        waiting = _waiting.pop(key, ())
+        for workspace_id, conversation_id, message_id, parent_id in waiting:
             # No origin: the sender's page shows the card too.
-            hub.publish(workspace_id, Event("message.updated", conversation_id, message_id, parent_id=parent_id))
+            await emit(workspace_id, "message.updated", conversation_id=conversation_id, message_id=message_id, parent_id=parent_id)
 
 
 async def refresh(preview_id: int) -> LinkPreview:
@@ -484,17 +485,26 @@ def _shrink(data: bytes) -> tuple[bytes, str, int, int] | None:
 # Views -----------------------------------------------------------------------------------------
 
 
-async def get_embed(request: WorkspaceRequest, embed_id: int) -> Embed:
+async def get_embed(member: Member, embed_id: int) -> Embed:
+    """An embed under a message the member can read, or NotFound."""
     embed = await Embed.objects.select_related("preview", "message__conversation__workspace", "message__author").filter(pk=embed_id).afirst()
-    if embed is None or not await can_read(request.member, embed.message.conversation):
-        raise Http404
+    if embed is None or not await can_read(member, embed.message.conversation):
+        raise NotFound("No such preview.")
     return embed
 
 
 @workspace_view
 async def embed_image(request: WorkspaceRequest, embed_id: int) -> HttpResponse:
     """A preview's image, to whoever can read the message it's under."""
-    embed = await get_embed(request, embed_id)
+    try:
+        embed = await get_embed(request.member, embed_id)
+    except NotFound:
+        raise Http404 from None
+    return await embed_image_response(embed)
+
+
+async def embed_image_response(embed: Embed) -> StreamingHttpResponse:
+    """The preview's stored image, streamed (Http404 if it has none). Shared by the web app and the agent API."""
     image = embed.preview.image
     if not image:
         raise Http404
@@ -520,16 +530,15 @@ async def embed_image(request: WorkspaceRequest, embed_id: int) -> HttpResponse:
 @workspace_view
 async def embed_remove(request: WorkspaceRequest, embed_id: int) -> HttpResponse:
     """The author removes a card from their message. Replies with the message."""
-    from chat.views import decorate_one, publish, render_message
+    from chat.services.messages import remove_embed
+    from chat.views import CLIENT_HEADER, decorate_one, render_message
 
-    embed = await get_embed(request, embed_id)
-    message, conversation = embed.message, embed.message.conversation
-    if not can(request.member, Action.EDIT_MESSAGE, message) or conversation.archived_at:
-        return HttpResponseForbidden("Only the author can remove a preview.")
-    await Embed.objects.filter(pk=embed.pk).aupdate(dismissed=True)
-    message = await Message.objects.select_related("author", "parent").aget(pk=message.pk)
-    message.conversation = conversation
-    publish(request, "message.updated", message)
+    try:
+        embed = await get_embed(request.member, embed_id)
+        message = await remove_embed(actor=request.member, embed=embed, origin=request.headers.get(CLIENT_HEADER))
+    except ServiceError as error:
+        return as_response(error)
+    conversation = message.conversation
     await decorate_one(message)
     conversation.is_member = await is_participant(request.member, conversation)
     return render_message(request, message, conversation, request.member)

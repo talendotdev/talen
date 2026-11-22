@@ -13,77 +13,51 @@ Access follows the list (chat.documents): whoever can edit it can do all of the 
 see it. Each change publishes the list's `doc.updated`, and open pages re-fetch it (tasks.js).
 """
 
-from datetime import timedelta
-
-from django.db import IntegrityError
-from django.db.models import Max, Prefetch
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import render
 from django.urls import reverse
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from chat.documents import load_document, page_context, publish
+from chat.documents import load_document, origin_of, page_context
 from chat.markdown import render as render_markdown
 from chat.models import Task, TaskEvent
+from chat.services import tasks as service
+from chat.services.errors import ServiceError, as_response
+from chat.services.tasks import (  # noqa: F401  (re-exported: other modules import these from here)
+    DEFAULT_LEASE,
+    LEASES,
+    MAX_LABELS,
+    MAX_SHOWN,
+    MAX_TASKS,
+    MAX_TITLE,
+    ORDER,
+    clean_label,
+    clean_title,
+    decorate,
+    lease_label,
+    load_tasks,
+    visible,
+    waiting_on,
+    with_people,
+    with_replies,
+)
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 
-LEASES = [(30, "30 minutes"), (60, "1 hour"), (240, "4 hours"), (1440, "1 day")]
-DEFAULT_LEASE = 60
-MAX_LABELS = 12
-MAX_TASKS = 1000
-MAX_TITLE = 2000
-MAX_SHOWN = 2000  # Tasks one page loads (All tasks gathers several lists).
+
+async def get_task(task_list, number: int) -> Task:
+    try:
+        return await service.get_task(task_list, number)
+    except ServiceError as error:
+        raise Http404 from error
+
+
 # Tells the page to re-fetch its tasks with its current filters (tasks.js), as a live update does.
 TRIGGER = "tether:tasks-changed"
 FILTERS = [("all", "All"), ("ready", "Ready"), ("claimed", "In progress"), ("blocked", "Blocked"), ("done", "Done")]
-# How the list groups tasks, top to bottom.
-ORDER = [Task.Status.CLAIMED, Task.Status.READY, Task.Status.BLOCKED, Task.Status.DONE]
-
-
-def lease_label(minutes: int) -> str:
-    return dict(LEASES).get(minutes, f"{minutes} minutes")
-
-
-def clean_title(text: str) -> str:
-    """A title as typed: Markdown, lines kept, trailing spaces and runs of blank lines trimmed."""
-    import re
-
-    text = re.sub(r"[ \t]+$", "", text.replace("\r\n", "\n"), flags=re.M)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_TITLE]
-
-
-def clean_label(text: str) -> str:
-    return " ".join(text.split())[:40].strip(" ,")
 
 
 # Loading -------------------------------------------------------------------------------------
-
-
-def with_people(qs):
-    return qs.select_related("claimed_by", "done_by", "created_by")
-
-
-async def load_tasks(*task_lists) -> list[Task]:
-    """
-    The lists' tasks with their dependencies, each with `status` and `blockers` set, and
-    `task_list` (one of those given, so its `can_edit` comes along: rows use it).
-    """
-    by_id = {tl.pk: tl for tl in task_lists}
-    deps = Prefetch("depends_on", queryset=Task.objects.only("id", "number", "title", "done_at"), to_attr="deps")
-    tasks = [t async for t in with_replies(with_people(Task.objects.filter(task_list_id__in=by_id))).prefetch_related(deps)[:MAX_SHOWN]]
-    for t in tasks:
-        t.task_list = by_id[t.task_list_id]
-        decorate(t)
-    return tasks
-
-
-def with_replies(qs):
-    """With `reply_count`: the comments in each task's thread."""
-    from django.db.models import Count, Q
-
-    return qs.annotate(reply_count=Count("events", filter=Q(events__kind=TaskEvent.Kind.COMMENTED)))
 
 
 async def render_texts(viewer, tasks=(), events=()) -> None:
@@ -116,48 +90,6 @@ async def render_texts(viewer, tasks=(), events=()) -> None:
         t.title_text = plain(t.title, members, channels, here(t))
     for e in comments:
         e.html = render_markdown(e.body, members=members, viewer_id=viewer.pk, card_url=card, channels=channels, here=here(e))
-
-
-def decorate(task: Task) -> Task:
-    task.blockers = [d for d in getattr(task, "deps", []) if d.done_at is None]
-    if task.done_at:
-        task.status = Task.Status.DONE
-    elif task.is_claimed:
-        task.status = Task.Status.CLAIMED
-    elif task.blockers:
-        task.status = Task.Status.BLOCKED
-    else:
-        task.status = Task.Status.READY
-    task.status_label = Task.Status(task.status).label
-    return task
-
-
-async def get_task(task_list, number: int) -> Task:
-    deps = Prefetch("depends_on", queryset=with_people(Task.objects.all()), to_attr="deps")
-    task = await with_people(task_list.tasks.filter(number=number)).prefetch_related(deps).afirst()
-    if task is None:
-        raise Http404
-    for d in task.deps:
-        decorate(d)
-    return decorate(task)
-
-
-def visible(tasks: list[Task], show: str, label: str, member) -> list[Task]:
-    """Filtered by `show` (a status, "all", or "mine": claimed by `member`) and `label`, grouped by status."""
-
-    def shown(t: Task) -> bool:
-        if show == "mine":
-            return t.status == Task.Status.CLAIMED and t.claimed_by_id == member.pk
-        return show == "all" or t.status == show
-
-    order = {}  # Lists in the order given (the workspace's first, on All tasks).
-    for t in tasks:
-        order.setdefault(t.task_list_id, len(order))
-    picked = [t for t in tasks if shown(t) and (not label or label in t.labels)]
-    return sorted(
-        picked,
-        key=lambda t: (ORDER.index(t.status), -t.done_at.timestamp() if t.done_at else 0, order[t.task_list_id], t.number),
-    )
 
 
 def list_url(task_list) -> str:
@@ -213,17 +145,6 @@ async def pane_context(request: WorkspaceRequest, task_list, task: Task) -> dict
     }
 
 
-async def waiting_on(task: Task) -> set[int]:
-    """Ids of the tasks that depend on `task`, directly or through others."""
-    found: set[int] = set()
-    frontier = {task.pk}
-    while frontier:
-        nxt = {pk async for pk in Task.depends_on.through.objects.filter(to_task_id__in=frontier).values_list("from_task_id", flat=True)}
-        frontier = nxt - found
-        found |= nxt
-    return found
-
-
 # Pages ---------------------------------------------------------------------------------------
 
 
@@ -256,46 +177,20 @@ async def task_view(request: WorkspaceRequest, doc_id: str, number: int) -> Http
 # Changes -------------------------------------------------------------------------------------
 
 
-def forbidden() -> HttpResponse:
-    return HttpResponseForbidden("You can't change this list.")
-
-
-async def changed(request: WorkspaceRequest, task_list) -> None:
-    """Bump the list's version, so open pages know to re-fetch, and tell them."""
-    from chat.models import TaskList
-
-    task_list.version += 1
-    await TaskList.objects.filter(pk=task_list.pk).aupdate(version=task_list.version, updated_by=request.member, updated_at=timezone.now())
-    publish(request, task_list)
-
-
-async def log(task: Task, request: WorkspaceRequest, kind: str, body: str = "") -> None:
-    await TaskEvent.objects.acreate(task=task, actor=request.member, kind=kind, body=body)
-
-
 @require_POST
 @workspace_view
 async def task_new(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     """POST `body` (the composer's Markdown) or `title`: add a task to the end of the list."""
     task_list = await load_document(request, "list", doc_id)
-    if not task_list.can_edit:
-        return forbidden()
-    title = clean_title(request.POST.get("body") or request.POST.get("title", ""))
-    if not title:
-        return HttpResponseBadRequest("Give the task a title.")
-    if await task_list.tasks.acount() >= MAX_TASKS:
-        return HttpResponseBadRequest(f"A list can have up to {MAX_TASKS} tasks.")
-    for _attempt in range(3):
-        top = (await task_list.tasks.aaggregate(top=Max("number")))["top"] or 0
-        try:
-            task = await Task.objects.acreate(task_list=task_list, number=top + 1, title=title, created_by=request.member)
-            break
-        except IntegrityError:  # Someone else took that number in the meantime.
-            continue
-    else:
-        return HttpResponse("Too many tasks added at once; try again.", status=409)
-    await log(task, request, TaskEvent.Kind.CREATED)
-    await changed(request, task_list)
+    try:
+        await service.create_task(
+            actor=request.member,
+            task_list=task_list,
+            title=request.POST.get("body") or request.POST.get("title", ""),
+            origin=origin_of(request),
+        )
+    except ServiceError as error:
+        return as_response(error)
     return triggered(HttpResponse())
 
 
@@ -311,113 +206,34 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
     Replies with the task's pane (`from=list`: nothing), and has the page re-fetch its tasks.
     """
     task_list = await load_document(request, "list", doc_id)
-    if not task_list.can_edit:
-        return forbidden()
-    task = await get_task(task_list, number)
-    action = request.POST.get("action")
-    now = timezone.now()
-    me = request.member
-
-    def minutes() -> int:
-        try:
-            value = int(request.POST.get("minutes", DEFAULT_LEASE))
-        except ValueError:
-            value = DEFAULT_LEASE
-        return value if value in dict(LEASES) else DEFAULT_LEASE
-
-    if action == "claim":
-        if task.status == Task.Status.DONE:
-            return HttpResponseBadRequest("It's done. Reopen it first.")
-        if task.status == Task.Status.BLOCKED:
-            return HttpResponseBadRequest("It's waiting on other tasks.")
-        if task.is_claimed and task.claimed_by_id != me.pk:
-            return HttpResponse(f"{task.claimed_by.display_name} has claimed it.", status=409)
-        lease = minutes()
-        # Only claim if nobody else holds a live lease, even if they claimed since we looked.
-        claimed = await Task.objects.filter(pk=task.pk, done_at=None).exclude(lease_until__gt=now, claimed_by__isnull=False).aupdate(
-            claimed_by=me, lease_until=now + timedelta(minutes=lease)
-        ) or await Task.objects.filter(pk=task.pk, claimed_by=me).aupdate(lease_until=now + timedelta(minutes=lease))
-        if not claimed:
-            return HttpResponse("Someone else claimed it first.", status=409)
-        await log(task, request, TaskEvent.Kind.CLAIMED, f"for {lease_label(lease)}")
-    elif action in ("renew", "release"):
-        if not (task.is_claimed and task.claimed_by_id == me.pk):
-            return HttpResponseBadRequest("Only whoever holds the claim can do that.")
-        if action == "renew":
-            lease = minutes()
-            await Task.objects.filter(pk=task.pk).aupdate(lease_until=now + timedelta(minutes=lease))
-            await log(task, request, TaskEvent.Kind.RENEWED, f"for {lease_label(lease)}")
+    action, post = request.POST.get("action"), request.POST
+    call = {"actor": request.member, "task_list": task_list, "number": number, "origin": origin_of(request)}
+    try:
+        if action in ("claim", "renew"):
+            task = await (service.claim_task if action == "claim" else service.renew_task)(**call, minutes=post.get("minutes", service.DEFAULT_LEASE))
+        elif action in ("release", "complete", "reopen"):
+            task = await {"release": service.release_task, "complete": service.complete_task, "reopen": service.reopen_task}[action](**call)
+        elif action == "edit":
+            title = service.clean_title(post["title"]) if "title" in post else None
+            task = await service.edit_task(**call, title=title or None, notes=post.get("notes"))
+        elif action in ("label", "unlabel"):
+            task = await (service.add_label if action == "label" else service.remove_label)(**call, label=post.get("label", ""))
+        elif action in ("depend", "undepend"):
+            task = await (service.add_dependency if action == "depend" else service.remove_dependency)(**call, on=post.get("on", ""))
+        elif action == "uncomment":
+            await service.delete_reply(**call, event_id=post.get("event"))
+            task = await get_task(task_list, number)
+        elif action == "delete":
+            await service.delete_task(**call)
+            response = HttpResponse()
+            response["HX-Trigger"] = f"{TRIGGER}, tether:close-pane"
+            return response
         else:
-            await Task.objects.filter(pk=task.pk).aupdate(claimed_by=None, lease_until=None)
-            await log(task, request, TaskEvent.Kind.RELEASED)
-    elif action == "complete":
-        if task.done_at is None:
-            await Task.objects.filter(pk=task.pk).aupdate(done_at=now, done_by=me, claimed_by=None, lease_until=None)
-            await log(task, request, TaskEvent.Kind.COMPLETED)
-    elif action == "reopen":
-        if task.done_at is not None:
-            await Task.objects.filter(pk=task.pk).aupdate(done_at=None, done_by=None)
-            await log(task, request, TaskEvent.Kind.REOPENED)
-    elif action == "edit":
-        updates = {}
-        if "title" in request.POST:
-            title = clean_title(request.POST["title"])
-            if title and title != task.title:
-                updates["title"] = title
-        if "notes" in request.POST:
-            notes = request.POST["notes"].strip()[:20_000]
-            if notes != task.notes:
-                updates["notes"] = notes
-        if updates:
-            await Task.objects.filter(pk=task.pk).aupdate(**updates)
-            await log(task, request, TaskEvent.Kind.EDITED, "edited " + " and ".join({"title": "the title", "notes": "the notes"}[f] for f in updates))
-    elif action in ("label", "unlabel"):
-        label = clean_label(request.POST.get("label", ""))
-        labels = list(task.labels)
-        if action == "label" and label and label not in labels and len(labels) < MAX_LABELS:
-            labels.append(label)
-            body = f"added the label {label}"
-        elif action == "unlabel" and label in labels:
-            labels.remove(label)
-            body = f"removed the label {label}"
-        else:
-            body = None
-        if body:
-            await Task.objects.filter(pk=task.pk).aupdate(labels=labels)
-            await log(task, request, TaskEvent.Kind.EDITED, body)
-    elif action in ("depend", "undepend"):
-        try:
-            other = await task_list.tasks.aget(number=int(request.POST.get("on", "")))
-        except (ValueError, Task.DoesNotExist):
-            return HttpResponseBadRequest("Pick a task from this list.")
-        if action == "depend":
-            if other.pk == task.pk or other.pk in await waiting_on(task):
-                return HttpResponseBadRequest(f"#{other.number} already waits on this task.")
-            await task.depends_on.aadd(other)
-            await log(task, request, TaskEvent.Kind.EDITED, f"made this wait on #{other.number}")
-        else:
-            await task.depends_on.aremove(other)
-            await log(task, request, TaskEvent.Kind.EDITED, f"stopped this waiting on #{other.number}")
-    elif action == "uncomment":
-        event = await task.events.filter(pk=request.POST.get("event") or 0, kind=TaskEvent.Kind.COMMENTED).afirst()
-        if event is None:
-            raise Http404
-        if event.actor_id != me.pk and not me.is_admin:
-            return HttpResponseForbidden("You can only delete your own replies.")
-        await event.adelete()
-    elif action == "delete":
-        await task.adelete()
-        await changed(request, task_list)
-        response = HttpResponse()
-        response["HX-Trigger"] = f"{TRIGGER}, tether:close-pane"
-        return response
-    else:
-        return HttpResponseBadRequest("Unknown action.")
-
-    await changed(request, task_list)
-    if request.POST.get("from") == "list":
+            return HttpResponseBadRequest("Unknown action.")
+    except ServiceError as error:
+        return as_response(error)
+    if post.get("from") == "list":
         return triggered(HttpResponse())
-    task = await get_task(task_list, number)
     return triggered(render(request, "chat/list.html#pane", await pane_context(request, task_list, task)))
 
 
@@ -432,53 +248,16 @@ def task_url(task_list, task: Task) -> str:
 
 # The rail's To-do tab --------------------------------------------------------------------------
 
-TODO_LISTS = 50  # Lists To-do gathers, most recently changed first.
 
 
 async def workspace_list(workspace, member):
     """The workspace's own list (made the first time anyone opens To-do)."""
-    from django.db import IntegrityError as Conflict
-
-    from chat.models import TaskList
-
-    task_list = await TaskList.objects.select_related("workspace").filter(workspace=workspace, is_workspace_list=True).afirst()
-    if task_list is None:
-        try:
-            task_list = await TaskList.objects.acreate(
-                workspace=workspace, is_workspace_list=True, title="To-do", created_by=member, updated_by=member
-            )
-        except Conflict:  # Someone else opened To-do at the same moment.
-            task_list = await TaskList.objects.aget(workspace=workspace, is_workspace_list=True)
-    task_list.workspace = workspace
-    return task_list
+    return await service.workspace_list(workspace, member)
 
 
 async def todo_lists(request: WorkspaceRequest) -> list:
-    """
-    The lists that concern you, for To-do: the workspace's own first, then standalone lists and
-    lists in conversations you're in, most recently changed first, each with `open_count` and
-    `can_edit`. (Lists in public channels you haven't joined stay out: open them from the channel.)
-    """
-    from django.db.models import Count, Q
-
-    from chat.documents import can_edit
-    from chat.models import TaskList
-
-    own = await workspace_list(request.workspace, request.member)
-    open_tasks = Count("tasks", filter=Q(tasks__done_at=None), distinct=True)
-    lists = [
-        tl
-        async for tl in TaskList.objects.select_related("workspace", "conversation__workspace")
-        .filter(workspace=request.workspace)
-        .filter(Q(pk=own.pk) | Q(conversation=None) | Q(conversation__memberships__member=request.member, conversation__archived_at=None))
-        .annotate(open_count=open_tasks)
-        .distinct()
-        .order_by("-is_workspace_list", "-updated_at")[:TODO_LISTS]
-    ]
-    for tl in lists:
-        tl.kind = "list"
-        tl.can_edit = await can_edit(request.member, tl)
-    return lists
+    """The lists that concern you, for To-do (see chat.services.tasks.todo_lists)."""
+    return await service.todo_lists(request.member)
 
 
 async def todo_context(request: WorkspaceRequest) -> dict:
@@ -533,15 +312,14 @@ async def task_comment(request: WorkspaceRequest, doc_id: str, number: int) -> H
     back (the reply). Everyone else's open pane re-fetches it from the live event.
     """
     task_list = await load_document(request, "list", doc_id)
-    if not task_list.can_edit:
-        return forbidden()
-    task = await get_task(task_list, number)
-    body = request.POST.get("body", "").strip()[:8000]
-    if not body:
-        return HttpResponseBadRequest("Write something.")
-    event = await TaskEvent.objects.acreate(task=task, actor=request.member, kind=TaskEvent.Kind.COMMENTED, body=body)
-    event.actor, event.can_delete = request.member, True
+    try:
+        task = await get_task(task_list, number)
+        event = await service.reply_to_task(
+            actor=request.member, task_list=task_list, number=number, body=request.POST.get("body", ""), origin=origin_of(request)
+        )
+    except ServiceError as error:
+        return as_response(error)
+    event.can_delete = True
     await render_texts(request.member, events=[event])
-    await changed(request, task_list)
     context = {"workspace": request.workspace, "member": request.member, "doc": task_list, "task": task, "e": event}
     return triggered(render(request, "chat/list.html#thread_item", context))

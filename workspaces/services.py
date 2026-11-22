@@ -80,6 +80,11 @@ def set_active(*, actor: Member, target: Member, active: bool) -> Member:
         raise RuleError("A workspace needs at least one owner.")
     target.deactivated_at = None if active else timezone.now()
     target.save(update_fields=["deactivated_at"])
+    if not active:
+        # Closes the member's open agent event stream now rather than at its next check.
+        from chat.events import signal
+
+        transaction.on_commit(lambda: signal(target.workspace_id, "member.deactivated", audience=frozenset({target.pk})))
     return target
 
 
@@ -106,7 +111,11 @@ def update_profile(member: Member, data: dict, fields) -> Member:
     member.display_name = data["display_name"]
     member.full_name = data["full_name"]
     member.title = data["title"]
-    member.save(update_fields=["display_name", "full_name", "title"])
+    update_fields = ["display_name", "full_name", "title"]
+    if "timezone" in data:  # The API sets it; the profile form doesn't have it.
+        member.timezone = data["timezone"]
+        update_fields.append("timezone")
+    member.save(update_fields=update_fields)
     member.managers.set(
         Member.objects.filter(workspace=member.workspace_id, pk__in=data["managers"], deactivated_at=None).exclude(pk=member.pk)
     )
@@ -156,4 +165,66 @@ def accept_invite(*, invite_id: int, user: AbstractBaseUser) -> Member:
     join_default_channels(member)
     invite.accepted_at, invite.accepted_by = timezone.now(), member
     invite.save(update_fields=["accepted_at", "accepted_by"])
+    return member
+
+
+@transaction.atomic
+def accept_agent_invite(*, token) -> tuple[Member, str]:
+    """
+    Redeem an agent invite's code (`POST /api/v1/auth/redeem`): create the agent member named
+    and titled as the invite says, make whoever invited it its manager (if they're still active),
+    join it to the default channels and give it its first API token. Returns the member and the
+    raw token, which is shown once. Locks the invite, so it can't be used twice.
+
+    Raises InviteUnusable for an unknown or malformed code, a used, revoked or expired invite,
+    and a human invite, without saying which.
+    """
+    import uuid
+
+    from django.utils import timezone
+
+    from api.subscriptions import create_defaults as create_default_subscriptions
+    from api.tokens import issue
+    from workspaces.models import Invite
+
+    try:
+        code = uuid.UUID(str(token))
+    except ValueError:
+        raise InviteUnusable from None
+    invite = Invite.objects.select_for_update(of=("self",)).select_related("workspace", "created_by").filter(token=code).first()
+    if invite is None or not invite.is_usable or invite.kind != Member.Kind.AGENT:
+        raise InviteUnusable
+    member = Member.objects.create(
+        workspace=invite.workspace,
+        kind=Member.Kind.AGENT,
+        display_name=invite.name,
+        title=invite.title,
+    )
+    if invite.created_by is not None and invite.created_by.is_active:
+        member.managers.add(invite.created_by)
+    join_default_channels(member)
+    create_default_subscriptions(member)  # So it hears about DMs and mentions from the start.
+    _, raw = issue(member)
+    invite.accepted_at, invite.accepted_by = timezone.now(), member
+    invite.save(update_fields=["accepted_at", "accepted_by"])
+    return member, raw
+
+
+@transaction.atomic
+def set_managers(*, actor: Member, member: Member, manager_ids: list[int]) -> Member:
+    """
+    Replace `member`'s managers (the API's `PUT /me/managers`). Every id must be another active
+    member of the same workspace, or this raises `Invalid` and changes nothing.
+    """
+    from chat.services.errors import Forbidden, Invalid
+
+    from workspaces.permissions import can
+
+    if not can(actor, "member.edit_profile", member):
+        raise Forbidden("You can't edit this profile.")
+    wanted = set(manager_ids)
+    managers = list(Member.objects.filter(workspace_id=member.workspace_id, pk__in=wanted, deactivated_at=None).exclude(pk=member.pk))
+    if len(managers) != len(wanted):
+        raise Invalid("Managers must be other active members of this workspace.", code="unknown_member")
+    member.managers.set(managers)
     return member

@@ -13,36 +13,46 @@ Saving and live updates:
   `version`, and the higher one wins (ties go to the lower `versionNonce`). Saves only send the
   elements that changed.
 - Each save publishes a `doc.updated` event; open pages fetch the new content (chat.views.events_view).
+
+The rules live in chat.services.documents (shared with the agent API); the views here parse
+requests, render pages and turn ServiceErrors into responses.
 """
 
 import json
-import re
 
 from django.db.models import Q
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
-from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
 from chat.access import can_read, is_participant
 from chat.links import load_channels
-from chat.live import Event, hub
+from chat.live import Event
 from chat.markdown import render as render_markdown
-from chat.models import Canvas, Conversation, Drawing, Message, Tab, TaskList, Upload
-from chat.notify import record_message
+from chat.models import Conversation, Upload
+from chat.services import documents as service
+from chat.services.documents import (  # noqa: F401  (re-exported: other modules import these from here)
+    DEFAULT_TITLES,
+    KINDS,
+    MAX_ELEMENTS,
+    MAX_PREVIEW,
+    can_edit,
+    merge_elements,
+    ordered,
+    readable_documents,
+    tab_conversations,
+    valid_element,
+)
+from chat.services.errors import Conflict, Invalid, ServiceError, as_response
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
 from workspaces.permissions import Action, can
 
-KINDS = {"canvas": Canvas, "list": TaskList, "drawing": Drawing}
-DEFAULT_TITLES = {"canvas": "Untitled canvas", "list": "Untitled list", "drawing": "Untitled drawing"}
 # The URL segment for each kind.
 PATHS = {"canvas": "canvases", "list": "lists", "drawing": "drawings"}
-MAX_PREVIEW = 1_000_000  # Characters of SVG.
-MAX_ELEMENTS = 20_000
 
 
 # Access ----------------------------------------------------------------------------------------
@@ -50,51 +60,17 @@ MAX_ELEMENTS = 20_000
 
 async def load_document(request: WorkspaceRequest, kind: str, doc_id: str):
     """The document, with `can_edit` set, or 404 if the member can't read it."""
-    model = KINDS[kind]
-    doc = await model.objects.select_related("workspace", "conversation__workspace", "updated_by").filter(
-        public_id=doc_id, workspace=request.workspace
-    ).afirst()
-    if doc is None:
-        raise Http404
-    doc.kind = kind
-    doc.can_edit = await can_edit(request.member, doc)
-    if doc.conversation_id and not doc.can_edit and not await can_read(request.member, doc.conversation):
-        raise Http404
-    return doc
+    try:
+        return await service.get_document(request.member, kind, doc_id)
+    except ServiceError as error:
+        return as_response(error)
 
 
-async def can_edit(member: Member, doc) -> bool:
-    if doc.conversation_id is None:
-        return member.is_active
-    return not doc.conversation.archived_at and await is_participant(member, doc.conversation)
-
-
-def readable_documents(model, member: Member):
-    """Every document of `model` the member can read: standalone ones, and those in conversations they can read."""
-    return (
-        model.objects.filter(workspace_id=member.workspace_id)
-        .filter(
-            Q(conversation=None)
-            | Q(conversation__kind=Conversation.Kind.CHANNEL, conversation__is_private=False)
-            | Q(conversation__memberships__member=member)
-        )
-        .distinct()
-    )
-
-
-def publish(request: WorkspaceRequest, doc) -> None:
+def origin_of(request: WorkspaceRequest) -> str | None:
+    """The browser page that made the request (see chat.views.CLIENT_HEADER), which already shows the change."""
     from chat.views import CLIENT_HEADER
 
-    hub.publish(
-        request.workspace.pk,
-        Event(
-            "doc.updated",
-            doc.conversation_id or 0,
-            0,
-            origin=request.headers.get(CLIENT_HEADER),
-            payload={"kind": doc.kind, "id": doc.public_id, "version": doc.version, "by": request.member.display_name},
-        ),
-    )
+    return request.headers.get(CLIENT_HEADER)
 
 
 async def event_payload(event: Event, viewer: Member) -> dict | None:
@@ -134,27 +110,21 @@ async def document_new(request: WorkspaceRequest, kind: str) -> HttpResponse:
     A new canvas or drawing: standalone, or in `conversation` (a public id) if given. With
     `tab=1` it's also added to the conversation's tabs (into `folder`, if given).
     """
-    from chat.tabs import add_tab, get_folder
-
     if kind not in KINDS:
         raise Http404
-    conversation = None
-    if public_id := request.POST.get("conversation"):
-        conversation = await Conversation.objects.select_related("workspace").filter(workspace=request.workspace, public_id=public_id).afirst()
-        if conversation is None or not await is_participant(request.member, conversation) or conversation.archived_at:
-            return HttpResponseForbidden("You can only add to conversations you're in.")
-    folder = await get_folder(conversation, request.POST.get("folder")) if conversation and request.POST.get("tab") == "1" else None
-    title = request.POST.get("title", "").strip()[:200]
-    doc = await KINDS[kind].objects.acreate(
-        workspace=request.workspace,
-        conversation=conversation,
-        title=title or DEFAULT_TITLES[kind],
-        created_by=request.member,
-        updated_by=request.member,
-    )
-    doc.workspace = request.workspace
-    if conversation is not None and request.POST.get("tab") == "1":
-        await add_tab(request, conversation, folder, kind=kind, **{kind: doc})
+    conversation = request.POST.get("conversation") or None
+    try:
+        doc = await service.create_document(
+            actor=request.member,
+            kind=kind,
+            title=request.POST.get("title", ""),
+            conversation=conversation,
+            pin=request.POST.get("tab") == "1",
+            folder_id=request.POST.get("folder"),
+            origin=origin_of(request),
+        )
+    except ServiceError as error:
+        return as_response(error)
     url = doc.get_absolute_url()
     return HttpResponseClientRedirect(url) if request.htmx else redirect(url)
 
@@ -192,27 +162,25 @@ async def render_canvas(request: WorkspaceRequest, doc) -> HttpResponse:
 
 
 async def save_canvas(request: WorkspaceRequest, doc) -> HttpResponse:
-    if not doc.can_edit:
-        return HttpResponseForbidden("You can't edit this canvas.")
-    body = request.POST.get("body", "")
-    if len(body) > 200_000:
-        return HttpResponseBadRequest("This canvas is too long.")
     try:
-        base = int(request.POST.get("version", ""))
-    except ValueError:
-        return HttpResponseBadRequest("Pass the version you started from.")
-    if base != doc.version and request.POST.get("force") != "1":
-        return JsonResponse(await canvas_state(request, doc), status=409)
-    # Compare-and-set, so two saves racing from the same version can't both win.
-    updated = await Canvas.objects.filter(pk=doc.pk, version=doc.version).aupdate(
-        body=body, version=doc.version + 1, updated_by=request.member, updated_at=timezone.now()
-    )
-    if not updated:
-        await doc.arefresh_from_db()
-        return JsonResponse(await canvas_state(request, doc), status=409)
-    doc.version += 1
-    doc.body, doc.updated_by = body, request.member
-    publish(request, doc)
+        service.require_edit(doc, "You can't edit this canvas.")  # Before the form is looked at, as ever.
+        try:
+            version = int(request.POST.get("version", ""))
+        except ValueError:
+            raise Invalid("Pass the version you started from.", code="version_required") from None
+        await service.save_canvas(
+            actor=request.member,
+            doc=doc,
+            body=request.POST.get("body", ""),
+            version=version,
+            force=request.POST.get("force") == "1",
+            origin=origin_of(request),
+        )
+    except Conflict:
+        # Someone saved first: reply with their version, freshly loaded (who saved it, rendered).
+        return JsonResponse(await canvas_state(request, await load_document(request, "canvas", doc.public_id)), status=409)
+    except ServiceError as error:
+        return as_response(error)
     return JsonResponse({"version": doc.version})
 
 
@@ -244,37 +212,6 @@ async def drawing_view(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     return render(request, "chat/drawing.html", context)
 
 
-def ordered(elements: list) -> list:
-    """Elements in z-order: Excalidraw's fractional `index` strings sort as text."""
-    return sorted(elements, key=lambda e: (e.get("index") is None, e.get("index") or ""))
-
-
-def valid_element(element) -> bool:
-    return (
-        isinstance(element, dict)
-        and isinstance(element.get("id"), str)
-        and 0 < len(element["id"]) <= 100
-        and isinstance(element.get("version"), int)
-        and isinstance(element.get("versionNonce"), int)
-    )
-
-
-def merge_elements(stored: list, incoming: list) -> tuple[list, bool]:
-    """Merge incoming elements into the stored ones, element by element. Returns (merged, changed)."""
-    by_id = {e["id"]: e for e in stored}
-    changed = False
-    for element in incoming:
-        current = by_id.get(element["id"])
-        if (
-            current is None
-            or element["version"] > current["version"]
-            or (element["version"] == current["version"] and element["versionNonce"] < current["versionNonce"])
-        ):
-            by_id[element["id"]] = element
-            changed = True
-    return list(by_id.values()), changed
-
-
 @require_http_methods(["GET", "POST"])
 @workspace_view
 async def drawing_scene(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
@@ -285,39 +222,19 @@ async def drawing_scene(request: WorkspaceRequest, doc_id: str) -> HttpResponse:
     doc = await load_document(request, "drawing", doc_id)
     if request.method == "GET":
         return JsonResponse({"version": doc.version, "elements": ordered(doc.elements)})
-    if not doc.can_edit:
-        return HttpResponseForbidden("You can't edit this drawing.")
     try:
-        data = json.loads(request.body)
-        incoming = data["elements"]
-    except (ValueError, KeyError, TypeError):
-        return HttpResponseBadRequest("Send JSON with `elements`.")
-    if not isinstance(incoming, list) or not all(valid_element(e) for e in incoming):
-        return HttpResponseBadRequest("Every element needs an id, version and versionNonce.")
-    preview = data.get("preview")
-    fields = []
-    # Re-read and merge in a loop: another save may land between our read and our write.
-    for _attempt in range(5):
-        merged, changed = merge_elements(doc.elements, incoming)
-        if len(merged) > MAX_ELEMENTS:
-            return HttpResponseBadRequest("This drawing has too many elements.")
-        updates = {"updated_at": timezone.now(), "updated_by": request.member}
-        if changed:
-            updates.update(elements=merged, version=doc.version + 1)
-        if isinstance(preview, str) and preview.startswith("<svg") and len(preview) <= MAX_PREVIEW:
-            updates["preview_svg"] = preview
-        if not changed and "preview_svg" not in updates:
-            return JsonResponse({"version": doc.version})
-        if await Drawing.objects.filter(pk=doc.pk, version=doc.version).aupdate(**updates):
-            fields = updates
-            break
-        await doc.arefresh_from_db()
-    else:
-        return HttpResponse("Too many simultaneous saves; try again.", status=409)
-    if "version" in fields:
-        doc.version = fields["version"]
-        publish(request, doc)
-    return JsonResponse({"version": doc.version})
+        service.require_edit(doc, "You can't edit this drawing.")
+        try:
+            data = json.loads(request.body)
+            incoming = data["elements"]
+        except (ValueError, KeyError, TypeError):
+            raise Invalid("Send JSON with `elements`.", code="invalid_json") from None
+        version = await service.save_drawing(
+            actor=request.member, doc=doc, elements=incoming, preview=data.get("preview"), origin=origin_of(request)
+        )
+    except ServiceError as error:
+        return as_response(error)
+    return JsonResponse({"version": version})
 
 
 @workspace_view
@@ -351,25 +268,11 @@ async def document_rename(request: WorkspaceRequest, kind: str, doc_id: str) -> 
     if kind not in KINDS:
         raise Http404
     doc = await load_document(request, kind, doc_id)
-    if not doc.can_edit:
-        return HttpResponseForbidden("You can't edit this.")
-    doc.title = request.POST.get("title", "").strip()[:200] or DEFAULT_TITLES[kind]
-    await KINDS[kind].objects.filter(pk=doc.pk).aupdate(title=doc.title)
-    tabs_changed(request, await tab_conversations(doc))
-    return JsonResponse({"title": doc.title})
-
-
-async def tab_conversations(doc) -> list[Conversation]:
-    """The conversations that have the document as a tab."""
-    return [c async for c in Conversation.objects.filter(tabs__in=Tab.objects.filter(**{doc.kind: doc})).distinct()]
-
-
-def tabs_changed(request: WorkspaceRequest, conversations: list[Conversation]) -> None:
-    """Their tab bars need re-fetching (chat.tabs)."""
-    from chat.tabs import changed
-
-    for conversation in conversations:
-        changed(request, conversation)
+    try:
+        title = await service.rename_document(actor=request.member, doc=doc, title=request.POST.get("title", ""), origin=origin_of(request))
+    except ServiceError as error:
+        return as_response(error)
+    return JsonResponse({"title": title})
 
 
 @require_POST
@@ -378,13 +281,12 @@ async def document_delete(request: WorkspaceRequest, kind: str, doc_id: str) -> 
     if kind not in KINDS:
         raise Http404
     doc = await load_document(request, kind, doc_id)
-    if not can(request.member, Action.DELETE_DOCUMENT, doc):
-        return HttpResponseForbidden("Only its creator and admins can delete it.")
     conversation = doc.conversation
-    pinned_in = await tab_conversations(doc)
     own_url = doc.get_absolute_url()
-    await doc.adelete()
-    tabs_changed(request, pinned_in)
+    try:
+        await service.delete_document(actor=request.member, doc=doc, origin=origin_of(request))
+    except ServiceError as error:
+        return as_response(error)
     # Back where the delete came from (the Files tab, the rail's Files), unless that was the document.
     back = request.POST.get("next", "")
     if back and url_has_allowed_host_and_scheme(back, {request.get_host()}) and not back.startswith(own_url):
@@ -398,8 +300,7 @@ async def document_delete(request: WorkspaceRequest, kind: str, doc_id: str) -> 
 @workspace_view
 async def document_share(request: WorkspaceRequest, kind: str, doc_id: str) -> HttpResponse:
     """Modal (htmx only): post a link to the document in one of the member's conversations."""
-    from chat.views import attach_partners, mark_read
-    from chat.views import publish as publish_message
+    from chat.views import attach_partners
 
     if kind not in KINDS or not request.htmx:
         raise Http404
@@ -415,13 +316,17 @@ async def document_share(request: WorkspaceRequest, kind: str, doc_id: str) -> H
         target = next((c for c in conversations if c.public_id == request.POST.get("conversation")), None)
         if target is None:
             return HttpResponseBadRequest("Pick a conversation you're in.")
-        note = request.POST.get("note", "").strip()[:2000]
-        url = request.build_absolute_uri(doc.get_absolute_url())
-        body = f"{note}\n{url}" if note else url
-        message = await Message.objects.acreate(conversation=target, author=request.member, body=body)
-        message.conversation = target
-        await mark_read(request.member, target)
-        publish_message(request, "message.created", message, await record_message(message, target))
+        try:
+            await service.share_document(
+                actor=request.member,
+                doc=doc,
+                conversation=target,
+                note=request.POST.get("note", ""),
+                base_url=request.build_absolute_uri("/").rstrip("/"),
+                origin=origin_of(request),
+            )
+        except ServiceError as error:
+            return as_response(error)
         return HttpResponseClientRedirect(target.get_absolute_url())
     return render(
         request,

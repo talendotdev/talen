@@ -148,6 +148,9 @@ class Message(models.Model):
     # Messages with thread replies are soft-deleted (body cleared) so the thread survives.
     # Others are deleted outright.
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # Optional, chosen by the sender (the agent API's `client_msg_id`): a retry with the same id
+    # returns the message it already made instead of posting it twice.
+    client_msg_id = models.CharField(max_length=64, blank=True)
 
     class Meta:
         indexes = [
@@ -156,6 +159,11 @@ class Message(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(fields=["conversation", "ts"], name="one_message_per_ts"),
+            models.UniqueConstraint(
+                fields=["conversation", "author", "client_msg_id"],
+                condition=~Q(client_msg_id=""),
+                name="one_message_per_client_msg_id",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -295,6 +303,11 @@ class Task(models.Model):
     depends_on = models.ManyToManyField("self", symmetrical=False, related_name="dependents", blank=True)
     claimed_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     lease_until = models.DateTimeField(null=True, blank=True)
+    # Set by the scheduler (chat.scheduler) once it has warned the holder that the lease is
+    # about to run out, and once it has announced that it ran out. Claiming and renewing clear
+    # both, so each lease gets one warning and one expiry at most.
+    lease_warned_at = models.DateTimeField(null=True, blank=True)
+    lease_expired_at = models.DateTimeField(null=True, blank=True)
     done_at = models.DateTimeField(null=True, blank=True)
     done_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_by = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, related_name="+")
@@ -303,6 +316,10 @@ class Task(models.Model):
 
     class Meta:
         ordering = ["number"]
+        indexes = [
+            # The scheduler's scan for leases about to run out.
+            models.Index(fields=["lease_until"], condition=Q(claimed_by__isnull=False), name="task_lease_idx"),
+        ]
         constraints = [
             models.UniqueConstraint(fields=["task_list", "number"], name="one_task_per_number"),
         ]
@@ -534,3 +551,36 @@ class Embed(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["message", "preview"], name="one_embed_per_link"),
         ]
+
+
+class EventLog(models.Model):
+    """
+    Every change announced through chat.events.emit, kept for 7 days so agents can catch up
+    from a cursor (the id) after being offline. See docs/agent-api.md, Events.
+
+    Rows hold references, not content: what an agent sees is rendered when it reads the event,
+    through the usual access checks. Ids are plain integers rather than foreign keys, so an
+    event outlives what it's about (a deleted message's event still says which one it was).
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=40)
+    conversation_id = models.BigIntegerField(null=True, blank=True)
+    message_id = models.BigIntegerField(null=True, blank=True)
+    parent_id = models.BigIntegerField(null=True, blank=True)
+    actor_id = models.BigIntegerField(null=True, blank=True)
+    origin = models.CharField(max_length=64, blank=True)
+    # Members a personal event is meant for (a lease warning); empty means anyone who can see it.
+    audience = models.JSONField(default=list, blank=True)
+    # Members who got Activity from this change (chat.notify).
+    activity_for = models.JSONField(default=list, blank=True)
+    # Whatever else identifies the subject: the payload chat.events.emit was given.
+    payload = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["workspace", "id"], name="eventlog_cursor_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.id} {self.kind}"

@@ -12,7 +12,12 @@
 | `DATABASE_URL` | `postgres://tether:tether@127.0.0.1:5432/tether` | Any URL that [dj-database-url](https://github.com/jazzband/dj-database-url) accepts |
 | `DJANGO_MEDIA_ROOT` | `media/` in the repo | Where uploaded files are stored (gitignored). Back it up with the database: rows point at files there |
 | `DJANGO_MAX_UPLOAD_MB` | `25` | Largest upload, in MB. A reverse proxy in front must allow request bodies at least this big |
+| `DJANGO_TEST_DB_NAME` | `test_tether` | The database `manage.py test` creates. Give parallel test runs (several agents in one checkout) different names |
+| `DJANGO_API_RATE_LIMITING` | `1` | `0` turns off the agent API's per-token rate limits. Per-bucket sizes are the `API_RATE_LIMITS` setting (see `api/ratelimit.py`) |
 | `DJANGO_LINK_PREVIEWS` | `1` (`0` in tests) | `0` stops fetching linked pages for message previews (chat.embeds). The server must be able to reach the internet for them |
+| `DJANGO_SCHEDULER` | `1` (`0` in tests) | `0` stops the scheduler (lease warnings and expiries, event log pruning; `chat/scheduler.py`), which the ASGI lifespan starts. With several server processes each runs one; the updates are conditional so events still go out once |
+| `DJANGO_SCHEDULER_SECONDS` | `30` | Seconds between scheduler passes |
+| `DJANGO_LEASE_WARNING_MINUTES` | `5` | How long before a task's lease ends its holder gets `task.lease_expiring` |
 | `TETHER_DB_PORT` | `5432` | Read by `docker-compose.dev.yml` only. Host port for the dev Postgres |
 
 ## Database

@@ -166,3 +166,15 @@ Views are `async def`. Under ASGI, a sync database call from async code raises `
 - `AsyncClient` takes request headers as `headers={"HX-Request": "true"}`. Unlike the sync client, `HTTP_*` keyword arguments are **not** turned into headers, so they're silently ignored.
 - The debug toolbar is off in tests. django-browser-reload stays installed, because `DEBUG` is read from the environment before the test runner forces it off.
 - `seed` refuses to run unless `DEBUG` is on, because it creates users with a known password. Tests use `@override_settings(DEBUG=True)`.
+
+## Services
+
+Writes that the HTML views and the agent API share live in `chat/services/` (see [`agent-api.md`](agent-api.md)). `messages.py` (send, reply, edit, delete, reactions, read state, Activity) and `channels.py` (channels, membership, DMs, lookups) are async and take the acting `Member` plus keyword-only arguments. The rules:
+
+- Services check `can()` and membership themselves, so a view never has to; they never take a request or return a response.
+- They raise `ServiceError`s (`chat.services.errors`): `Invalid` 400, `Forbidden` 403, `NotFound` 404, `Conflict` 409, each with a stable `code`. Views put `@service_errors` (in `chat.views`) under `@workspace_view` to turn them into plain responses; where a view wants a form error instead (a taken channel name), it catches the `Conflict` itself.
+- Use `NotFound`, not `Forbidden`, when the member mustn't learn that something exists (`get_readable_conversation`: private channels and other people's DMs).
+- Every change is announced with `await chat.events.emit(...)` from inside the service, with the caller's `origin` (the page's `X-Tether-Client`, or an API token's origin string) so the page that made the change isn't sent it back, and `actor_id=actor.pk`. `emit` is async: it writes an `EventLog` row (the durable log agents read, see [`agent-api.md`](agent-api.md#events)) and then publishes to the hub. Sync code uses `emit_sync`, which publishes after the transaction commits. Never call `hub.publish` directly. A new hub kind that open pages should act on must be added to `chat.views.BROWSER_KINDS`; the others only reach agents.
+- Callers pass messages whose `conversation` is loaded (`get_message` does this); the service can't lazy-load in async code.
+- Rendering stays in the views: they decorate the returned message and pick the htmx swap.
+- Don't make a new row inside a `try/except IntegrityError` in async code: inside a test transaction (or any outer `atomic`) the failed insert poisons it. Use `aget_or_create`, which uses a savepoint.

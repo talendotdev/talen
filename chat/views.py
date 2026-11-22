@@ -2,9 +2,9 @@ import asyncio
 import json
 import secrets
 import zoneinfo
+from functools import wraps
 
 from asgiref.sync import sync_to_async
-from django.db import IntegrityError
 from django.db.models import Count, F, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import (
@@ -26,8 +26,8 @@ from chat.access import can_read, is_participant
 from chat.display import decorate
 from chat.documents import event_payload as document_event_payload
 from chat.documents import files_list
-from chat.emoji import is_emoji
-from chat.forms import CHANNEL_FIELDS, ChannelFieldForm, ChannelForm, MessageForm
+from chat.events import emit
+from chat.forms import CHANNEL_FIELDS, ChannelFieldForm, ChannelForm
 from chat.links import attach_links, load_channels
 from chat.live import Event, hub, sse_message
 from chat.markdown import mentioned_ids
@@ -41,17 +41,15 @@ from chat.models import (
     Reaction,
     SidebarSection,
 )
-from chat.notify import (
-    message_url,
-    notification_for,
-    permalink,
-    record_message,
-    record_reaction,
-    unread_count,
-)
-from chat.services import create_channel, ensure_general, get_or_create_dm
+from chat.notify import message_url, notification_for, permalink, unread_count
+from chat.services import channels as channel_service
+from chat.services import ensure_general
+from chat.services import messages as message_service
+from chat.services.channels import attach_partners  # noqa: F401 (other modules import it from here)
+from chat.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError, as_response
+from chat.services.messages import mark_read  # noqa: F401 (other modules import it from here)
 from chat.tasks import todo_context
-from chat.uploads import attach_to_message, attach_uploads, pending
+from chat.uploads import attach_uploads, pending
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
@@ -74,53 +72,36 @@ def last_conversation_key(workspace_id: int) -> str:
 # Loading -------------------------------------------------------------------------------------
 
 
+def service_errors(view):
+    """
+    Put under `@workspace_view` on views that call services: a ServiceError becomes the plain
+    response it stands for (`as_response`), so the view body just lets it propagate.
+    """
+
+    @wraps(view)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await view(*args, **kwargs)
+        except ServiceError as error:
+            return as_response(error)
+
+    return wrapper
+
+
 async def get_conversation(request: WorkspaceRequest, conversation_id: str) -> Conversation:
     """A conversation in the current workspace that the member may read, or 404."""
-    conversation = (
-        await Conversation.objects.select_related("workspace", "created_by")
-        .filter(workspace=request.workspace, public_id=conversation_id)
-        .afirst()
-    )
-    if conversation is None:
-        raise Http404
-    conversation.is_member = await is_participant(request.member, conversation)
-    if not await can_read(request.member, conversation, is_member=conversation.is_member):
-        raise Http404
-    await attach_partners([conversation], request.member)
-    return conversation
-
-
-async def attach_partners(conversations: list[Conversation], member: Member) -> None:
-    """Set `partner` (the other Member) on each DM, in one query."""
-    dms = [c for c in conversations if not c.is_channel]
-    ids = {c.dm_partner_id(member) for c in dms}
-    partners = {m.pk: m async for m in Member.objects.filter(pk__in=ids)} if ids else {}
-    for c in dms:
-        c.partner = partners.get(c.dm_partner_id(member))
-
-
-ARCHIVED = "This channel is archived."
-
-
-def write_refusal(conversation: Conversation) -> HttpResponse | None:
-    """A 403 if the member can't add to this conversation (post, reply, react), else None."""
-    if conversation.archived_at:
-        return HttpResponseForbidden(ARCHIVED)
-    if not conversation.is_member:
-        return HttpResponseForbidden("Join the channel first.")
-    return None
+    try:
+        return await channel_service.get_readable_conversation(request.member, conversation_id)
+    except NotFound:
+        raise Http404 from None
 
 
 async def get_message(conversation: Conversation, message_ts: str, *, top_level_only: bool = False) -> Message:
-    """A message of the conversation by its ts (chat.ids), with its author and parent loaded."""
-    qs = conversation.messages.select_related("author", "parent").filter(ts=message_ts)
-    if top_level_only:
-        qs = qs.filter(parent=None)
-    message = await qs.afirst()
-    if message is None:
-        raise Http404
-    message.conversation = conversation  # Already loaded; avoids a sync query from async code.
-    return message
+    """A message of the conversation by its ts (chat.ids), with its author and parent loaded, or 404."""
+    try:
+        return await channel_service.get_message(conversation, message_ts, top_level_only=top_level_only)
+    except NotFound:
+        raise Http404 from None
 
 
 def top_level(conversation: Conversation):
@@ -290,20 +271,6 @@ async def attach_reactions(messages: list[Message]) -> None:
         group["label"] = f"{', '.join(group['names'])} reacted with {group['emoji']}"
 
 
-async def mark_read(member: Member, conversation: Conversation, *, thread: Message | None = None) -> None:
-    """
-    Opening a conversation reads it, and the mentions in its main list. Opening a thread
-    (`thread`) reads the mentions and replies in it.
-    """
-    now = timezone.now()
-    activity = Activity.objects.filter(recipient=member, conversation=conversation, read_at=None)
-    if thread is not None:
-        await activity.filter(Q(message=thread) | Q(message__parent=thread)).exclude(kind=Activity.Kind.REACTION).aupdate(read_at=now)
-        return
-    await ConversationMember.objects.filter(conversation=conversation, member=member).aupdate(last_read_at=now)
-    await activity.filter(kind=Activity.Kind.MENTION, message__parent=None).aupdate(read_at=now)
-
-
 async def sidebar_conversations(member: Member, kind: str, only: int | None = None) -> list[Conversation]:
     """
     The member's channels (by name) or DMs (most recent first), each with `unread`
@@ -466,17 +433,17 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
     }
 
 
-def publish(request: WorkspaceRequest, kind: str, message: Message, activity_for: frozenset[int] = frozenset()) -> None:
-    hub.publish(
+async def publish(request: WorkspaceRequest, kind: str, message: Message, activity_for: frozenset[int] = frozenset()) -> None:
+    """Announce a change to a message made by this page. Services call `emit` themselves; this is for code that doesn't use one yet."""
+    await emit(
         request.workspace.pk,
-        Event(
-            kind,
-            message.conversation_id,
-            message.pk,
-            origin=request.headers.get(CLIENT_HEADER),
-            parent_id=message.parent_id,
-            activity_for=activity_for,
-        ),
+        kind,
+        conversation_id=message.conversation_id,
+        message_id=message.pk,
+        origin=request.headers.get(CLIENT_HEADER),
+        parent_id=message.parent_id,
+        activity_for=activity_for,
+        actor_id=request.member.pk,
     )
 
 
@@ -614,25 +581,19 @@ async def thread_view(request: WorkspaceRequest, conversation_id: str, message_t
 
 @require_POST
 @workspace_view
+@service_errors
 async def reply_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Post a reply. Returns the reply, plus the parent's updated summary out of band."""
     conversation = await get_conversation(request, conversation_id)
     parent = await get_message(conversation, message_ts, top_level_only=True)
-    if refusal := write_refusal(conversation):
-        return refusal
-    if parent.deleted_at:
-        return HttpResponseForbidden("This message was deleted.")
-    form = MessageForm(request.POST)
-    uploads = await pending(request, conversation)
-    if not form.is_valid() or not (form.cleaned_data["body"] or uploads):
-        return HttpResponseBadRequest()
-    reply = await Message.objects.acreate(
-        conversation=conversation, author=request.member, body=form.cleaned_data["body"], parent=parent
+    reply = await message_service.send_message(
+        actor=request.member,
+        conversation=conversation,
+        body=request.POST.get("body", ""),
+        parent=parent,
+        upload_ids=await pending(request, conversation),
+        origin=request.headers.get(CLIENT_HEADER),
     )
-    reply.conversation = conversation
-    await attach_to_message(uploads, reply)
-    await embeds.sync(reply, conversation)
-    publish(request, "message.created", reply, await record_message(reply, conversation))
     await decorate_one(reply)
     await decorate_one(parent)
     context = {"workspace": request.workspace, "conversation": conversation, "member": request.member}
@@ -644,6 +605,7 @@ async def reply_view(request: WorkspaceRequest, conversation_id: str, message_ts
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
+@service_errors
 async def messages_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """
     GET ?before=<id>: an older page of history.
@@ -664,20 +626,13 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
         messages, has_more = await load_page(conversation, before_id=before_id)
         return render(request, "chat/conversation.html#history", {**context, "messages": messages, "has_more": has_more})
 
-    if refusal := write_refusal(conversation):
-        return refusal
-    form = MessageForm(request.POST)
-    uploads = await pending(request, conversation)
-    if not form.is_valid() or not (form.cleaned_data["body"] or uploads):
-        return HttpResponseBadRequest()
-    message = await Message.objects.acreate(
-        conversation=conversation, author=request.member, body=form.cleaned_data["body"]
+    message = await message_service.send_message(
+        actor=request.member,
+        conversation=conversation,
+        body=request.POST.get("body", ""),
+        upload_ids=await pending(request, conversation),
+        origin=request.headers.get(CLIENT_HEADER),
     )
-    message.conversation = conversation
-    await attach_to_message(uploads, message)
-    await embeds.sync(message, conversation)
-    await mark_read(request.member, conversation)
-    publish(request, "message.created", message, await record_message(message, conversation))
     await decorate_one(message)
     response = render(request, "chat/conversation.html#message_list", {**context, "messages": [message]})
     if not conversation.is_channel and await request.session.aget(SIDEBAR_TAB_KEY) == "dms":
@@ -713,50 +668,41 @@ async def message_view(request: WorkspaceRequest, conversation_id: str, message_
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
+@service_errors
 async def message_edit(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """GET: the message with an inline edit form. POST: save the new body."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_ts)
-    if not can(request.member, Action.EDIT_MESSAGE, message) or conversation.archived_at:
-        return HttpResponseForbidden("You can only edit your own messages.")
 
     if request.method == "POST":
-        form = MessageForm(request.POST)
-        if not form.is_valid() or not (form.cleaned_data["body"] or await message.uploads.aexists()):
-            return HttpResponseBadRequest()
-        if form.cleaned_data["body"] != message.body:
-            message.body = form.cleaned_data["body"]
-            message.edited_at = timezone.now()
-            await message.asave(update_fields=["body", "edited_at"])
-            await embeds.sync(message, conversation)
-            publish(request, "message.updated", message)
+        await message_service.edit_message(
+            actor=request.member,
+            message=message,
+            body=request.POST.get("body", ""),
+            origin=request.headers.get(CLIENT_HEADER),
+        )
         await decorate_one(message)
         return render_message(request, message, conversation, request.member)
 
+    if not can(request.member, Action.EDIT_MESSAGE, message) or conversation.archived_at:
+        raise Forbidden("You can only edit your own messages.")
     await decorate_one(message)
     return render_message(request, message, conversation, request.member, editing=True)
 
 
 @require_POST
 @workspace_view
+@service_errors
 async def message_delete(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Delete outright, or leave a placeholder if the message has thread replies."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_ts)
-    if not can(request.member, Action.DELETE_MESSAGE, message) or conversation.archived_at:
-        return HttpResponseForbidden("You can't delete this message.")
-
-    if not message.parent_id and await message.replies.aexists():
-        message.body, message.deleted_at = "", timezone.now()
-        await message.asave(update_fields=["body", "deleted_at"])
-        await message.uploads.all().adelete()
-        await message.embeds.all().adelete()
-        publish(request, "message.updated", message)
+    placeholder = await message_service.delete_message(
+        actor=request.member, message=message, origin=request.headers.get(CLIENT_HEADER)
+    )
+    if placeholder:
         await decorate_one(message)
         return render_message(request, message, conversation, request.member)
-
-    publish(request, "message.deleted", message)
-    await message.adelete()
     if message.parent_id:
         # Removing a reply changes its parent's summary in the main list.
         parent = await get_message(conversation, message.parent.ts)
@@ -771,25 +717,27 @@ async def message_delete(request: WorkspaceRequest, conversation_id: str, messag
 
 @require_POST
 @workspace_view
+@service_errors
 async def join_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
-    if conversation.is_private and not can(request.member, Action.VIEW_PRIVATE_CHANNEL, conversation):
-        return HttpResponseForbidden("Private channels are join-by-invitation: ask a member to add you.")
-    if conversation.is_channel and not conversation.archived_at:
-        await ConversationMember.objects.aget_or_create(conversation=conversation, member=request.member)
+    try:
+        await channel_service.join_channel(
+            actor=request.member, channel=conversation, origin=request.headers.get(CLIENT_HEADER)
+        )
+    except ServiceError as error:
+        if error.code not in ("archived", "not_a_channel"):  # Those just show the conversation as it is.
+            raise
     return redirect(conversation)
 
 
 @require_POST
 @workspace_view
+@service_errors
 async def leave_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     conversation = await get_conversation(request, conversation_id)
-    if not conversation.is_channel or conversation.name == GENERAL_CHANNEL:
-        return HttpResponseForbidden("You can't leave #general or a DM.")
-    if conversation.is_private and await conversation.memberships.acount() <= 1:
-        # Nobody could ever get back in. Archive or delete it instead.
-        return HttpResponseForbidden("You're the last member of this private channel.")
-    await ConversationMember.objects.filter(conversation=conversation, member=request.member).adelete()
+    await channel_service.leave_channel(
+        actor=request.member, channel=conversation, origin=request.headers.get(CLIENT_HEADER)
+    )
     return redirect(await get_general(request))
 
 
@@ -816,29 +764,26 @@ async def channel_browse(request: WorkspaceRequest) -> HttpResponse:
 
 
 @workspace_view
+@service_errors
 async def channel_new(request: WorkspaceRequest) -> HttpResponse:
     """A modal form (htmx only). On success the browser is redirected to the new channel."""
     if not request.htmx:
         return redirect("chat:workspace_home", slug=request.workspace.slug)
     form = ChannelForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        name = form.cleaned_data["name"]
-        taken = Conversation.objects.filter(workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=name)
-        if not await taken.aexists():
-            try:
-                channel = await sync_to_async(create_channel)(
-                    workspace=request.workspace,
-                    creator=request.member,
-                    name=name,
-                    description=form.cleaned_data["description"],
-                    is_private=form.cleaned_data["is_private"],
-                )
-            except IntegrityError:
-                pass  # Created by someone else in the meantime.
-            else:
-                channel.workspace = request.workspace
-                return HttpResponseClientRedirect(channel.get_absolute_url())
-        form.add_error("name", f"#{name} already exists.")
+        try:
+            channel = await channel_service.new_channel(
+                actor=request.member,
+                name=form.cleaned_data["name"],
+                description=form.cleaned_data["description"],
+                is_private=form.cleaned_data["is_private"],
+                origin=request.headers.get(CLIENT_HEADER),
+            )
+        except Conflict as error:
+            form.add_error("name", error.message)
+        else:
+            channel.workspace = request.workspace
+            return HttpResponseClientRedirect(channel.get_absolute_url())
     # The whole dialog on GET; only the form when re-rendering errors into the open dialog.
     template = "chat/channel_new.html#form" if request.method == "POST" else "chat/channel_new.html"
     return render(request, template, {"form": form, "workspace": request.workspace})
@@ -846,26 +791,32 @@ async def channel_new(request: WorkspaceRequest) -> HttpResponse:
 
 @require_POST
 @workspace_view
+@service_errors
 async def channel_archive(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Toggle archived. Archived channels are read-only and leave everyone's sidebar."""
     channel = await get_conversation(request, conversation_id)
-    if not can(request.member, Action.ARCHIVE_CHANNEL, channel):
-        return HttpResponseForbidden("You can't archive this channel.")
-    channel.archived_at = None if channel.archived_at else timezone.now()
-    await channel.asave(update_fields=["archived_at"])
+    await channel_service.set_archived(
+        actor=request.member,
+        channel=channel,
+        archived=not channel.archived_at,
+        origin=request.headers.get(CLIENT_HEADER),
+    )
     return redirect(channel)  # Posted as a plain form, from the details modal or the archived banner.
 
 
 @require_POST
 @workspace_view
+@service_errors
 async def channel_delete(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Delete a channel with all its messages. The form asks for the channel name to confirm."""
     channel = await get_conversation(request, conversation_id)
     if not can(request.member, Action.DELETE_CHANNEL, channel):
-        return HttpResponseForbidden("You can't delete this channel.")
+        raise Forbidden("You can't delete this channel.")
     if request.POST.get("confirm", "").strip().lstrip("#") != channel.name:
         return HttpResponseBadRequest("Type the channel name to confirm.")
-    await channel.adelete()
+    await channel_service.delete_channel(
+        actor=request.member, channel=channel, origin=request.headers.get(CLIENT_HEADER)
+    )
     return redirect(await get_general(request))
 
 
@@ -877,10 +828,10 @@ DETAILS_TABS = ("about", "members", "settings")
 
 
 async def channel_or_404(request: WorkspaceRequest, conversation_id: str) -> Conversation:
-    channel = await get_conversation(request, conversation_id)
-    if not channel.is_channel:
-        raise Http404
-    return channel
+    try:
+        return await channel_service.get_channel(request.member, conversation_id)
+    except NotFound:
+        raise Http404 from None
 
 
 async def details_context(request: WorkspaceRequest, channel: Conversation, tab: str, *, adding: bool = False) -> dict:
@@ -945,6 +896,7 @@ async def channel_details(request: WorkspaceRequest, conversation_id: str) -> Ht
 
 @require_http_methods(["GET", "POST"])
 @workspace_view
+@service_errors
 async def channel_field(request: WorkspaceRequest, conversation_id: str, field: str) -> HttpResponse:
     """
     Edit the channel's name, topic or description in place, in the About tab (htmx only).
@@ -961,24 +913,20 @@ async def channel_field(request: WorkspaceRequest, conversation_id: str, field: 
     if request.method == "GET" and request.GET.get("show"):
         return render(request, "chat/channel_details.html#about_row", {**context, "allowed": {"edit": editable}})
     if not editable:
-        return HttpResponseForbidden("Only the channel's creator and admins can change it.")
+        raise Forbidden("Only the channel's creator and admins can change it.")
 
     form = ChannelFieldForm(request.POST or None, channel=channel, field=field)
     if request.method == "POST" and form.is_valid():
-        value = form.cleaned_data[field]
-        taken = (
-            field == "name"
-            and await Conversation.objects.filter(
-                workspace=request.workspace, kind=Conversation.Kind.CHANNEL, name=value
+        try:
+            await channel_service.update_channel(
+                actor=request.member,
+                channel=channel,
+                origin=request.headers.get(CLIENT_HEADER),
+                **{field: form.cleaned_data[field]},
             )
-            .exclude(pk=channel.pk)
-            .aexists()
-        )
-        if taken:
-            form.add_error(field, f"#{value} already exists.")
+        except Conflict as error:
+            form.add_error(field, error.message)
         else:
-            setattr(channel, field, value)
-            await channel.asave(update_fields=[field])
             return render(
                 request, "chat/channel_details.html#field_saved", {**context, "allowed": {"edit": True}, "oob": True}
             )
@@ -987,54 +935,61 @@ async def channel_field(request: WorkspaceRequest, conversation_id: str, field: 
 
 @require_POST
 @workspace_view
+@service_errors
 async def channel_privacy(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """
     `private=1` makes the channel private: only its current members keep access. `private=0`
     makes it public, which shows its whole history to everyone in the workspace.
     """
     channel = await channel_or_404(request, conversation_id)
-    if not can(request.member, Action.CHANGE_PRIVACY, channel):
-        return HttpResponseForbidden("You can't change this channel.")
-    make_private = request.POST.get("private") == "1"
-    if make_private and not channel.is_member:
-        return HttpResponseForbidden("Join the channel first, or you'd lose access to it.")
-    if channel.is_private != make_private:
-        channel.is_private = make_private
-        await channel.asave(update_fields=["is_private"])
+    await channel_service.set_privacy(
+        actor=request.member,
+        channel=channel,
+        private=request.POST.get("private") == "1",
+        origin=request.headers.get(CLIENT_HEADER),
+    )
     if request.htmx:
         return HttpResponseClientRedirect(channel.get_absolute_url())
     return redirect(channel)
 
 
+async def member_param(request: WorkspaceRequest) -> int:
+    """The `member` id in the POST data, or a 400."""
+    try:
+        return int(request.POST.get("member", ""))
+    except ValueError:
+        raise Invalid("Unknown member.") from None
+
+
 @require_POST
 @workspace_view
+@service_errors
 async def channel_add(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Add a workspace member to the channel. Only the channel's own members can add people."""
     channel = await channel_or_404(request, conversation_id)
-    if refusal := write_refusal(channel):
-        return refusal
-    try:
-        target = await request.workspace.members.aget(pk=int(request.POST.get("member", "")), deactivated_at=None)
-    except (ValueError, Member.DoesNotExist):
-        return HttpResponseBadRequest("Unknown member.")
-    await ConversationMember.objects.aget_or_create(conversation=channel, member=target)
+    await channel_service.add_members(
+        actor=request.member,
+        channel=channel,
+        member_ids=[await member_param(request)],
+        origin=request.headers.get(CLIENT_HEADER),
+    )
     return render_details(request, await details_context(request, channel, "members", adding=True))
 
 
 @require_POST
 @workspace_view
+@service_errors
 async def channel_remove(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Remove someone from the channel (its creator and admins). To remove yourself, leave."""
     channel = await channel_or_404(request, conversation_id)
     if not can(request.member, Action.REMOVE_FROM_CHANNEL, channel) or channel.archived_at:
-        return HttpResponseForbidden("Only the channel's creator and admins can remove people.")
-    try:
-        target_id = int(request.POST.get("member", ""))
-    except ValueError:
-        return HttpResponseBadRequest("Unknown member.")
-    if target_id == request.member.pk:
-        return HttpResponseBadRequest("Leave the channel instead.")
-    await ConversationMember.objects.filter(conversation=channel, member_id=target_id).adelete()
+        raise Forbidden("Only the channel's creator and admins can remove people.")  # Before reading the form.
+    await channel_service.remove_member(
+        actor=request.member,
+        channel=channel,
+        member_id=await member_param(request),
+        origin=request.headers.get(CLIENT_HEADER),
+    )
     return render_details(request, await details_context(request, channel, "members"))
 
 
@@ -1043,27 +998,17 @@ async def channel_remove(request: WorkspaceRequest, conversation_id: str) -> Htt
 
 @require_POST
 @workspace_view
+@service_errors
 async def react_view(request: WorkspaceRequest, conversation_id: str, message_ts: str) -> HttpResponse:
     """Toggle the member's `emoji` reaction on a message. Returns the message's reaction bar."""
     conversation = await get_conversation(request, conversation_id)
     message = await get_message(conversation, message_ts)
-    if refusal := write_refusal(conversation):
-        return refusal
-    if message.deleted_at:
-        return HttpResponseForbidden("This message was deleted.")
-    emoji = request.POST.get("emoji", "")
-    if not is_emoji(emoji):
-        return HttpResponseBadRequest("Unsupported emoji.")
-    removed, _ = await Reaction.objects.filter(message=message, member=request.member, emoji=emoji).adelete()
-    added = False
-    if not removed:
-        try:
-            await Reaction.objects.acreate(message=message, member=request.member, emoji=emoji)
-            added = True
-        except IntegrityError:
-            pass  # A double click raced with itself; the reaction exists either way.
-    activity_for = await record_reaction(message, request.member, emoji, added) if removed or added else frozenset()
-    publish(request, "reaction.changed", message, activity_for)
+    await message_service.toggle_reaction(
+        actor=request.member,
+        message=message,
+        emoji=request.POST.get("emoji", ""),
+        origin=request.headers.get(CLIENT_HEADER),
+    )
     await attach_reactions([message])
     return render(
         request,
@@ -1096,7 +1041,7 @@ async def dm_start(request: WorkspaceRequest) -> HttpResponse:
         other = await request.workspace.members.aget(pk=int(request.POST.get("member", "")), deactivated_at=None)
     except (ValueError, Member.DoesNotExist):
         return HttpResponseBadRequest("Unknown member.")
-    dm = await sync_to_async(get_or_create_dm)(request.member, other)
+    dm = await channel_service.open_dm(request.member, other)
     dm.workspace = request.workspace
     return redirect(dm)
 
@@ -1153,25 +1098,17 @@ async def activity_home(request: WorkspaceRequest) -> HttpResponse:
 
 
 @workspace_view
+@service_errors
 async def activity_open(request: WorkspaceRequest, activity_id: int) -> HttpResponse:
     """Mark one activity read and jump to its message."""
-    activity = (
-        await Activity.objects.select_related("message__parent", "conversation__workspace")
-        .filter(pk=activity_id, recipient=request.member)
-        .afirst()
-    )
-    if activity is None:
-        raise Http404
-    if activity.read_at is None:
-        activity.read_at = timezone.now()
-        await activity.asave(update_fields=["read_at"])
+    activity = await message_service.mark_activity_read(request.member, activity_id)
     return redirect(message_url(activity.message, activity.conversation))
 
 
 @require_POST
 @workspace_view
 async def activity_read_all(request: WorkspaceRequest) -> HttpResponse:
-    await Activity.objects.filter(recipient=request.member, read_at=None).aupdate(read_at=timezone.now())
+    await message_service.mark_all_activity_read(request.member)
     context = {"workspace": request.workspace, "member": request.member, "activity": await activity_feed(request.member)}
     html = render_to_string("chat/shell.html#activity_list", context, request)
     html += render_to_string("chat/shell.html#rail_badges", {**context, "oob": True, **await rail_counts(request.member)}, request)
@@ -1180,15 +1117,12 @@ async def activity_read_all(request: WorkspaceRequest) -> HttpResponse:
 
 @require_POST
 @workspace_view
+@service_errors
 async def notify_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
     """Set the member's notification preference for a channel (`level`: all, mentions or mute)."""
     conversation = await get_conversation(request, conversation_id)
     level = request.POST.get("level", "")
-    if level not in ConversationMember.Notify.values or not conversation.is_channel:
-        return HttpResponseBadRequest("Unknown notification level.")
-    updated = await ConversationMember.objects.filter(conversation=conversation, member=request.member).aupdate(notify=level)
-    if not updated:
-        return HttpResponseForbidden("Join the channel first.")
+    await channel_service.set_notify(member=request.member, conversation=conversation, level=level)
     conversation.notify = level
     conversation.notify_label = ConversationMember.Notify(level).label
     context = {
@@ -1397,6 +1331,10 @@ async def switcher(request: WorkspaceRequest) -> HttpResponse:
 # Live updates --------------------------------------------------------------------------------
 
 
+# The hub's kinds that open pages act on. Others go to agents only (docs/agent-api.md, Events).
+BROWSER_KINDS = frozenset({"message.created", "message.updated", "message.deleted", "reaction.changed", "doc.updated", "tabs.changed"})
+
+
 @workspace_view
 async def events_view(request: WorkspaceRequest) -> HttpResponse:
     """
@@ -1431,8 +1369,8 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
                 except TimeoutError:
                     yield ": ping\n\n"  # Keeps proxies from closing an idle connection.
                     continue
-                if client_id and event.origin == client_id:
-                    continue
+                if event.kind not in BROWSER_KINDS or (client_id and event.origin == client_id):
+                    continue  # The rest (tasks, membership, control signals) is for agents (api.feed).
                 if event.kind == "doc.updated":
                     if payload := await document_event_payload(event, viewer):
                         yield sse_message("doc", json.dumps(payload))

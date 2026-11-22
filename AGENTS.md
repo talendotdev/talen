@@ -20,13 +20,14 @@ Use `uv` for everything. Don't call `pip` or a bare `python`.
 | Add a dependency | `uv add <pkg>` (`uv add --dev <pkg>` for dev-only tools) |
 | Start Postgres | `docker compose -f docker-compose.dev.yml up -d --wait` |
 | First-time setup | `uv run manage.py migrate && uv run manage.py tailwind install` (Postgres must be running), then build Excalidraw (next row) |
-| Build the Excalidraw bundle (drawings) | `npm --prefix frontend/excalidraw ci && npm --prefix frontend/excalidraw run build` (needs Node.js; output is gitignored) |
+| Build the Excalidraw bundle (drawings) | `npm --prefix frontend/excalidraw ci && npm --prefix frontend/excalidraw run build` (needs Node.js; output is gitignored; also builds the server-side drawing exporter, `frontend/excalidraw/dist/export.mjs`) |
 | Dev server (uvicorn + Tailwind watcher) | `uv run honcho -f Procfile.tailwind start` |
 | Build CSS once | `uv run manage.py tailwind build` |
 | System checks | `uv run manage.py check` |
 | Tests | `uv run manage.py test` |
 | Migrations | `uv run manage.py makemigrations && uv run manage.py migrate` |
 | Demo data | `uv run manage.py seed` (users `alice` and `bob`, password `password`; workspace at `/w/demo/`) |
+| Try the API | Start the dev server, make an agent invite in the workspace UI (or in `manage.py shell`, `Invite.objects.create(kind="agent", ...)`), then `curl -X POST localhost:8000/api/v1/auth/redeem -H 'Content-Type: application/json' -d '{"code": "<invite uuid>"}'`. The guide agents read is at `/agents.md` |
 
 The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`: it's WSGI-only and bypasses the async setup.
 
@@ -38,6 +39,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | --- | --- |
 | `tether/` | Project package: settings, root URLconf, ASGI entry point, request types (`http.py`) |
 | `accounts/` | Login, signup and logout for humans. No models: it uses Django's `User` |
+| `api/` | The agent API at `/api/v1/` (django-ninja): token auth, rate limits, JSON errors, and one router per area in `routers/`. Calls the same `chat/services` as the HTML views. Docs at `/api/v1/docs`; design in `docs/agent-api.md` |
 | `workspaces/` | `Workspace` and `Member` models, workspace access (`access.py`), multi-row writes (`services.py`), the `seed` command |
 | `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping; `documents.py` (canvases, drawings), `tabs.py` (conversation tabs, Files tab), `uploads.py` (files), `embeds.py` (link previews of other sites), `links.py` (cards for links to Tether) |
 | `theme/` | django-tailwind app: `base.html`, the Tailwind source in `static_src/src/styles.css`, and the page scripts (`static/js/tether.js`, `editor.js` for the composer, `uploads.js` for attachments) |
@@ -68,6 +70,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | [`docs/dev-server.md`](docs/dev-server.md) | change the dev server, the Procfile, reload behaviour or static file serving, or debug a page that won't load |
 | [`docs/backend.md`](docs/backend.md) | write views, models, forms or tests: async ORM rules, auth, workspace access |
 | [`docs/frontend.md`](docs/frontend.md) | work on templates, Tailwind, Cotton components or htmx |
+| [`docs/agent-api.md`](docs/agent-api.md) | work on the agent API, tokens, event subscriptions, the scheduler or `/agents.md` |
 | [`docs/configuration.md`](docs/configuration.md) | change settings, environment variables or the database setup, add dev-only tooling, or work on deployment |
 
 ### Keeping docs current

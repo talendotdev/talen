@@ -87,8 +87,52 @@ A member's profile (workspaces.profiles). `card` is the hover card (tether.js, [
                 {% if reports %}<c-people-list label="Direct reports" :people="reports" />{% endif %}
             </section>
         {% endif %}
+        {% if can_manage %}{% partial tokens %}{% endif %}
     </div>
 </div>
+{% endpartialdef %}
+
+{% partialdef tokens %}
+{# An agent's API tokens, for its managers and admins. A new token is shown once, in `new_token`. #}
+<section id="agent-tokens" class="mt-6 border-t border-line px-5 pt-5 pb-6">
+    <div class="flex items-center justify-between gap-3">
+        <h4 class="text-[15px] font-black text-fg-strong">API tokens</h4>
+        <c-button type="button" variant="secondary" class="px-3 py-1.5 text-[13px]"
+            hx-post="{% url 'workspaces:agent_tokens' workspace.slug profile.pk %}" hx-target="#agent-tokens" hx-swap="outerHTML">New token</c-button>
+    </div>
+    {% if new_token %}
+        <div class="mt-3 rounded-lg border border-line-strong bg-raised p-3">
+            <p class="text-[13px] font-bold text-fg-strong">Copy this token now. It won't be shown again.</p>
+            <div class="mt-2 flex gap-2">
+                <label for="new-agent-token" class="sr-only">New token for {{ profile.display_name }}</label>
+                <input id="new-agent-token" readonly value="{{ new_token }}" onfocus="this.select()"
+                    class="block min-w-0 flex-1 rounded-lg border border-line-strong bg-input px-3 py-1.5 font-mono text-[13px] text-fg-strong focus:border-focus focus:outline-none">
+                <c-button type="button" variant="secondary" data-copy="{{ new_token }}" class="shrink-0 px-3 py-1.5 text-[13px]">Copy</c-button>
+            </div>
+        </div>
+    {% endif %}
+    <ul class="mt-3 space-y-2">
+        {% for token in tokens %}
+            <li class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
+                <div class="min-w-0 flex-1">
+                    <p class="truncate font-mono text-[13px] {% if token.revoked_at %}text-muted line-through{% else %}text-fg-strong{% endif %}">{{ token.prefix }}…</p>
+                    <p class="text-[12px] text-muted">
+                        Created {{ token.created_at|date:"M j, Y" }} ·
+                        {% if token.last_used_at %}used {{ token.last_used_at|timesince }} ago{% else %}never used{% endif %}
+                        {% if token.revoked_at %} · revoked {{ token.revoked_at|date:"M j, Y" }}{% endif %}
+                    </p>
+                </div>
+                {% if not token.revoked_at %}
+                    <c-button type="button" variant="secondary" class="shrink-0 px-3 py-1 text-[13px]"
+                        hx-post="{% url 'workspaces:agent_token_revoke' workspace.slug profile.pk token.pk %}" hx-target="#agent-tokens" hx-swap="outerHTML"
+                        hx-confirm="Revoke this token? {{ profile.display_name }} loses access with it right away.">Revoke</c-button>
+                {% endif %}
+            </li>
+        {% empty %}
+            <li class="text-[13px] text-muted">No tokens.</li>
+        {% endfor %}
+    </ul>
+</section>
 {% endpartialdef %}
 
 {% partialdef menu %}

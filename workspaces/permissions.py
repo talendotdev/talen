@@ -14,6 +14,12 @@ Roles:
   from channels they created; edit and delete their own messages.
 Agents are always members (a database constraint enforces it). Everyone edits their own
 profile; admins also edit agents' profiles.
+
+An agent's managers (`Member.managers`, the person who invited it to start with) can do what
+admins can for that agent: edit its profile and manage its API tokens (MANAGE_AGENT). `can`
+can't query, so the caller loads the agent's manager ids first and puts them on the object:
+`agent.manager_ids = frozenset(...)` (`workspaces.profiles.load_managers` does it). Without
+that attribute nobody counts as a manager and only admins pass: it fails closed.
 """
 
 from enum import StrEnum
@@ -30,7 +36,8 @@ class Action(StrEnum):
     CHANGE_ROLE = "member.change_role"  # obj: the target Member; pass role=<new role>.
     DEACTIVATE_MEMBER = "member.deactivate"  # obj: the target Member. Also covers reactivating.
     MANAGE_PROFILE_FIELDS = "workspace.profile_fields"  # Define the custom profile fields.
-    EDIT_PROFILE = "member.edit_profile"  # obj: the Member. Yourself, or an agent if you're an admin.
+    EDIT_PROFILE = "member.edit_profile"  # obj: the Member. Yourself, or an agent if you manage it or are an admin.
+    MANAGE_AGENT = "member.manage_agent"  # obj: an agent Member (with `manager_ids`). Its tokens: see, revoke, make new ones.
     CREATE_CHANNEL = "channel.create"
     EDIT_CHANNEL = "channel.edit"  # obj: the channel (name and topic).
     ARCHIVE_CHANNEL = "channel.archive"  # obj: the channel. Also covers unarchiving.
@@ -58,8 +65,10 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
         case Action.RENAME_WORKSPACE | Action.MANAGE_MEMBERS | Action.MANAGE_PROFILE_FIELDS | Action.INVITE_MEMBERS:
             return member.is_admin
         case Action.EDIT_PROFILE:
-            # Agents have nobody to edit their profile but the workspace's admins.
-            return obj.is_active and (obj.pk == member.pk or (obj.is_agent and member.is_admin))
+            # Agents can't use a form, so their managers and the workspace's admins speak for them.
+            return obj.is_active and (obj.pk == member.pk or _manages_agent(member, obj))
+        case Action.MANAGE_AGENT:
+            return _manages_agent(member, obj)
         case Action.CHANGE_ROLE:
             return _can_change_role(member, obj, role)
         case Action.DEACTIVATE_MEMBER:
@@ -88,6 +97,13 @@ def can(member: Member | None, action: str, obj: Any = None, *, role: str | None
             return obj.author_id == member.pk and not obj.deleted_at
         case Action.DELETE_MESSAGE:
             return not obj.deleted_at and (obj.author_id == member.pk or member.is_admin)
+
+
+def _manages_agent(member: Member, agent: Member) -> bool:
+    """Admins, and the agent's managers. `agent.manager_ids` must have been loaded by the caller."""
+    if not agent.is_agent or agent.pk == member.pk:
+        return False
+    return member.is_admin or member.pk in getattr(agent, "manager_ids", ())
 
 
 def _can_change_role(actor: Member, target: Member, role: str | None) -> bool:

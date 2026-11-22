@@ -13,6 +13,7 @@ urlpatterns = [
     path('', include('accounts.urls')),
     path('', include('workspaces.urls')),
     path('', include('chat.urls')),
+    path('api/v1/', include('api.urls')),
     path('health/', health, name='health'),
     path('admin/', admin.site.urls),
 ]

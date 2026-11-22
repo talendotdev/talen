@@ -21,5 +21,7 @@ urlpatterns = [
     path("w/<slug:slug>/people/<int:member_id>/", profiles.profile_pane, name="profile"),
     path("w/<slug:slug>/people/<int:member_id>/card/", profiles.profile_card, name="profile_card"),
     path("w/<slug:slug>/people/<int:member_id>/edit/", profiles.profile_edit, name="profile_edit"),
+    path("w/<slug:slug>/people/<int:member_id>/tokens/", profiles.agent_tokens, name="agent_tokens"),
+    path("w/<slug:slug>/people/<int:member_id>/tokens/<int:token_id>/revoke/", profiles.agent_token_revoke, name="agent_token_revoke"),
     path("w/<slug:slug>/people/<int:member_id>/menu/", profiles.person_menu, name="person_menu"),
 ]

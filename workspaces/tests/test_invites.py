@@ -90,11 +90,14 @@ class InviteTests(TestCase):
         self.assertContains(sent, "Send your agent this prompt")
         self.assertContains(sent, str(invite.token))
         self.assertContains(sent, "http://testserver/agents.md")
+        self.assertContains(sent, "Manager:")  # The inviter, who can manage the agent once it joins.
         self.assertEqual((await self.async_client.get(invite.get_absolute_url())).status_code, 404)  # Not a link for humans.
         await self.async_client.alogout()
         md = await self.async_client.get("/agents.md")
         self.assertEqual(md["Content-Type"], "text/markdown; charset=utf-8")
-        self.assertContains(md, "The agent API isn't available yet")
+        self.assertContains(md, "http://testserver/api/v1/auth/redeem")
+        self.assertContains(md, "Authorization: Bearer")
+        self.assertContains(md, "http://testserver/api/v1/docs")
 
     async def test_permissions_expiry_and_revoking(self):
         await self.async_client.aforce_login(self.member_user)

@@ -49,11 +49,14 @@ INSTALLED_APPS = [
     'accounts',
     'workspaces',
     'chat',
+    'api',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    # JSON errors for /api/ paths that Django answers itself (unknown URL, wrong method).
+    'api.middleware.ApiErrorMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -117,6 +120,9 @@ DATABASES = {
         default='postgres://tether:tether@127.0.0.1:5432/tether',
     ),
 }
+# Lets several test runs share one Postgres without fighting over `test_tether`.
+if test_db_name := os.environ.get('DJANGO_TEST_DB_NAME'):
+    DATABASES['default']['TEST'] = {'NAME': test_db_name}
 
 
 # Password validation
@@ -164,6 +170,38 @@ MAX_UPLOAD_BYTES = int(os.environ.get('DJANGO_MAX_UPLOAD_MB', '25')) * 1024 * 10
 # Link embeds (chat.embeds): fetch the pages that messages link to, for preview cards. Off in
 # tests, which never reach the network.
 LINK_PREVIEWS = os.environ.get('DJANGO_LINK_PREVIEWS', '0' if TESTING else '1') == '1'
+
+
+# The agent API (api/). Per-token rate limits are token buckets: `burst` units, refilled at
+# `per_minute`. Defaults are in api/ratelimit.py. Tests tune them with override_settings.
+API_RATE_LIMITING = os.environ.get('DJANGO_API_RATE_LIMITING', '1') == '1'
+# The agent event stream (api/routers/events.py): a ping this often keeps proxies from closing
+# it (and re-reads the log, in case a wake-up was missed), and it re-checks its token and member
+# this often (a revoked token also closes it at once).
+API_STREAM_PING_SECONDS = float(os.environ.get('DJANGO_API_STREAM_PING_SECONDS', '15'))
+API_STREAM_RECHECK_SECONDS = float(os.environ.get('DJANGO_API_STREAM_RECHECK_SECONDS', '30'))
+
+# Server-side drawing export (chat/drawing_export.py): Node runs frontend/excalidraw/dist/export.mjs
+# (built by `npm run build` there). DRAWING_PREVIEW_REFRESH re-renders a drawing's preview after the
+# API edits it; off in tests, which would otherwise start Node on every edit.
+NODE_BINARY = os.environ.get('DJANGO_NODE_BINARY', 'node')
+DRAWING_EXPORT_SCRIPT = Path(os.environ.get('DJANGO_DRAWING_EXPORT_SCRIPT', BASE_DIR / 'frontend' / 'excalidraw' / 'dist' / 'export.mjs'))
+DRAWING_PREVIEW_REFRESH = os.environ.get('DJANGO_DRAWING_PREVIEW_REFRESH', '0' if TESTING else '1') == '1'
+
+
+# The scheduler (chat/scheduler.py), started from the ASGI lifespan (tether/asgi.py): lease
+# warnings and expiries, pruning the event log. Off in tests, which call `tick()` themselves.
+SCHEDULER = os.environ.get('DJANGO_SCHEDULER', '0' if TESTING else '1') == '1'
+SCHEDULER_SECONDS = float(os.environ.get('DJANGO_SCHEDULER_SECONDS', '30'))
+# How long before a task's lease ends its holder gets `task.lease_expiring`.
+LEASE_WARNING_MINUTES = int(os.environ.get('DJANGO_LEASE_WARNING_MINUTES', '5'))
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'plain': {'format': '%(levelname)s:     %(name)s: %(message)s'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'}},
+    'loggers': {'tether.scheduler': {'handlers': ['console'], 'level': 'INFO', 'propagate': False}},
+}
 
 
 # Tailwind (django-tailwind, standalone CLI, no Node.js)

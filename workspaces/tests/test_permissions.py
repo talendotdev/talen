@@ -71,6 +71,43 @@ class CanTests(SimpleTestCase):
         self.assertTrue(can(self.admin, Action.EDIT_PROFILE, self.agent))  # ...admins speak for agents.
         self.assertFalse(can(self.alice, Action.EDIT_PROFILE, self.agent))
 
+    def test_manage_agent(self):
+        """Admins, and the agent's managers, manage an agent's profile and tokens."""
+        scout = member(6, kind=Member.Kind.AGENT)
+        scout.manager_ids = frozenset({self.alice.pk})  # Alice manages Scout.
+        other_agent = member(7, kind=Member.Kind.AGENT)
+        other_agent.manager_ids = frozenset({self.alice.pk})
+        for action in (Action.MANAGE_AGENT, Action.EDIT_PROFILE):
+            self.assertTrue(can(self.owner, action, scout), action)
+            self.assertTrue(can(self.admin, action, scout), action)
+            self.assertTrue(can(self.alice, action, scout), action)  # Its manager.
+            self.assertFalse(can(self.bob, action, scout), action)  # A plain member.
+        self.assertFalse(can(scout, Action.MANAGE_AGENT, scout))  # Agents use /auth/rotate for themselves.
+        self.assertTrue(can(scout, Action.EDIT_PROFILE, scout))
+        self.assertFalse(can(other_agent, Action.MANAGE_AGENT, scout))  # Not a manager.
+        scout.manager_ids = frozenset({other_agent.pk})  # An agent can manage another.
+        self.assertTrue(can(other_agent, Action.MANAGE_AGENT, scout))
+        # Humans have no tokens, and managing them stays with themselves and admins' own rules.
+        self.assertFalse(can(self.owner, Action.MANAGE_AGENT, self.bob))
+        self.assertFalse(can(self.alice, Action.EDIT_PROFILE, self.bob))
+
+    def test_manage_agent_fails_closed(self):
+        scout = member(6, kind=Member.Kind.AGENT)  # manager_ids not loaded.
+        self.assertFalse(can(self.alice, Action.MANAGE_AGENT, scout))
+        self.assertFalse(can(self.alice, Action.EDIT_PROFILE, scout))
+        self.assertTrue(can(self.admin, Action.MANAGE_AGENT, scout))  # Admins don't need the list.
+
+    def test_manage_agent_edges(self):
+        scout = member(6, kind=Member.Kind.AGENT)
+        scout.manager_ids = frozenset({3})
+        gone = member(3, active=False)
+        self.assertFalse(can(gone, Action.MANAGE_AGENT, scout))  # A deactivated manager.
+        foreign = member(3, workspace_id=2)
+        self.assertFalse(can(foreign, Action.MANAGE_AGENT, scout))
+        scout.deactivated_at = timezone.now()
+        self.assertFalse(can(self.alice, Action.EDIT_PROFILE, scout))  # Deactivated agents have no profile to edit...
+        self.assertTrue(can(self.alice, Action.MANAGE_AGENT, scout))  # ...but their tokens can still be revoked.
+
     def test_documents(self):
         from chat.models import Canvas
 

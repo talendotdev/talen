@@ -20,4 +20,19 @@ await build({
 cpSync(`${dist}index.css`, `${out}excalidraw.css`);
 // Excalidraw loads fonts from window.EXCALIDRAW_ASSET_PATH + "fonts/" when it needs them.
 cpSync(`${dist}fonts`, `${out}fonts`, { recursive: true });
-console.log(`Built Excalidraw into ${out}`);
+
+// The server-side exporter (export.mjs): Excalidraw's exportToSvg under jsdom, run by chat/drawing_export.py.
+await build({
+  entryPoints: { export: "export.mjs" },
+  bundle: true,
+  minify: true,
+  format: "esm",
+  platform: "node",
+  outdir: new URL("dist/", import.meta.url).pathname,
+  define: { "process.env.NODE_ENV": '"production"' },
+  outExtension: { ".js": ".mjs" },
+  loader: { ".css": "empty" },
+  external: ["jsdom"],
+  logLevel: "warning",
+});
+console.log(`Built Excalidraw into ${out}, and the exporter into dist/export.mjs`);

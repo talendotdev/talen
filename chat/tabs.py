@@ -11,37 +11,30 @@ pinned or not, is listed in its Files tab (`conversation_files`).
   change does the same on the `tether:tabs-changed` trigger (theme/static/js/tether.js).
 """
 
-from urllib.parse import urlsplit
-
 from django import forms
-from django.core.validators import URLValidator
-from django.db.models import Max, Prefetch
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseForbidden,
+)
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_POST
 
 from chat.access import is_participant
-from chat.live import Event, hub
-from chat.models import Canvas, Conversation, Drawing, Tab, Upload
+from chat.documents import origin_of
+from chat.models import Conversation, Tab, Upload
+from chat.services import tabs as service
+from chat.services.errors import ServiceError, as_response
+from chat.services.tabs import MAX_TABS, load_tabs, with_targets  # noqa: F401  (re-exported)
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.permissions import Action, can
 
-MAX_TABS = 50
 TRIGGER = "tether:tabs-changed"
 
 
 # Loading ---------------------------------------------------------------------------------------
-
-
-def with_targets(qs):
-    return qs.select_related("canvas__workspace", "drawing__workspace", "list__workspace")
-
-
-async def load_tabs(conversation: Conversation) -> list[Tab]:
-    """The top-level tabs, in order, each with `children` (a folder's items) loaded."""
-    items = Prefetch("items", queryset=with_targets(Tab.objects.all()), to_attr="children")
-    return [t async for t in with_targets(conversation.tabs.filter(folder=None)).prefetch_related(items)]
 
 
 async def active_tab_key(conversation: Conversation, doc) -> str:
@@ -68,65 +61,31 @@ async def tab_context(request: WorkspaceRequest, conversation: Conversation, act
 
 
 async def editable_conversation(request: WorkspaceRequest, conversation_id: str) -> Conversation:
-    from chat.views import get_conversation
+    """The conversation (404 if unreadable) when the member may change its tabs; else PermissionError."""
+    from chat.views import attach_partners
 
-    conversation = await get_conversation(request, conversation_id)
-    conversation.is_member = await is_participant(request.member, conversation)
-    if not conversation.is_member or conversation.archived_at:
-        raise PermissionError
+    try:
+        conversation = await service.editable_conversation(request.member, conversation_id)
+    except service.Forbidden:
+        raise PermissionError from None
+    except ServiceError as error:
+        as_response(error)  # NotFound: raises Http404.
+    await attach_partners([conversation], request.member)
     return conversation
 
 
 async def get_tab(conversation: Conversation, tab_id: int) -> Tab:
-    tab = await with_targets(Tab.objects.filter(conversation=conversation, pk=tab_id)).afirst()
-    if tab is None:
-        raise Http404
-    return tab
+    try:
+        return await service.get_tab(conversation, tab_id)
+    except ServiceError as error:
+        as_response(error)
 
 
 async def get_folder(conversation: Conversation, folder_id: str | None) -> Tab | None:
-    if not folder_id:
-        return None
     try:
-        return await Tab.objects.aget(conversation=conversation, pk=int(folder_id), kind=Tab.Kind.FOLDER)
-    except (ValueError, Tab.DoesNotExist):
-        raise Http404 from None
-
-
-async def next_position(conversation: Conversation, folder: Tab | None) -> int:
-    top = await Tab.objects.filter(conversation=conversation, folder=folder).aaggregate(top=Max("position"))
-    return 0 if top["top"] is None else top["top"] + 1
-
-
-async def add_tab(request: WorkspaceRequest, conversation: Conversation, folder: Tab | None = None, **fields) -> Tab | None:
-    """Add a tab at the end (of the folder, if given). None if the conversation has too many."""
-    if await Tab.objects.filter(conversation=conversation).acount() >= MAX_TABS:
-        return None
-    tab = await Tab.objects.acreate(
-        conversation=conversation,
-        folder=folder,
-        position=await next_position(conversation, folder),
-        created_by=request.member,
-        **fields,
-    )
-    changed(request, conversation)
-    return tab
-
-
-def changed(request: WorkspaceRequest, conversation: Conversation) -> None:
-    """Tell open pages to re-fetch the tab bar."""
-    from chat.views import CLIENT_HEADER
-
-    hub.publish(
-        request.workspace.pk,
-        Event(
-            "tabs.changed",
-            conversation.pk,
-            0,
-            origin=request.headers.get(CLIENT_HEADER),
-            payload={"conversation": conversation.public_id},
-        ),
-    )
+        return await service.get_folder(conversation, folder_id)
+    except ServiceError as error:
+        as_response(error)
 
 
 def triggered(response: HttpResponse) -> HttpResponse:
@@ -219,20 +178,13 @@ class LinkForm(forms.Form):
     emoji = forms.CharField(max_length=32, required=False, widget=forms.HiddenInput)
 
     def clean_url(self) -> str:
-        url = self.cleaned_data["url"].strip()
-        if "://" not in url:
-            url = f"https://{url}"
         try:
-            URLValidator(schemes=["http", "https"])(url)
-        except forms.ValidationError:
-            raise forms.ValidationError("Enter a web address, like https://example.com.") from None
-        return url
+            return service.clean_url(self.cleaned_data["url"])
+        except service.Invalid as error:
+            raise forms.ValidationError(error.message) from None
 
     def clean_emoji(self) -> str:
-        from chat.emoji import is_emoji
-
-        emoji = self.cleaned_data["emoji"]
-        return emoji if emoji and is_emoji(emoji) else ""
+        return service.clean_emoji(self.cleaned_data["emoji"])
 
 
 class FolderForm(forms.Form):
@@ -258,14 +210,16 @@ async def tab_form(request: WorkspaceRequest, conversation_id: str, kind: str, t
     form = form_class(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
-        if kind == Tab.Kind.LINK and not data["title"]:
-            data["title"] = urlsplit(data["url"]).netloc.removeprefix("www.")[:200]
-        if tab is None:
-            if await add_tab(request, conversation, folder, kind=kind, **data) is None:
-                return HttpResponseBadRequest(f"A conversation can have up to {MAX_TABS} tabs.")
-        else:
-            await Tab.objects.filter(pk=tab.pk).aupdate(**data)
-            changed(request, conversation)
+        call = {"actor": request.member, "conversation": conversation, "origin": origin_of(request)}
+        try:
+            if tab is not None:
+                await service.edit_tab(**call, tab_id=tab.pk, **data)
+            elif kind == Tab.Kind.LINK:
+                await service.add_link(**call, folder_id=folder.pk if folder else None, **data)
+            else:
+                await service.add_folder(**call, folder_id=folder.pk if folder else None, **data)
+        except ServiceError as error:
+            return as_response(error)
         response = HttpResponse()
         response["HX-Trigger"] = f"{TRIGGER}, tether:close-modal"
         return response
@@ -300,38 +254,22 @@ async def tab_action(request: WorkspaceRequest, conversation_id: str, tab_id: in
         conversation = await editable_conversation(request, conversation_id)
     except PermissionError:
         return forbidden()
-    tab = await get_tab(conversation, tab_id)
     action = request.POST.get("action")
-    if action == "remove":
-        await tab.adelete()  # A folder takes its items with it.
-    elif action in ("left", "right"):
-        siblings = [t async for t in Tab.objects.filter(conversation=conversation, folder_id=tab.folder_id)]
-        index = next(i for i, t in enumerate(siblings) if t.pk == tab.pk)
-        other = index - 1 if action == "left" else index + 1
-        if 0 <= other < len(siblings):
-            siblings[index], siblings[other] = siblings[other], siblings[index]
-        await renumber(siblings)
-    elif action == "move":
-        folder = await get_folder(conversation, request.POST.get("folder"))
-        if tab.kind == Tab.Kind.FOLDER and folder is not None:
-            return HttpResponseBadRequest("Folders can't go inside folders.")
-        if folder is None or folder.pk != tab.folder_id:
-            tab.folder = folder
-            tab.position = await next_position(conversation, folder)
-            await tab.asave(update_fields=["folder", "position"])
-    else:
-        return HttpResponseBadRequest("Unknown action.")
-    changed(request, conversation)
+    call = {"actor": request.member, "conversation": conversation, "tab_id": tab_id, "origin": origin_of(request)}
+    try:
+        if action == "remove":
+            await service.remove_tab(**call)
+        elif action in ("left", "right"):
+            await service.shift_tab(**call, direction=action)
+        elif action == "move":
+            await service.move_tab(**call, folder_id=request.POST.get("folder"))
+        else:
+            return HttpResponseBadRequest("Unknown action.")
+    except ServiceError as error:
+        return as_response(error)
     if request.POST.get("from") == "edit":
         return triggered(render(request, "chat/tabs.html#edit_body", await tab_context(request, conversation, "")))
     return triggered(HttpResponse())
-
-
-async def renumber(tabs: list[Tab]) -> None:
-    for position, t in enumerate(tabs):
-        if t.position != position:
-            t.position = position
-            await t.asave(update_fields=["position"])
 
 
 @require_POST
@@ -345,24 +283,18 @@ async def tab_pin(request: WorkspaceRequest, conversation_id: str) -> HttpRespon
         conversation = await editable_conversation(request, conversation_id)
     except PermissionError:
         return forbidden()
-    kind = request.POST.get("kind")
-    from chat.documents import KINDS
-
-    if kind not in KINDS:
-        return HttpResponseBadRequest("Pin a canvas, a list or a drawing.")
-    model = KINDS[kind]
+    call = {
+        "actor": request.member,
+        "conversation": conversation,
+        "kind": request.POST.get("kind"),
+        "doc_id": request.POST.get("id", ""),
+        "origin": origin_of(request),
+    }
     try:
-        doc = await model.objects.select_related("workspace", "updated_by").aget(conversation=conversation, public_id=request.POST.get("id", ""))
-    except model.DoesNotExist:
-        raise Http404 from None
-    existing = Tab.objects.filter(conversation=conversation, **{kind: doc})
-    if request.POST.get("remove") == "1":
-        await existing.adelete()
-        changed(request, conversation)
-    elif not await existing.aexists():
-        if await add_tab(request, conversation, kind=kind, **{kind: doc}) is None:
-            return HttpResponseBadRequest(f"A conversation can have up to {MAX_TABS} tabs.")
-    doc.kind, doc.pinned = kind, await existing.aexists()
+        doc = await (service.unpin_document if request.POST.get("remove") == "1" else service.pin_document)(**call)
+    except ServiceError as error:
+        return as_response(error)
+    doc.pinned = await Tab.objects.filter(conversation=conversation, **{doc.kind: doc}).aexists()
     doc.can_delete = can(request.member, Action.DELETE_DOCUMENT, doc)
     context = {"workspace": request.workspace, "conversation": conversation, "f": doc, "can_edit_tabs": True}
     return triggered(render(request, "chat/files.html#doc_row", context))

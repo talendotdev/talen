@@ -9,8 +9,9 @@ Inviting people. The invite modal (workspaces/invite.html) has three steps:
    with a link to /agents.md (`agents_md`) and its one-time code.
 
 Owners and admins invite (INVITE_MEMBERS) and can revoke pending invites from Members. Invites
-are single-use and expire after Invite.DAYS. Agents can't redeem their code yet: there's no
-agent API (TODOs.md, Later); /agents.md says so.
+are single-use and expire after Invite.DAYS. An agent redeems its code through the API
+(`POST /api/v1/auth/redeem`, services.accept_agent_invite), which makes whoever invited it
+the agent's manager; step 3 says so.
 """
 
 from asgiref.sync import sync_to_async
