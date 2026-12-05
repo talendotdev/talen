@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from chat import events
 from chat.models import EventLog, Task
+from tether.db import release_db
 
 logger = logging.getLogger("tether.scheduler")
 
@@ -105,6 +106,7 @@ async def run() -> None:
                 raise
             except Exception:
                 logger.exception("Scheduler pass failed.")
+            await release_db()
             await asyncio.sleep(settings.SCHEDULER_SECONDS)
     finally:
         logger.info("Scheduler stopped.")

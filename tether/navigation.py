@@ -40,6 +40,15 @@ def is_navigation(request) -> bool:
     return bool(htmx) and (htmx.boosted or htmx.history_restore_request)
 
 
+def show_toolbar(request) -> bool:
+    """The debug toolbar's SHOW_TOOLBAR_CALLBACK. It runs before HtmxMiddleware, so it reads the headers."""
+    from debug_toolbar.middleware import show_toolbar as default
+
+    headers = request.headers
+    navigating = headers.get("HX-Boosted") == "true" or headers.get("HX-History-Restore-Request") == "true"
+    return not navigating and default(request)
+
+
 def layout(request) -> str:
     """The template chat/shell.html extends: the whole page, or only #workspace-view's contents."""
     if getattr(request, "navigation", False):

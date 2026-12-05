@@ -1093,7 +1093,22 @@ document.addEventListener("htmx:beforeSend", (event) => {
   if (!isNavigation(requestConfig) || requestConfig.verb !== "get") return;
   if (navigationRequest && navigationRequest !== xhr) navigationRequest.abort();
   navigationRequest = xhr;
+  showPending(event.detail.elt, xhr);
 });
+
+// Answer the click before the server does: the clicked item lights up, and a slow page gets a
+// progress bar (both styled from these attributes, styles.css).
+function showPending(link, xhr) {
+  const clear = () => document.querySelectorAll("[data-pending]").forEach((el) => el.removeAttribute("data-pending"));
+  clear();
+  if (link instanceof HTMLAnchorElement) link.setAttribute("data-pending", "");
+  document.documentElement.setAttribute("data-navigating", "");
+  xhr.addEventListener("loadend", () => {
+    if (navigationRequest !== xhr) return; // Aborted by a later click, which is still pending.
+    clear();
+    document.documentElement.removeAttribute("data-navigating");
+  });
+}
 
 document.addEventListener("htmx:beforeOnLoad", (event) => {
   const { xhr, requestConfig } = event.detail;

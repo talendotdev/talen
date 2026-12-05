@@ -54,6 +54,7 @@ from chat.services.messages import mark_read  # noqa: F401 (other modules import
 from chat.tasks import todo_context
 from chat.uploads import attach_uploads, pending
 from tether import navigation
+from tether.db import release_db
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
@@ -1390,6 +1391,7 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
         with hub.subscribe(request.workspace.pk, viewer.pk) as queue, page:
             yield ": connected\n\n"
             while True:
+                await release_db()  # An open page mustn't hold a pooled connection.
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=SSE_PING_SECONDS)
                 except TimeoutError:

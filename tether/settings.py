@@ -41,6 +41,8 @@ SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE_COOKIES
 SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))
 
 
+TESTING = 'test' in sys.argv or 'PYTEST_VERSION' in os.environ
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -78,8 +80,6 @@ MIDDLEWARE = [
     'tether.middleware.timezone_middleware',
 ]
 
-TESTING = 'test' in sys.argv or 'PYTEST_VERSION' in os.environ
-
 # Dev-only tooling. django-debug-toolbar is a dev dependency, so it is absent
 # after `uv sync --no-dev`.
 if DEBUG:
@@ -94,6 +94,8 @@ if DEBUG:
         DEBUG_TOOLBAR_CONFIG = {
             # Keeps the toolbar in place when htmx swaps the <body> (hx-boost).
             'ROOT_TAG_EXTRA_ATTRS': 'hx-preserve',
+            # Not on navigations: it would double their time and can't show anything for them.
+            'SHOW_TOOLBAR_CALLBACK': 'tether.navigation.show_toolbar',
         }
 
 ROOT_URLCONF = 'tether.urls'
@@ -131,6 +133,14 @@ DATABASES = {
         default='postgres://tether:tether@127.0.0.1:5432/tether',
     ),
 }
+# A pool, so requests don't each open a connection (about 25ms). Code that outlives a request
+# gives its connection back itself (tether/db.py). Not in tests, which run in transactions.
+if not TESTING:
+    DATABASES['default'].setdefault('OPTIONS', {})['pool'] = {
+        'min_size': 2,
+        'max_size': int(os.environ.get('DJANGO_DB_POOL_SIZE', '20')),
+        'timeout': 10,
+    }
 # Lets several test runs share one Postgres without fighting over `test_tether`.
 if test_db_name := os.environ.get('DJANGO_TEST_DB_NAME'):
     DATABASES['default']['TEST'] = {'NAME': test_db_name}

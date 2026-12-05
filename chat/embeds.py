@@ -52,6 +52,7 @@ from chat.events import emit
 from chat.markdown import link_urls
 from chat.models import Conversation, Embed, LinkPreview, Message
 from chat.services.errors import NotFound, ServiceError, as_response
+from tether.db import release_db
 from tether.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
@@ -186,6 +187,7 @@ async def run(preview_id: int, key: str) -> None:
         for workspace_id, conversation_id, message_id, parent_id in waiting:
             # No origin: the sender's page shows the card too.
             await emit(workspace_id, "message.updated", conversation_id=conversation_id, message_id=message_id, parent_id=parent_id)
+        await release_db()  # This task isn't a request: nothing else would give the connection back.
 
 
 async def refresh(preview_id: int) -> LinkPreview:

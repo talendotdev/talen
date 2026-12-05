@@ -15,7 +15,7 @@ dependencies = [
     "markdown-it-py[linkify]>=4.3.0",
     "mdit-py-plugins>=0.7.0",
     "pillow>=13.0.0",
-    "psycopg[binary]>=3.3.9",
+    "psycopg[binary,pool]>=3.3.9",
     "resvg-py>=0.5.0",
     "uvicorn[standard]>=0.54.0",
 ]

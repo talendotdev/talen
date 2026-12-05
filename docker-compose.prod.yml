@@ -41,6 +41,7 @@ services:
       DJANGO_DEFAULT_FROM_EMAIL: ${DJANGO_DEFAULT_FROM_EMAIL:-webmaster@localhost}
       DATABASE_URL: postgres://tether:${POSTGRES_PASSWORD}@db:5432/tether
       DJANGO_MAX_UPLOAD_MB: ${DJANGO_MAX_UPLOAD_MB:-25}
+      DJANGO_DB_POOL_SIZE: ${DJANGO_DB_POOL_SIZE:-20}
       DJANGO_LINK_PREVIEWS: ${DJANGO_LINK_PREVIEWS:-1}
     volumes:
       - media:/data/media

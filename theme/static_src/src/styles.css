@@ -335,3 +335,21 @@
 [data-drawing] .excalidraw .collab-button { font-size: 0.75rem; letter-spacing: 0.4px; padding-inline: 0.875rem; width: auto; }
 /* Tether's own items in Excalidraw's menu (drawing.js): Delete is red, like elsewhere. */
 [data-drawing] .excalidraw .dropdown-menu-item.tether-menu-danger { color: var(--danger); }
+
+/* A navigation in flight (tether.js, showPending). Unlayered, to win over the utilities that
+   style the page still on screen. */
+#sidebar a[data-pending] { transition: none; background-color: var(--sidebar-active); color: var(--sidebar-active-fg); }
+#sidebar:has(a[data-pending]) a[aria-current="page"]:not([data-pending]) { background-color: transparent; color: var(--sidebar-fg); }
+#workspace-view > nav a[data-pending] > span:first-child { background-color: color-mix(in srgb, var(--frame-fg) 25%, transparent); }
+/* Delayed, so that quick pages don't flash it. */
+html[data-navigating]::after {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  height: 2px;
+  background: var(--link);
+  transform-origin: left;
+  animation: nav-progress 6s cubic-bezier(0.1, 0.7, 0.1, 1) 150ms both;
+}
+@keyframes nav-progress { from { transform: scaleX(0); } to { transform: scaleX(0.95); } }

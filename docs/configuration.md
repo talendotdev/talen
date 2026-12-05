@@ -16,6 +16,7 @@
 | `DATABASE_URL` | `postgres://tether:tether@127.0.0.1:5432/tether` | Any URL that [dj-database-url](https://github.com/jazzband/dj-database-url) accepts |
 | `DJANGO_MEDIA_ROOT` | `media/` in the repo | Where uploaded files are stored (gitignored). Back it up with the database: rows point at files there |
 | `DJANGO_MAX_UPLOAD_MB` | `25` | Largest upload, in MB. A reverse proxy in front must allow request bodies at least this big |
+| `DJANGO_DB_POOL_SIZE` | `20` | Most Postgres connections the app process keeps (its pool) |
 | `DJANGO_TEST_DB_NAME` | `test_tether` | The database `manage.py test` creates. Give parallel test runs (several agents in one checkout) different names |
 | `DJANGO_API_RATE_LIMITING` | `1` | `0` turns off the agent API's per-token rate limits. Per-bucket sizes are the `API_RATE_LIMITS` setting (see `api/ratelimit.py`) |
 | `DJANGO_LINK_PREVIEWS` | `1` (`0` in tests) | `0` stops fetching linked pages for message previews (chat.embeds). The server must be able to reach the internet for them |
@@ -36,7 +37,8 @@ PostgreSQL 18, through psycopg 3. There's no SQLite fallback: Postgres features 
 - The compose file sets `name: tether`, so **every checkout, including T3 worktrees, shares one container and one database**. Migrations from one worktree are visible in all of them. If a branch needs its own database, give it a different `DATABASE_URL` (a new database in the same container is enough: `docker compose -f docker-compose.dev.yml exec db createdb -U tether <name>`).
 - Port 5432 can be taken by another Postgres. Set `TETHER_DB_PORT` for compose and change the port in `DATABASE_URL` to match.
 - Tests create and drop a `test_tether` database. The `tether` role is a superuser in the container, so this works out of the box.
-- `CONN_MAX_AGE` is left at 0. Under ASGI, persistent connections are tied to threads and can pile up. If connection setup becomes a bottleneck, use Django's psycopg connection pool (`OPTIONS: {'pool': True}`, needs `psycopg[pool]`) rather than `CONN_MAX_AGE`.
+- Connections come from Django's psycopg pool (`OPTIONS['pool']`, off in tests), because opening one took about 25 ms of every request. `DJANGO_DB_POOL_SIZE` caps it per process (default 20; keep it under Postgres `max_connections`). `CONN_MAX_AGE` stays 0: the pool requires it.
+- **Pitfall: anything that waits a long time, or runs outside a request, must `await release_db()`** (`tether/db.py`). Otherwise it keeps its connection, and once the pool is empty every request waits 10 s and fails. The event streams, the long poll, the scheduler and link-preview fetches do this.
 
 ## Dev-only tooling
 

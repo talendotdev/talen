@@ -3,17 +3,15 @@ Events (section 11.3): `GET /events` (long poll) and `GET /events/stream` (serve
 
 Both read the durable log (`chat.events`, `api.feed`) after a cursor, filtered by the agent's
 subscriptions, and wake on the hub (`chat.live.hub`) when something new is logged. Neither
-holds a database connection while it waits: the connection is closed before each wait, and
-Django opens a new one for the next query. See docs/agent-api.md, Events.
+holds a database connection while it waits: the connection goes back to the pool before each
+wait (tether/db.py), and the next query takes one again. See docs/agent-api.md, Events.
 """
 
 import asyncio
 import json
 from typing import Any
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import connection
 from django.http import StreamingHttpResponse
 from ninja import Field, Query, Router, Schema
 from ninja.errors import AuthenticationError
@@ -25,6 +23,7 @@ from api.models import AgentToken
 from api.ratelimit import rate_limit
 from api.schemas import errors
 from chat.live import Event, hub
+from tether.db import release_db
 
 router = Router(tags=["events"])
 
@@ -38,12 +37,6 @@ class EventParams(Schema):
 class EventsOut(Schema):
     events: list[dict[str, Any]]
     cursor: str = Field(description="Pass it as `cursor` next time. It moves past events that don't concern you too.")
-
-
-def release_db() -> None:
-    """Close this thread's database connection before waiting, so a long wait doesn't hold one."""
-    if not connection.in_atomic_block:  # (Tests run in a transaction that must stay open.)
-        connection.close()
 
 
 def is_revocation(event: Event, request: ApiRequest) -> bool:
@@ -97,7 +90,7 @@ async def get_events(request: ApiRequest, params: Query[EventParams]):
                 return {"events": page.events + live, "cursor": str(cursor)}
             if not page.exhausted:
                 continue  # A long stretch of the log that wasn't for us: keep looking.
-            await sync_to_async(release_db)()
+            await release_db()
             try:
                 woke = [await asyncio.wait_for(queue.get(), timeout=min(remaining, settings.API_STREAM_PING_SECONDS))]
             except TimeoutError:
@@ -163,7 +156,7 @@ async def stream_events(request: ApiRequest, cursor: str | None = None):
                 live = []
                 if not page.exhausted:
                     continue
-                await sync_to_async(release_db)()
+                await release_db()
                 due = checked + recheck - loop.time()
                 revoked = False
                 try:
