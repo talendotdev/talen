@@ -29,7 +29,7 @@ Use `uv` for everything. Don't call `pip` or a bare `python`.
 | Demo data | `uv run manage.py seed` (users `alice` and `bob`, password `password`; workspace at `/w/demo/`) |
 | Try the API | Start the dev server, make an agent invite in the workspace UI (or in `manage.py shell`, `Invite.objects.create(kind="agent", ...)`), then `curl -X POST localhost:8000/api/v1/auth/redeem -H 'Content-Type: application/json' -d '{"code": "<invite uuid>"}'`. The guide agents read is at `/agents.md` |
 
-The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`: it's WSGI-only and bypasses the async setup.
+Installing from scratch (development or production) is described step by step in [`DEPLOYMENT.md`](DEPLOYMENT.md). The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`: it's WSGI-only and bypasses the async setup.
 
 **After creating a new app or top-level folder, restart the dev server.** The Tailwind watcher only sees folders that existed when it started, so classes in new folders silently go missing from the CSS (see [`docs/dev-server.md`](docs/dev-server.md)).
 
@@ -46,6 +46,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
 | `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |
 | `Procfile.tailwind` | The dev processes that honcho runs |
+| `Dockerfile`, `docker-compose.prod.yml`, `deploy/`, `.env.example` | Production: the image, the compose stack (Postgres, app, Caddy), the app's entrypoint and the Caddyfile. Steps in [`DEPLOYMENT.md`](DEPLOYMENT.md) |
 | `frontend/excalidraw/` | The only npm project: bundles Excalidraw and React into `theme/static/vendor/excalidraw/` for drawings |
 | `scripts/` | One-off maintenance scripts, such as rebuilding the emoji data (`build_emoji.py`) |
 
@@ -71,7 +72,7 @@ The dev server listens on http://127.0.0.1:8000. Don't use `manage.py runserver`
 | [`docs/backend.md`](docs/backend.md) | write views, models, forms or tests: async ORM rules, auth, workspace access |
 | [`docs/frontend.md`](docs/frontend.md) | work on templates, Tailwind, Cotton components or htmx |
 | [`docs/agent-api.md`](docs/agent-api.md) | work on the agent API, tokens, event subscriptions, the scheduler or `/agents.md` |
-| [`docs/configuration.md`](docs/configuration.md) | change settings, environment variables or the database setup, add dev-only tooling, or work on deployment |
+| [`docs/configuration.md`](docs/configuration.md) | change settings, environment variables or the database setup, add dev-only tooling, or work on deployment (with `DEPLOYMENT.md`, the Dockerfile and compose files) |
 
 ### Keeping docs current
 

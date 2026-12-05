@@ -6,10 +6,6 @@ A to-do list (chat.tasks): add tasks, claim them under a lease, mark them done. 
 task opens in the side pane (#pane) with its labels, dependencies, notes and activity.
 {% endcomment %}
 {% block title %}{{ doc.title }} · {{ workspace.name }}{% endblock %}
-{% block scripts %}
-    <script src="{% static 'js/documents.js' %}" defer></script>
-    <script src="{% static 'js/tasks.js' %}" defer></script>
-{% endblock %}
 
 {% block main %}
 {% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}

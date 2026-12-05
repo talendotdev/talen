@@ -9,6 +9,10 @@
 | `DJANGO_SECRET_KEY` | insecure dev key | Must be set in production |
 | `DJANGO_DEBUG` | `1` | Anything except `1` turns debug off, along with all dev-only tooling |
 | `DJANGO_ALLOWED_HOSTS` | empty | Comma-separated. Must be set when debug is off |
+| `DJANGO_SECURE_COOKIES` | `0` | `1` sends session and CSRF cookies over HTTPS only. `docker-compose.prod.yml` turns it on |
+| `DJANGO_HSTS_SECONDS` | `0` | `SECURE_HSTS_SECONDS`. Browsers remember it, so only raise it once HTTPS works for good |
+| `DJANGO_EMAIL_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_TLS` | `localhost`, `587`, empty, empty, `1` | SMTP for outgoing email when debug is off (debug prints email to the console). Nothing sends email yet |
+| `DJANGO_DEFAULT_FROM_EMAIL` | `webmaster@localhost` | Sender address for that email |
 | `DATABASE_URL` | `postgres://tether:tether@127.0.0.1:5432/tether` | Any URL that [dj-database-url](https://github.com/jazzband/dj-database-url) accepts |
 | `DJANGO_MEDIA_ROOT` | `media/` in the repo | Where uploaded files are stored (gitignored). Back it up with the database: rows point at files there |
 | `DJANGO_MAX_UPLOAD_MB` | `25` | Largest upload, in MB. A reverse proxy in front must allow request bodies at least this big |
@@ -19,6 +23,7 @@
 | `DJANGO_SCHEDULER_SECONDS` | `30` | Seconds between scheduler passes |
 | `DJANGO_LEASE_WARNING_MINUTES` | `5` | How long before a task's lease ends its holder gets `task.lease_expiring` |
 | `TETHER_DB_PORT` | `5432` | Read by `docker-compose.dev.yml` only. Host port for the dev Postgres |
+| `TETHER_DOMAIN`, `TETHER_SITE`, `TETHER_TRUSTED_PROXIES`, `TETHER_HTTP_PORT`, `TETHER_HTTPS_PORT`, `POSTGRES_PASSWORD` | see `.env.example` | Read by `docker-compose.prod.yml` only (from `.env`): the public host name, what Caddy serves, whose forwarded headers it trusts, its host ports, the database password |
 
 ## Database
 
@@ -50,13 +55,14 @@ django-browser-reload is a regular dependency (django-tailwind's `reload` extra)
 
 ## Deployment
 
-```sh
-uv sync --no-dev
-uv run manage.py tailwind build
-uv run manage.py collectstatic --no-input
-DJANGO_DEBUG=0 DJANGO_SECRET_KEY=… DJANGO_ALLOWED_HOSTS=… uv run uvicorn tether.asgi:application
-```
+The steps are in [`DEPLOYMENT.md`](../DEPLOYMENT.md) (development and production, written so an agent can follow them). Production is `docker-compose.prod.yml`: Postgres, the app image (`Dockerfile`) and Caddy in front. These are the decisions behind it and what went wrong on the way:
 
-**Open issue: static files aren't served in production yet.** `staticfiles_urlpatterns()` does nothing when debug is off, and uvicorn doesn't serve files. The options are WhiteNoise, or a reverse proxy (nginx/Caddy) serving `STATIC_ROOT` (`staticfiles/`). Neither is set up yet.
-
-`manage.py check --deploy` currently reports the usual warnings for a fresh project: HSTS, SSL redirect, secure cookies and the secret key. Deal with them when a deployment target is chosen.
+- **Static files: Caddy serves them, not the app.** The app container runs `collectstatic --clear` into the `static` volume on every start (`deploy/entrypoint.sh`), and Caddy serves that volume at `/static/`. Collecting at start rather than at build is deliberate: a named volume keeps its old contents when the image changes, so files baked into the image would never update. WhiteNoise was the alternative, but its middleware is sync-only (see Async below).
+- **Uploads aren't served by Caddy.** They go through `chat.uploads.upload_file`, which checks who may see them. Don't add a `/media/` route to the Caddyfile.
+- **HTTPS detection comes from uvicorn, not Django.** uvicorn runs with `--proxy-headers --forwarded-allow-ips '*'`, so the ASGI scope's scheme and client address come from Caddy's `X-Forwarded-Proto` and `X-Forwarded-For`. Django then sees `https` without `SECURE_PROXY_SSL_HEADER`, and the API's per-IP "auth" rate limit sees real addresses. Trusting every address is only safe because the app's port isn't published: only Caddy reaches it. Without the scheme, Django's CSRF origin check (Origin `https://…` against an `http` request) refuses every form post.
+- **A proxy in front of Caddy** must have its forwarded headers trusted by Caddy (`TETHER_TRUSTED_PROXIES`, `trusted_proxies` in `deploy/Caddyfile`). Otherwise Caddy replaces `X-Forwarded-Proto` with its own `http`, and logins fail with 403. It defaults to loopback only, so clients on the internet can't spoof the headers.
+- **One process.** No `--workers`, and never scale the app service. The live hub (`chat/live.py`) and `@here` presence are in memory.
+- **No BuildKit needed.** The Dockerfile has no `RUN --mount` cache mounts, because the legacy builder (still the default on some Docker installs) rejects them.
+- **Node in the runtime image.** The drawing exporter (`frontend/excalidraw/dist/export.mjs`) runs in Node and loads jsdom and Excalidraw's fonts from `frontend/excalidraw/node_modules` at runtime, so the image keeps the production `node_modules` (`npm prune --omit=dev`) and copies the `node` binary from the Node stage. The Tailwind binary is deleted after building the CSS (about 100 MB).
+- **`manage.py check --deploy`** in the container reports two expected warnings: `SECURE_SSL_REDIRECT` (Caddy redirects HTTP to HTTPS) and HSTS (off until `DJANGO_HSTS_SECONDS` is set). The email check passes because debug-off uses SMTP.
+- **Backups:** `pg_dump -Fc` through `docker compose exec -T` and `pg_restore` reading stdin work. `pg_restore --list /dev/stdin` doesn't: it fails with "did not find magic string", so give `pg_restore` no file argument.

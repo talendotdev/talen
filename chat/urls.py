@@ -62,6 +62,7 @@ urlpatterns = [
     path(conversation + "join/", views.join_view, name="join"),
     path(conversation + "leave/", views.leave_view, name="leave"),
     path(conversation + "notify/", views.notify_view, name="notify"),
+    path(conversation + "typing/", views.typing_view, name="typing"),
     path(conversation + "section/", views.move_to_section, name="move_to_section"),
     path(conversation + "menu/", views.conversation_menu, name="context_menu"),
     path(conversation + "files/", tabs.conversation_files, name="conversation_files"),

@@ -12,7 +12,7 @@
                 {% if channel.archived_at %}
                     <span class="rounded-sm bg-badge px-1.5 py-0.5 text-[11px] font-bold text-muted uppercase">Archived</span>
                 {% elif not channel.joined %}
-                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="invisible group-focus-within/row:visible group-hover/row:visible">
+                    <form method="post" hx-boost="true" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="invisible group-focus-within/row:visible group-hover/row:visible">
                         {% csrf_token %}
                         <c-button type="submit" class="px-3 py-1 text-[13px]">Join</c-button>
                     </form>

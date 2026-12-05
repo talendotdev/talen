@@ -20,6 +20,7 @@ from chat.emoji import is_emoji
 from chat.events import deleted_payload, emit
 from chat.models import Activity, Conversation, ConversationMember, Embed, Message, Reaction, Upload
 from chat.notify import record_message, record_reaction
+from chat.services import typing as typing_service
 from chat.services.errors import Forbidden, Invalid, NotFound
 from chat.uploads import attach_to_message
 from workspaces.models import Member
@@ -139,6 +140,8 @@ async def send_message(
         activity_for=activity_for,
         actor_id=actor.pk,
     )
+    # The message is here, so the sender isn't typing it any more (for humans and agents alike).
+    typing_service.stop(actor=actor, conversation=conversation, parent=parent, origin=origin)
     if upload_ids:
         for pk in upload_ids:
             await emit(

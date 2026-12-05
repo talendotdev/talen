@@ -23,3 +23,6 @@ theme/static/vendor/
 
 # Uploaded files (DJANGO_MEDIA_ROOT)
 media/
+
+# Production settings for docker-compose.prod.yml (template: .env.example)
+.env

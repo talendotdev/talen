@@ -2,6 +2,7 @@ import asyncio
 import json
 import secrets
 import zoneinfo
+from contextlib import nullcontext
 from functools import wraps
 
 from asgiref.sync import sync_to_async
@@ -30,6 +31,7 @@ from chat.events import emit
 from chat.forms import CHANNEL_FIELDS, ChannelFieldForm, ChannelForm
 from chat.links import attach_links, load_channels
 from chat.live import Event, hub, sse_message
+from chat.live import pages as live_pages
 from chat.markdown import mentioned_ids
 from chat.markdown import preview as markdown_preview
 from chat.models import (
@@ -45,11 +47,13 @@ from chat.notify import message_url, notification_for, permalink, unread_count
 from chat.services import channels as channel_service
 from chat.services import ensure_general
 from chat.services import messages as message_service
+from chat.services import typing as typing_service
 from chat.services.channels import attach_partners  # noqa: F401 (other modules import it from here)
 from chat.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError, as_response
 from chat.services.messages import mark_read  # noqa: F401 (other modules import it from here)
 from chat.tasks import todo_context
 from chat.uploads import attach_uploads, pending
+from tether import navigation
 from tether.http import WorkspaceRequest
 from tether.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
@@ -414,8 +418,13 @@ async def shell_context(request: WorkspaceRequest, current: Conversation | None 
         await request.session.aset(SIDEBAR_TAB_KEY, tab)
     dms = await sidebar_conversations(request.member, Conversation.Kind.DM)
     channels = await sidebar_conversations(request.member, Conversation.Kind.CHANNEL)
+    if getattr(request, "navigation", False) and (page := request.headers.get(CLIENT_HEADER)):
+        # The page stays and keeps its live connection: point that at what it shows now.
+        live_pages.navigate(request.member.pk, page, current.pk if current else None)
     return {
         **await sidebar_groups(request.member, channels, dms),
+        # The whole page, or only #workspace-view when navigating within the workspace.
+        "shell_layout": navigation.layout(request),
         "sidebar_tab": tab,
         "activity": await activity_feed(request.member) if tab == "activity" else [],
         "files": await files_list(request.member) if tab == "files" else [],
@@ -639,6 +648,27 @@ async def messages_view(request: WorkspaceRequest, conversation_id: str) -> Http
         # Refresh the DMs tab's preview of this conversation. Live events skip the sender's page.
         response.content += (await render_dm_lists(request, request.member, conversation, panel_only=True)).encode()
     return response
+
+
+@require_POST
+@workspace_view
+@service_errors
+async def typing_view(request: WorkspaceRequest, conversation_id: str) -> HttpResponse:
+    """
+    The composer's typing ping (theme/static/js/editor.js): `thread=<ts>` for a thread's reply
+    box, `stop=1` when the composer was emptied. 204. Others see it under their composer
+    (chat.services.typing; nothing is stored).
+    """
+    conversation = await get_conversation(request, conversation_id)
+    parent = None
+    if thread_ts := request.POST.get("thread"):
+        parent = await get_message(conversation, thread_ts, top_level_only=True)
+    origin = request.headers.get(CLIENT_HEADER)
+    if request.POST.get("stop"):
+        typing_service.stop(actor=request.member, conversation=conversation, parent=parent, origin=origin)
+    else:
+        await typing_service.start(actor=request.member, conversation=conversation, parent=parent, origin=origin)
+    return HttpResponse(status=204)
 
 
 def render_message(request, message: Message, conversation: Conversation, member: Member, **flags) -> HttpResponse:
@@ -1332,7 +1362,7 @@ async def switcher(request: WorkspaceRequest) -> HttpResponse:
 
 
 # The hub's kinds that open pages act on. Others go to agents only (docs/agent-api.md, Events).
-BROWSER_KINDS = frozenset({"message.created", "message.updated", "message.deleted", "reaction.changed", "doc.updated", "tabs.changed"})
+BROWSER_KINDS = frozenset({"message.created", "message.updated", "message.deleted", "reaction.changed", "doc.updated", "tabs.changed", "typing"})
 
 
 @workspace_view
@@ -1340,28 +1370,24 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
     """
     Server-sent events for one page: `?open=<conversation id>&client=<client id>`.
 
-    Every event is named `oob` and carries HTML with hx-swap-oob attributes: new and changed
+    Most events are named `oob` and carry HTML with hx-swap-oob attributes: new and changed
     messages for the open conversation, and unread markers for the member's other channels.
+    `notify`, `doc`, `tabs` and `typing` carry JSON.
     """
     viewer = request.member
     client_id = request.GET.get("client")
     open_conversation = None
     if open_id := request.GET.get("open"):
-        open_conversation = (
-            await Conversation.objects.select_related("workspace")
-            .filter(workspace=request.workspace, public_id=open_id)
-            .afirst()
-        )
-        if open_conversation and not await can_read(viewer, open_conversation):
-            open_conversation = None
-        if open_conversation:
-            # Rendered messages show reaction buttons only to members (re-checked on reload).
-            open_conversation.is_member = await is_participant(viewer, open_conversation)
+        open_conversation = await stream_conversation(viewer, public_id=open_id)
+    # The page can move to another conversation without reconnecting (chat.live.pages).
+    opened = open_conversation.pk if open_conversation else None
     # The middleware's timezone isn't guaranteed to be active while the stream is iterated.
     tz = timezone.get_current_timezone()
 
     async def stream():
-        with hub.subscribe(request.workspace.pk, viewer.pk) as queue:
+        nonlocal open_conversation, opened
+        page = live_pages.connect(viewer.pk, client_id, opened) if client_id else nullcontext()
+        with hub.subscribe(request.workspace.pk, viewer.pk) as queue, page:
             yield ": connected\n\n"
             while True:
                 try:
@@ -1371,9 +1397,23 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
                     continue
                 if event.kind not in BROWSER_KINDS or (client_id and event.origin == client_id):
                     continue  # The rest (tasks, membership, control signals) is for agents (api.feed).
+                if client_id and (now := live_pages.open(viewer.pk, client_id, opened)) != opened:
+                    opened = now
+                    open_conversation = await stream_conversation(viewer, pk=now) if now else None
                 if event.kind == "doc.updated":
                     if payload := await document_event_payload(event, viewer):
                         yield sse_message("doc", json.dumps(payload))
+                    continue
+                if event.kind == "typing":
+                    # Only for the open conversation (the page shows it under its composers), never
+                    # your own, and only while you can still read it.
+                    if (
+                        open_conversation is not None
+                        and event.conversation_id == open_conversation.pk
+                        and event.actor_id != viewer.pk
+                        and await can_read(viewer, open_conversation)
+                    ):
+                        yield sse_message("typing", json.dumps(event.payload))
                     continue
                 if event.kind == "tabs.changed":
                     if await document_event_payload(event, viewer):
@@ -1391,6 +1431,18 @@ async def events_view(request: WorkspaceRequest) -> HttpResponse:
     response["Cache-Control"] = "no-cache"
     response["X-Accel-Buffering"] = "no"  # Stops nginx from buffering the stream.
     return response
+
+
+async def stream_conversation(viewer: Member, **lookup) -> Conversation | None:
+    """The conversation a page has open, for its stream: None unless the viewer may read it."""
+    conversation = (
+        await Conversation.objects.select_related("workspace").filter(workspace_id=viewer.workspace_id, **lookup).afirst()
+    )
+    if conversation is None or not await can_read(viewer, conversation):
+        return None
+    # Rendered messages show reaction buttons only to members (re-checked on reload).
+    conversation.is_member = await is_participant(viewer, conversation)
+    return conversation
 
 
 async def render_event(request, event: Event, viewer: Member, open_conversation: Conversation | None) -> str:

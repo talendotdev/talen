@@ -38,14 +38,7 @@ Browser reload works by restarting the server. django-browser-reload normally ho
 
 ## Deploy
 
-```sh
-uv sync --no-dev
-uv run manage.py tailwind build
-uv run manage.py collectstatic --no-input
-DJANGO_DEBUG=0 uv run uvicorn tether.asgi:application
-```
-
-The built CSS (`theme/static/css/dist/`) is gitignored, so build it as part of the deploy.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for development and production (Docker Compose with Caddy for HTTPS). It's written so you can hand it to an agent to do the installation.
 
 ## Configuration
 

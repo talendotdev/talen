@@ -1,0 +1,83 @@
+# Production: Postgres, the Tether app and Caddy (HTTPS, static files). See DEPLOYMENT.md.
+#   cp .env.example .env    # then fill it in
+#   docker compose -f docker-compose.prod.yml up -d --build --wait
+# A different project name from docker-compose.dev.yml, so the two never share containers or data.
+name: tether-prod
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: tether
+    volumes:
+      # Postgres 18+ images keep data in a versioned subdirectory, so mount the parent.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tether -d tether"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: tether:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      # localhost is for the health check below, which talks to the app directly.
+      DJANGO_ALLOWED_HOSTS: ${TETHER_DOMAIN:?Set TETHER_DOMAIN in .env},localhost
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-1}
+      DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-0}
+      DJANGO_EMAIL_HOST: ${DJANGO_EMAIL_HOST:-}
+      DJANGO_EMAIL_PORT: ${DJANGO_EMAIL_PORT:-587}
+      DJANGO_EMAIL_USER: ${DJANGO_EMAIL_USER:-}
+      DJANGO_EMAIL_PASSWORD: ${DJANGO_EMAIL_PASSWORD:-}
+      DJANGO_DEFAULT_FROM_EMAIL: ${DJANGO_DEFAULT_FROM_EMAIL:-webmaster@localhost}
+      DATABASE_URL: postgres://tether:${POSTGRES_PASSWORD}@db:5432/tether
+      DJANGO_MAX_UPLOAD_MB: ${DJANGO_MAX_UPLOAD_MB:-25}
+      DJANGO_LINK_PREVIEWS: ${DJANGO_LINK_PREVIEWS:-1}
+    volumes:
+      - media:/data/media
+      - static:/app/staticfiles
+    # No ports: only Caddy reaches the app. Never scale this service past 1 (see DEPLOYMENT.md).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # What Caddy serves: the domain (automatic HTTPS), or e.g. ":80" for plain HTTP behind
+      # another proxy that terminates TLS.
+      TETHER_SITE: ${TETHER_SITE:-${TETHER_DOMAIN}}
+      # Behind another proxy: whose X-Forwarded-* headers to trust (see deploy/Caddyfile).
+      TETHER_TRUSTED_PROXIES: ${TETHER_TRUSTED_PROXIES:-127.0.0.1/32}
+    ports:
+      - "${TETHER_HTTP_PORT:-80}:80"
+      - "${TETHER_HTTPS_PORT:-443}:443"
+      - "${TETHER_HTTPS_PORT:-443}:443/udp"  # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv/static:ro
+      - caddy_data:/data  # Certificates and keys: keep this volume.
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  media:
+  static:
+  caddy_data:
+  caddy_config:

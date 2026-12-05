@@ -13,7 +13,7 @@
         {% endfor %}
         {% for m in members %}
             <li data-filter-text="{{ m.display_name|lower }}">
-                <form method="post" action="{% url 'chat:dm_start' workspace.slug %}">
+                <form method="post" hx-boost="true" action="{% url 'chat:dm_start' workspace.slug %}">
                     {% csrf_token %}
                     <input type="hidden" name="member" value="{{ m.pk }}">
                     <button type="submit" class="flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-[15px] text-fg hover:bg-link hover:text-white focus:bg-link focus:text-white focus:outline-none">

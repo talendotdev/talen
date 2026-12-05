@@ -27,6 +27,7 @@ from chat.models import EventLog, Message
 from chat.services import tasks as task_service
 from chat.services.errors import ServiceError
 from django.db.models import Prefetch, Q
+from django.utils import timezone
 from workspaces.models import Member
 
 from api import subscriptions as subs
@@ -377,6 +378,42 @@ async def collect(member: Member, origin: str, base_url: str, after: int, limit:
         if len(rows) < SCAN_CHUNK and cursor == rows[-1].pk:
             return Page(events, cursor, True)
     return Page(events, cursor, False)
+
+
+# Live kinds ---------------------------------------------------------------------------------------
+
+
+async def typing_events(member: Member, origin: str, events) -> list[dict]:
+    """
+    The `typing` signals among hub events (chat.live.Event) that reach `member`: not their own,
+    in a conversation they can read now, and matched by a subscription that names `typing` and
+    whose scope covers the conversation. They aren't logged, so they have no id and no cursor:
+    only a listening stream or long poll gets them.
+    """
+    typing = [e for e in events if e.kind == "typing" and e.actor_id != member.pk and not (origin and e.origin == origin)]
+    if not typing:
+        return []
+    subscriptions = [s async for s in Subscription.objects.filter(member=member) if "typing" in s.kinds]
+    if not subscriptions:
+        return []
+    conversations = {c.pk: c async for c in conversations_for(member).filter(pk__in={e.conversation_id for e in typing})}
+    out = []
+    for e in typing:
+        conversation = conversations.get(e.conversation_id)
+        if conversation is None or not any(subs.matches_kind(s.kinds, "typing") and in_scope(s, e, conversation, member) for s in subscriptions):
+            continue
+        payload = e.payload or {}
+        out.append({
+            "id": None,
+            "kind": "typing",
+            "created_at": timezone.now().isoformat(),
+            "conversation": ref(conversation),
+            "actor": payload.get("member"),
+            "thread_ts": payload.get("thread_ts"),
+            "typing": payload.get("typing", False),
+            "seconds": payload.get("seconds", 0),
+        })
+    return out
 
 
 def parse_cursor(value) -> int:

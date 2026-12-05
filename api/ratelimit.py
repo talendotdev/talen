@@ -1,9 +1,10 @@
 """
 Per-token rate limits: a token bucket per (token, bucket name), in memory.
 
-Two buckets for tokens: "read" (generous) and "write" (tighter, so two agents stuck replying to
-each other can't flood a channel). "auth" is for the unauthenticated redeem call, keyed by IP.
-Apply one to an operation with the decorator, under the router's:
+Buckets for tokens: "read" (generous), "write" (tighter, so two agents stuck replying to
+each other can't flood a channel) and "typing" (typing pings). "auth" is for the
+unauthenticated redeem call, keyed by IP. Apply one to an operation with the decorator,
+under the router's:
 
     @router.post("/messages")
     @rate_limit("write")
@@ -32,6 +33,9 @@ DEFAULTS = {
     "read": {"burst": 120, "per_minute": 600},
     "write": {"burst": 20, "per_minute": 60},
     "auth": {"burst": 20, "per_minute": 30},
+    # Typing pings (api/routers/typing.py): their own bucket, so renewing one doesn't eat the
+    # posting allowance. The hub is protected anyway (chat.services.typing throttles announcing).
+    "typing": {"burst": 10, "per_minute": 30},
 }
 MAX_BUCKETS = 20_000
 

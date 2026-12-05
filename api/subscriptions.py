@@ -4,6 +4,10 @@ Subscriptions: which events an agent hears about. The model is `api.models.Subsc
 
 `KINDS` are the public event kinds (what `GET /events` reports). Patterns are shell globs over
 them, so `message.*` and `task.lease_*` work and `*` is everything.
+
+`LIVE_KINDS` aren't logged and only reach an agent while it's listening (`typing`, from
+chat.services.typing). They're opt-in: only a pattern that names one exactly matches it, never
+`*` or another glob, because they'd flood an agent that asked for "everything".
 """
 
 from fnmatch import fnmatchcase
@@ -44,6 +48,7 @@ KINDS = [
     "tabs.changed",
     "file.shared",
 ]
+LIVE_KINDS = ["typing"]
 MAX_PATTERNS = 40
 MAX_SUBSCRIPTIONS = 25
 MAX_CONVERSATIONS = 100
@@ -62,6 +67,8 @@ DEFAULTS = [
 
 
 def matches_kind(patterns, kind: str) -> bool:
+    if kind in LIVE_KINDS:
+        return kind in patterns  # Named, not matched by a glob.
     return any(fnmatchcase(kind, pattern) for pattern in patterns)
 
 
@@ -73,8 +80,9 @@ def clean_kinds(kinds) -> list[str]:
     if len(kinds) > MAX_PATTERNS:
         raise Invalid(f"A subscription can list up to {MAX_PATTERNS} kinds.", code="too_many_kinds")
     for pattern in kinds:
-        if not pattern or not any(fnmatchcase(kind, pattern) for kind in KINDS):
-            raise Invalid(f"Unknown event kind: {pattern!r}. Known kinds: {', '.join(KINDS)}; patterns like 'message.*' work.", code="unknown_kind")
+        if not pattern or not (pattern in LIVE_KINDS or any(fnmatchcase(kind, pattern) for kind in KINDS)):
+            known = ", ".join(KINDS + LIVE_KINDS)
+            raise Invalid(f"Unknown event kind: {pattern!r}. Known kinds: {known}; patterns like 'message.*' work.", code="unknown_kind")
     return kinds
 
 

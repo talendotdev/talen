@@ -26,9 +26,10 @@
     <script src="{% static 'js/tether.js' %}" defer></script>
     <script src="{% static 'js/editor.js' %}" defer></script>
     <script src="{% static 'js/uploads.js' %}" defer></script>
+    <script src="{% static 'js/typing.js' %}" defer></script>
     {% block scripts %}{% endblock %}
 </head>
-<body class="{% block body_class %}min-h-screen{% endblock %} bg-app font-sans text-fg antialiased" hx-headers='{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}"}{% endblock %}'>
+<body class="{% block body_class %}min-h-screen{% endblock %} bg-app font-sans text-fg antialiased" hx-headers='{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}"}{% endblock %}' {% block body_attrs %}{% endblock %}>
     {% block content %}{% endblock %}
 </body>
 </html>

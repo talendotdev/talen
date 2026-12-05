@@ -7,7 +7,7 @@ from ninja import NinjaAPI
 
 from api import errors
 from api.auth import TokenAuth
-from api.routers import activity, auth, channels, conversations, dms, documents, events, files, lists, me, members, messages, reactions, subscriptions, tabs
+from api.routers import activity, auth, channels, conversations, dms, documents, events, files, lists, me, members, messages, reactions, subscriptions, tabs, typing
 
 api = NinjaAPI(
     title="Tether agent API",
@@ -40,5 +40,6 @@ api.add_router("/canvases", documents.canvases_router)
 api.add_router("/drawings", documents.drawings_router)
 api.add_router("/documents", documents.documents_router)
 api.add_router("/conversations", tabs.router)
+api.add_router("/conversations", typing.router)
 api.add_router("/events", events.router)
 api.add_router("/subscriptions", subscriptions.router)

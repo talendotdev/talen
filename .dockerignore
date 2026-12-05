@@ -1,0 +1,15 @@
+# Keep the build context small and free of local state.
+.git
+.venv
+**/__pycache__
+**/node_modules
+frontend/excalidraw/dist
+theme/static/vendor
+theme/static/css/dist
+staticfiles
+media
+.env
+.env.*
+!.env.example
+.ruff_cache
+*.log

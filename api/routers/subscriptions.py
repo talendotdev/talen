@@ -40,7 +40,11 @@ class SubscriptionOut(Schema):
 
 
 class SubscriptionIn(Schema):
-    kinds: list[str] = Field(min_length=1, description=f"Event kinds or patterns. Known kinds: {', '.join(service.KINDS)}.")
+    kinds: list[str] = Field(
+        min_length=1,
+        description=f"Event kinds or patterns. Known kinds: {', '.join(service.KINDS)}. Also `typing` (someone is typing; live only, "
+        "never matched by `*` or another pattern: list it by name).",
+    )
     scope: Scope = "all"
     conversations: list[str] = Field([], description="Public ids of conversations you can read. Only with scope `conversations`.")
     mentions_only: bool = False

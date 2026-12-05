@@ -38,7 +38,7 @@
     </div>
 </div>
 
-<footer class="px-3 pb-4 md:px-5">
+<footer class="px-3 md:px-5 {% if conversation.is_member and not conversation.archived_at %}pb-0.5{% else %}pb-4{% endif %}">
     {% if conversation.archived_at %}
         {% can member "channel.archive" conversation as can_archive %}
         <div class="flex flex-col items-center gap-3 rounded-lg border border-line bg-hover px-4 py-5 text-center">
@@ -52,9 +52,11 @@
         </div>
     {% elif conversation.is_member %}
         <c-composer action="{% url 'chat:messages' workspace.slug conversation.public_id %}" conversation="{{ conversation.public_id }}" target="#messages" mentions_all="{% if conversation.is_channel %}true{% endif %}"
+            typing="{% url 'chat:typing' workspace.slug conversation.public_id %}"
             placeholder="{% if conversation.is_channel %}Message {% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}{% else %}Message {{ conversation.partner.display_name }}{% endif %}" />
+        <c-typing-indicator conversation="{{ conversation.public_id }}" />
     {% else %}
-        <form method="post" action="{% url 'chat:join' workspace.slug conversation.public_id %}"
+        <form method="post" hx-boost="true" action="{% url 'chat:join' workspace.slug conversation.public_id %}"
             class="flex flex-col items-center gap-3 rounded-lg border border-line bg-hover px-4 py-5 text-center">
             {% csrf_token %}
             <p class="text-[15px] text-fg">You're viewing <span class="font-bold">{% if conversation.is_private %}🔒{% else %}#{% endif %}{{ conversation.name }}</span>.{% if conversation.description %} {{ conversation.description }}{% endif %}</p>

@@ -7,10 +7,14 @@ upload at once and show as chips sent with the message as `upload` ids (theme/st
 Like Slack's: one bordered box with a formatting bar ("Aa" shows or hides it), emoji and send.
 The editor is WYSIWYG and keeps the hidden `body` input filled with Markdown
 (theme/static/js/editor.js). `mentions_all` offers @channel and @here.
+`typing` (the conversation's `chat:typing` URL, plus `typing_thread`, the parent's ts, in a
+thread) sends typing pings while you write (theme/static/js/typing.js); pair it with a
+<c-typing-indicator> under the composer.
 {% endcomment %}
-<c-vars action target placeholder="Write a message" mentions_all="" conversation="" autofocus="true" />
+<c-vars action target placeholder="Write a message" mentions_all="" conversation="" autofocus="true" typing="" typing_thread="" />
 <form hx-post="{{ action }}" hx-target="{{ target }}" hx-swap="beforeend" data-composer-form
     {% if conversation %}data-upload-url="{% url 'chat:upload_new' workspace.slug %}" data-upload-conversation="{{ conversation }}" data-upload-max="{% max_upload_bytes %}"{% endif %}
+    {% if typing %}data-typing-url="{{ typing }}" data-typing-thread="{{ typing_thread }}"{% endif %}
     data-format-bar="off" data-empty
     class="group/composer relative rounded-lg border border-line-strong bg-input transition-colors focus-within:border-subtle data-dragging:border-focus data-dragging:ring-2 data-dragging:ring-focus/30">
     {# Pinned at the top with "Aa", or floating above the box while text is selected (`float`). #}

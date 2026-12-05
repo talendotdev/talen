@@ -34,10 +34,12 @@ update responses (chat.views.reply_view, render_event, message_delete).
         </div>
     </div>
 
-    <footer class="px-4 pb-4">
+    <footer class="px-4 {% if conversation.is_member and not parent.deleted_at and not conversation.archived_at %}pb-0.5{% else %}pb-4{% endif %}">
         {% if conversation.is_member and not parent.deleted_at %}
             <c-composer action="{% url 'chat:reply' workspace.slug conversation.public_id parent.ts %}" conversation="{{ conversation.public_id }}" mentions_all="{% if conversation.is_channel %}true{% endif %}"
+                typing="{% if not conversation.archived_at %}{% url 'chat:typing' workspace.slug conversation.public_id %}{% endif %}" typing_thread="{{ parent.ts }}"
                 target="#thread-replies-{{ parent.id }}" placeholder="Reply…" />
+            {% if not conversation.archived_at %}<c-typing-indicator conversation="{{ conversation.public_id }}" thread="{{ parent.ts }}" />{% endif %}
         {% endif %}
     </footer>
 </div>

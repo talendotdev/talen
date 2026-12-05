@@ -1,0 +1,7 @@
+{# The draggable edge between two panes in chat/shell.html (tether.js, "Resizable panes"). `pane` is "sidebar" or "thread" (tether/panes.py). It takes no width: the hit area straddles the border. Arrow keys resize it too, and a double click resets it. #}
+<c-vars pane="" label="Resize" class="" />
+<div role="separator" aria-orientation="vertical" aria-label="{{ label }}" tabindex="0" data-resize="{{ pane }}" title="Drag to resize. Double-click to reset."
+    class="group/resize relative z-10 hidden w-0 shrink-0 focus:outline-none md:block {{ class }}">
+    <span class="absolute inset-y-0 -left-1 w-2 cursor-col-resize" aria-hidden="true"></span>
+    <span class="pointer-events-none absolute inset-y-0 -left-px w-0.5 transition-colors group-hover/resize:bg-focus group-focus-visible/resize:bg-focus group-data-[dragging]/resize:bg-focus" aria-hidden="true"></span>
+</div>

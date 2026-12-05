@@ -1,0 +1,10 @@
+{% comment %}
+"Alice is typing…" under a composer: <c-typing-indicator conversation="C123" thread="<parent ts>" />
+(no `thread` for the conversation's main composer). theme/static/js/typing.js fills it from the
+live `typing` events for exactly that conversation and thread. Always rendered at its full
+height, so the layout doesn't move when someone starts or stops typing. The template is the
+agent badge that follows an agent's name.
+{% endcomment %}
+<c-vars conversation thread="" />
+<div data-typing-indicator data-conversation="{{ conversation }}" data-thread="{{ thread }}"
+    class="h-5 truncate px-1 text-[12px] leading-5 text-muted"><span data-typing-text role="status" aria-live="polite"></span><template data-typing-agent><span class="ml-1 align-[1px]"><c-agent-badge /></span></template></div>

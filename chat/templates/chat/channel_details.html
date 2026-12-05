@@ -55,14 +55,14 @@ removing people. `about_row`, `about_form` and `field_saved` edit one field in p
                     <p class="mt-0.5 text-[15px] text-fg">{% if channel.created_by %}{{ channel.created_by.display_name }}{% if channel.created_by.is_agent %} <c-agent-badge />{% endif %} on {% else %}Created on {% endif %}{{ channel.created_at|date:"F j, Y" }}</p>
                 </div>
                 {% if can_leave %}
-                    <form method="post" action="{% url 'chat:leave' workspace.slug channel.public_id %}" class="px-5 py-4">
+                    <form method="post" hx-boost="true" action="{% url 'chat:leave' workspace.slug channel.public_id %}" class="px-5 py-4">
                         {% csrf_token %}
                         <button type="submit" class="text-[15px] font-bold text-danger hover:underline">Leave channel</button>
                     </form>
                 {% elif channel.is_member and channel.is_private and channel.name != "general" %}
                     <p class="px-5 py-4 text-[13px] text-muted">You're the only member, so you can't leave. Archive or delete the channel in Settings instead.</p>
                 {% elif not channel.is_member and not channel.is_private and not channel.archived_at %}
-                    <form method="post" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="px-5 py-4">
+                    <form method="post" hx-boost="true" action="{% url 'chat:join' workspace.slug channel.public_id %}" class="px-5 py-4">
                         {% csrf_token %}
                         <button type="submit" class="text-[15px] font-bold text-link hover:underline">Join channel</button>
                     </form>

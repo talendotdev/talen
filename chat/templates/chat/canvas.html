@@ -6,7 +6,6 @@ Markdown as you type (theme/static/js/documents.js). A conversation's canvas sho
 header and tabs.
 {% endcomment %}
 {% block title %}{{ doc.title }} · {{ workspace.name }}{% endblock %}
-{% block scripts %}<script src="{% static 'js/documents.js' %}" defer></script>{% endblock %}
 
 {% block main %}
 {% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}

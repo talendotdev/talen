@@ -76,7 +76,45 @@ def _put(queue: asyncio.Queue[Event], event: Event) -> None:
         pass  # A stalled client misses events; it catches up on reconnect.
 
 
+class OpenPages:
+    """
+    The conversation each connected page has open, which decides what its stream renders.
+
+    A stream (chat.views.events_view) starts with the one its page was loaded with (`?open=`).
+    Moving to another page of the workspace swaps the page in place (tether.navigation) and keeps
+    the stream, so the view that renders the new page records it here (`navigate`) and the stream
+    reads it for every event. Keyed by member and the page's client id, so a page only moves
+    itself. Single-process, like Hub.
+    """
+
+    def __init__(self) -> None:
+        self._pages: dict[tuple[int, str], list] = {}  # key -> [open streams, conversation id or None]
+
+    @contextmanager
+    def connect(self, member_id: int, page: str, conversation_id: int | None) -> Iterator[None]:
+        key = (member_id, page)
+        entry = self._pages.setdefault(key, [0, conversation_id])
+        entry[0] += 1
+        entry[1] = conversation_id  # A reconnect names the conversation open now.
+        try:
+            yield
+        finally:
+            entry[0] -= 1
+            if not entry[0] and self._pages.get(key) is entry:
+                del self._pages[key]
+
+    def navigate(self, member_id: int, page: str, conversation_id: int | None) -> None:
+        """The page now shows `conversation_id` (None: a page without one). Ignored if it isn't connected."""
+        if entry := self._pages.get((member_id, page)):
+            entry[1] = conversation_id
+
+    def open(self, member_id: int, page: str, default: int | None = None) -> int | None:
+        entry = self._pages.get((member_id, page))
+        return entry[1] if entry else default
+
+
 hub = Hub()
+pages = OpenPages()
 
 
 def sse_message(event: str, data: str) -> str:

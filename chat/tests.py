@@ -442,6 +442,175 @@ class LiveEventTests(ChatTestCase):
         self.assertEqual(sse_message("oob", "<a>\n<b>"), "event: oob\ndata: <a>\ndata: <b>\n\n")
 
 
+class TypingTests(ChatTestCase):
+    """Typing pings (chat.services.typing): who may send them, and whose live stream shows them."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        ConversationMember.objects.create(conversation=cls.general, member=cls.bob_member)
+        cls.carol = User.objects.create_user("carol")
+        cls.carol_member = Member.objects.create(workspace=cls.workspace, kind=Member.Kind.HUMAN, user=cls.carol, display_name="Carol")
+        ConversationMember.objects.create(conversation=cls.general, member=cls.carol_member)
+
+    def setUp(self):
+        from chat.services import typing
+
+        typing.reset()
+
+    async def client_for(self, user):
+        from django.test import AsyncClient
+
+        client = AsyncClient()
+        await client.aforce_login(user)
+        return client
+
+    async def ping(self, user, conversation, **data):
+        client = await self.client_for(user)
+        return await client.post(self.url("typing", conversation), data, headers={"X-Tether-Client": f"{user.username}-page"})
+
+    async def open_stream(self, user, conversation):
+        client = await self.client_for(user)
+        response = await client.get(self.url("events"), {"open": conversation.public_id, "client": f"{user.username}-page"})
+        stream = aiter(response.streaming_content)
+        self.assertEqual(await anext(stream), b": connected\n\n")
+        return stream
+
+    async def next_event(self, stream) -> str:
+        import asyncio
+
+        return (await asyncio.wait_for(anext(stream), timeout=2)).decode()
+
+    def typing_data(self, chunk: str) -> dict:
+        import json
+
+        self.assertTrue(chunk.startswith("event: typing\n"), chunk)
+        return json.loads(chunk.split("data: ", 1)[1])
+
+    async def marker(self, conversation, author):
+        """A message from someone else in another channel: it re-renders the sidebar, so it shows on every stream."""
+        message = await Message.objects.acreate(conversation=conversation, author=author, body="marker")
+        hub.publish(self.workspace.pk, Event("message.created", conversation.pk, message.pk))
+
+    async def test_members_of_the_conversation_may_ping(self):
+        response = await self.ping(self.alice, self.general)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual((await self.ping(self.alice, self.general, stop="1")).status_code, 204)
+
+    async def test_refusals(self):
+        # Bob can read #side (public) but isn't in it.
+        self.assertEqual((await self.ping(self.bob, self.side)).status_code, 403)
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.carol_member)
+        self.assertEqual((await self.ping(self.bob, dm)).status_code, 404)  # Someone else's DM.
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        self.assertEqual((await self.ping(self.bob, secret)).status_code, 404)
+        old = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="old", archived_at=timezone.now())
+        await ConversationMember.objects.acreate(conversation=old, member=self.alice_member)
+        self.assertEqual((await self.ping(self.alice, old)).status_code, 403)
+        client = await self.client_for(self.alice)
+        self.assertEqual((await client.get(self.url("typing", self.general))).status_code, 405)
+
+    async def test_thread_must_be_a_top_level_message_here(self):
+        parent = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="parent")
+        reply = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="reply", parent=parent)
+        elsewhere = await Message.objects.acreate(conversation=self.side, author=self.alice_member, body="side")
+        self.assertEqual((await self.ping(self.alice, self.general, thread=parent.ts)).status_code, 204)
+        self.assertEqual((await self.ping(self.alice, self.general, thread=reply.ts)).status_code, 404)
+        self.assertEqual((await self.ping(self.alice, self.general, thread=elsewhere.ts)).status_code, 404)
+
+    async def test_readers_see_it_but_not_the_typist(self):
+        bob = await self.open_stream(self.bob, self.general)
+        alice = await self.open_stream(self.alice, self.general)
+        await self.ping(self.alice, self.general)
+        data = self.typing_data(await self.next_event(bob))
+        self.assertEqual(data["member"], {"id": self.alice_member.pk, "name": self.alice_member.display_name, "kind": "human"})
+        self.assertEqual((data["conversation"], data["thread_ts"], data["typing"], data["seconds"]), (self.general.public_id, None, True, 6))
+        # Alice's own stream skips it: the next thing she gets is the marker.
+        await self.marker(self.side, self.bob_member)
+        self.assertIn("event: oob", await self.next_event(alice))
+
+    async def test_outsiders_and_other_conversations_get_nothing(self):
+        dm = await sync_to_async(get_or_create_dm)(self.alice_member, self.bob_member)
+        carol_on_dm = await self.open_stream(self.carol, dm)  # Not hers: the stream has nothing open.
+        carol_on_general = await self.open_stream(self.carol, self.general)
+        await self.ping(self.alice, dm)
+        await ConversationMember.objects.acreate(conversation=self.side, member=self.carol_member)
+        await self.marker(self.side, self.alice_member)
+        self.assertIn("event: oob", await self.next_event(carol_on_dm))
+        self.assertIn("event: oob", await self.next_event(carol_on_general))  # A DM ping isn't for #general.
+
+    async def test_removed_from_a_private_channel_stops_seeing_it(self):
+        secret = await Conversation.objects.acreate(workspace=self.workspace, kind="channel", name="secret", is_private=True)
+        for member in (self.alice_member, self.carol_member):
+            await ConversationMember.objects.acreate(conversation=secret, member=member)
+        stream = await self.open_stream(self.carol, secret)
+        await self.ping(self.alice, secret)
+        self.assertTrue(self.typing_data(await self.next_event(stream))["typing"])
+        await ConversationMember.objects.filter(conversation=secret, member=self.carol_member).adelete()
+        await self.ping(self.alice, secret, stop="1")
+        await self.marker(self.general, self.bob_member)
+        self.assertIn("event: oob", await self.next_event(stream))
+
+    async def test_thread_pings_carry_the_thread(self):
+        parent = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="parent")
+        stream = await self.open_stream(self.bob, self.general)
+        await self.ping(self.alice, self.general, thread=parent.ts)
+        self.assertEqual(self.typing_data(await self.next_event(stream))["thread_ts"], parent.ts)
+        await self.ping(self.alice, self.general)  # The main composer is a separate place: announced too.
+        self.assertIsNone(self.typing_data(await self.next_event(stream))["thread_ts"])
+
+    async def test_sending_clears_it(self):
+        stream = await self.open_stream(self.bob, self.general)
+        await self.ping(self.alice, self.general)
+        self.assertTrue(self.typing_data(await self.next_event(stream))["typing"])
+        client = await self.client_for(self.alice)
+        response = await client.post(self.url("messages", self.general), {"body": "done"}, headers={"HX-Request": "true", "X-Tether-Client": "alice-page"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("done", await self.next_event(stream))  # The message first,
+        stopped = self.typing_data(await self.next_event(stream))  # then the indicator goes.
+        self.assertEqual((stopped["typing"], stopped["member"]["id"]), (False, self.alice_member.pk))
+
+    async def test_a_reply_clears_only_the_thread(self):
+        parent = await Message.objects.acreate(conversation=self.general, author=self.bob_member, body="parent")
+        stream = await self.open_stream(self.bob, self.general)
+        await self.ping(self.alice, self.general)
+        await self.ping(self.alice, self.general, thread=parent.ts)
+        await self.next_event(stream)
+        await self.next_event(stream)
+        client = await self.client_for(self.alice)
+        url = reverse("chat:reply", kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_ts": parent.ts})
+        await client.post(url, {"body": "in thread"}, headers={"HX-Request": "true", "X-Tether-Client": "alice-page"})
+        chunk = await self.next_event(stream)
+        while not chunk.startswith("event: typing"):
+            chunk = await self.next_event(stream)
+        stopped = self.typing_data(chunk)
+        self.assertEqual((stopped["typing"], stopped["thread_ts"]), (False, parent.ts))
+        from chat.services import typing
+
+        self.assertTrue(typing.is_typing(self.alice_member, self.general))  # Still writing in the main composer.
+
+    async def test_a_stop_without_a_start_announces_nothing(self):
+        stream = await self.open_stream(self.bob, self.general)
+        await self.ping(self.alice, self.general, stop="1")
+        await self.marker(self.side, self.alice_member)
+        await ConversationMember.objects.acreate(conversation=self.side, member=self.bob_member)
+        await self.marker(self.side, self.alice_member)
+        self.assertIn("event: oob", await self.next_event(stream))
+
+    async def test_editing_and_tasks_have_no_typing_url(self):
+        message = await Message.objects.acreate(conversation=self.general, author=self.alice_member, body="mine")
+        client = await self.client_for(self.alice)
+        page = await client.get(self.url("conversation", self.general))
+        self.assertContains(page, f'data-typing-url="{self.url("typing", self.general)}"', count=1)
+        self.assertContains(page, f'data-typing-indicator data-conversation="{self.general.public_id}" data-thread=""')
+        edit = reverse("chat:message_edit", kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_ts": message.ts})
+        self.assertNotContains(await client.get(edit, headers={"HX-Request": "true"}), "data-typing-url")
+        thread = reverse("chat:thread", kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_ts": message.ts})
+        pane = await client.get(thread, headers={"HX-Request": "true"})
+        self.assertContains(pane, f'data-typing-thread="{message.ts}"')
+        self.assertContains(pane, f'data-conversation="{self.general.public_id}" data-thread="{message.ts}"')
+
+
 class DMTests(ChatTestCase):
     def test_one_dm_per_pair_in_either_order(self):
         first = get_or_create_dm(self.alice_member, self.bob_member)

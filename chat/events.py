@@ -145,9 +145,21 @@ async def deleted_payload(message: Message) -> dict:
     return {"ts": message.ts, "thread_ts": thread_ts}
 
 
-def signal(workspace_id: int, kind: str, *, audience: frozenset[int] = frozenset(), payload: dict | None = None) -> None:
+def signal(
+    workspace_id: int,
+    kind: str,
+    *,
+    audience: frozenset[int] = frozenset(),
+    payload: dict | None = None,
+    conversation_id: int = 0,
+    parent_id: int | None = None,
+    origin: str | None = None,
+    actor_id: int | None = None,
+) -> None:
     """
     Tell open connections something that isn't history: nothing is logged. Browsers ignore
     kinds they don't know (chat.views.BROWSER_KINDS); agent streams act on `token.revoked`.
+    `typing` (chat.services.typing) is the one that pages show, and agents can subscribe to.
     """
-    hub.publish(workspace_id, Event(kind, 0, 0, payload=payload, audience=audience))
+    event = Event(kind, conversation_id, 0, origin=origin, parent_id=parent_id, payload=payload, audience=audience, actor_id=actor_id)
+    hub.publish(workspace_id, event)

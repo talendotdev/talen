@@ -72,6 +72,10 @@ async def get_events(request: ApiRequest, params: Query[EventParams]):
     Your own changes are never sent back to you. A cursor from before the log's 7 days is
     `410 cursor_expired`: read the current state through the other endpoints and start again
     without a cursor. Each call is one request for the rate limit, however long it waits.
+
+    `typing` events (someone is writing in a conversation you can read) are opt-in: a
+    subscription must list `typing` by name (`*` doesn't include it). They aren't kept, so they
+    only arrive while a call is waiting, with `"id": null`, and don't move the cursor.
     """
     workspace_id = request.workspace.pk
     if params.cursor is None:
@@ -84,12 +88,13 @@ async def get_events(request: ApiRequest, params: Query[EventParams]):
 
     async def run(queue):
         nonlocal cursor
+        live = []  # `typing` signals that woke us (opt-in, never logged): returned after the logged events.
         while True:
             page = await feed.collect(request.member, request.origin, base, cursor, params.limit)
             cursor = page.cursor
             remaining = deadline - loop.time()
-            if page.events or remaining <= 0:
-                return {"events": page.events, "cursor": str(cursor)}
+            if page.events or live or remaining <= 0:
+                return {"events": page.events + live, "cursor": str(cursor)}
             if not page.exhausted:
                 continue  # A long stretch of the log that wasn't for us: keep looking.
             await sync_to_async(release_db)()
@@ -101,6 +106,7 @@ async def get_events(request: ApiRequest, params: Query[EventParams]):
                 woke.append(queue.get_nowait())
             if any(is_revocation(e, request) for e in woke) and not await still_allowed(request):
                 raise AuthenticationError()
+            live = await feed.typing_events(request.member, request.origin, woke)
             # Whatever woke us, look again: the check is cheap, and a missed wake-up isn't.
 
     if params.wait == 0:
@@ -110,7 +116,10 @@ async def get_events(request: ApiRequest, params: Query[EventParams]):
 
 
 def frame(event: dict) -> str:
-    return f"id: {event['id']}\nevent: {event['kind']}\ndata: {json.dumps(event)}\n\n"
+    # Live kinds (`typing`) have no id: without an `id:` line the client's Last-Event-ID stays
+    # on the last logged event, so a reconnect still resumes from the log.
+    head = f"id: {event['id']}\n" if event["id"] is not None else ""
+    return f"{head}event: {event['kind']}\ndata: {json.dumps(event)}\n\n"
 
 
 @router.get("/stream", summary="Events as a stream (server-sent events)")
@@ -125,6 +134,8 @@ async def stream_events(request: ApiRequest, cursor: str | None = None):
     revocation closes it at once.
 
     Errors before it starts are the usual JSON: 410 `cursor_expired`, 400 `invalid_cursor`.
+    `typing` events (opt-in, see `GET /events`) come without an `id:` line, so they don't
+    change where a reconnect resumes.
     """
     workspace_id = request.workspace.pk
     resume = request.headers.get("Last-Event-ID") or cursor
@@ -141,13 +152,15 @@ async def stream_events(request: ApiRequest, cursor: str | None = None):
     async def events():
         position = start
         checked = loop.time()
+        live = []  # `typing` signals from the last wake-up, sent after the logged events it may also have brought.
         with hub.subscribe(workspace_id, request.member.pk) as queue:
             yield ": connected\n\n"
             while True:
                 page = await feed.collect(request.member, request.origin, base, position, 100)
                 position = page.cursor
-                for event in page.events:
+                for event in page.events + live:
                     yield frame(event)
+                live = []
                 if not page.exhausted:
                     continue
                 await sync_to_async(release_db)()
@@ -158,6 +171,7 @@ async def stream_events(request: ApiRequest, cursor: str | None = None):
                     while not queue.empty():
                         woke.append(queue.get_nowait())
                     revoked = any(is_revocation(e, request) for e in woke)
+                    live = await feed.typing_events(request.member, request.origin, woke)
                 except TimeoutError:
                     yield ": ping\n\n"
                 if (revoked or loop.time() - checked >= recheck) and not await still_allowed(request):

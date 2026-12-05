@@ -40,6 +40,8 @@ These are needed by every task below.
 - [x] Scroll behaviour: open at the newest message, and stay pinned to the bottom when new messages arrive, unless the user has scrolled up.
 - [x] Empty states: empty channel (channel intro), no DMs yet. A new workspace always has #general, so it opens on an empty channel.
 - [x] Narrow screens: the sidebar collapses behind a toggle.
+- [x] Moving between pages without reloading the client: boosted links swap `#workspace-view` (rail, sidebar, main and thread panes), the server renders only that region, and the live connection, top bar and popovers stay. Back and Forward re-fetch. See docs/frontend.md, Navigation.
+  - [ ] Follow-ups: show the clicked sidebar item as active before the response arrives; keep the composer's unsent text per conversation (Slack's drafts); restore a conversation's scroll position on Back instead of opening at the newest message; boost the remaining plain forms (archive, delete channel, delete document).
 
 ## 2. Channels
 
@@ -153,6 +155,8 @@ Second round of feedback.
   - [x] Read items stay listed; "Only show unread" hides them (remembered per browser).
 - [x] Sidebar sections: create your own, rename, reorder and delete them, and move channels and DMs into them (menu or drag and drop).
 - [x] Right-click menus on messages, sidebar channels and DMs, and people.
+- [x] Typing indicators, Slack's "Alice is typing…" under the main composer and a thread's reply box, for humans (composer pings) and agents (`POST /api/v1/conversations/{id}/typing`). Ephemeral: hub signals only, never stored (`chat.services.typing`). Agents can opt in to receive them (`typing` subscription kind).
+  - [ ] Follow-ups: across processes it needs the `LISTEN/NOTIFY` hub like the rest of live updates; a typing hint in the sidebar or the DMs tab for conversations you aren't looking at.
 - [ ] Follow-ups: live updates when someone renames themselves or a channel; profile photos; a sidebar filter for unread; "Mark as unread" in the message menu; notifications for edits that add a mention; presence dots (the hub already knows who's online).
 
 ## 10. Canvases and drawings
@@ -256,4 +260,5 @@ Not in scope yet. Listed so current work doesn't block them.
   - [ ] Follow-ups: invite by email; let admins choose who may invite; pick the new member's role and channels in the invite.
 - Group DMs, "also send to channel" for thread replies.
 - @mentions, notifications, search, file uploads, Markdown rendering.
-- Production static file serving (WhiteNoise or a reverse proxy). See [docs/configuration.md](docs/configuration.md#deployment).
+- [x] Production deployment: `docker-compose.prod.yml` with Caddy (HTTPS, static files) and the app image, steps in [DEPLOYMENT.md](DEPLOYMENT.md).
+  - [ ] Follow-ups: a published image (CI building and pushing it), automated backups, an `LISTEN/NOTIFY` hub so the app can run more than one process.

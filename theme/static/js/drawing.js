@@ -9,9 +9,33 @@
 // The Library panel starts with the libraries in chat/static/chat/excalidraw-libraries
 // (data-libraries) and keeps what you add, per browser (localStorage).
 
-const root = document.querySelector("[data-drawing]");
-if (root) {
-  const lib = await import(root.dataset.bundle);
+//
+// Loaded with every workspace page (a small module: the bundle is only imported once a drawing
+// is shown). Tether.mount starts it on a swapped-in drawing and unmounts Excalidraw when the page
+// is left, saving what's unsaved first.
+
+// Excalidraw's stylesheet and fonts, the first time a drawing opens.
+function loadStylesheet(href) {
+  let link = document.querySelector(`link[data-excalidraw-css]`);
+  if (!link) {
+    link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+    link.dataset.excalidrawCss = "";
+    link.loaded = new Promise((resolve) => {
+      link.onload = link.onerror = resolve;
+    });
+    document.head.append(link);
+  }
+  return link.loaded;
+}
+
+window.Tether.mount("[data-drawing]", (root, signal) => {
+  start(root, signal).catch((error) => console.error(error));
+});
+
+async function start(root, signal) {
+  window.EXCALIDRAW_ASSET_PATH = root.dataset.assets;
+  const [lib] = await Promise.all([import(root.dataset.bundle), loadStylesheet(root.dataset.stylesheet)]);
+  if (signal.aborted) return;
   const { post, setStatus } = window.TetherDocuments;
   const scene = JSON.parse(document.getElementById("drawing-scene").textContent);
   const viewOnly = root.hasAttribute("data-view-only");
@@ -67,7 +91,7 @@ if (root) {
   }
 
   function schedule() {
-    if (!timer) timer = setTimeout(save, 400);
+    if (!timer && !signal.aborted) timer = setTimeout(save, 400);
   }
 
   // Someone else saved: fetch the scene and merge it into ours.
@@ -87,7 +111,7 @@ if (root) {
   async function fromLibrarySite() {
     const url = new URLSearchParams(location.hash.slice(1)).get("addLibrary");
     if (!url) return null;
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(history.state, "", location.pathname + location.search); // Keeps htmx's mark (Back).
     return new URL(url, location.href).origin === "https://libraries.excalidraw.com" ? url : null;
   }
 
@@ -128,6 +152,7 @@ if (root) {
     return items;
   }
   const libraryItems = await loadLibrary();
+  if (signal.aborted) return;
   const saveLibrary = (items) => {
     const { store } = window.Tether;
     store.set("excalidraw-library", { ...store.get("excalidraw-library", { sources: {} }), items });
@@ -188,18 +213,39 @@ if (root) {
   }
   let placing = 0;
   const placeSoon = () => (placing ||= requestAnimationFrame(() => ((placing = 0), placeTitle())));
-  new ResizeObserver(placeSoon).observe(root);
-  new MutationObserver(placeSoon).observe(root, { childList: true, subtree: true });
+  const resized = new ResizeObserver(placeSoon);
+  resized.observe(root);
+  const changed = new MutationObserver(placeSoon);
+  changed.observe(root, { childList: true, subtree: true });
 
   // Follow Tether's theme (Preferences, or the OS for "Sync with OS").
-  new MutationObserver(() => editor.render({ theme: theme() })).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-scheme"],
-  });
-  document.addEventListener("tether:doc", (event) => {
-    const { kind, id, version: theirs } = event.detail;
-    if (kind === "drawing" && String(id) === root.dataset.docId && theirs > version) refresh();
-  });
-  document.addEventListener("tether:reconnected", refresh);
-  window.addEventListener("beforeunload", () => timer && save());
+  const themed = new MutationObserver(() => editor.render({ theme: theme() }));
+  themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme"] });
+  document.addEventListener(
+    "tether:doc",
+    (event) => {
+      const { kind, id, version: theirs } = event.detail;
+      if (kind === "drawing" && String(id) === root.dataset.docId && theirs > version) refresh();
+    },
+    { signal },
+  );
+  document.addEventListener("tether:reconnected", refresh, { signal });
+  window.addEventListener("beforeunload", () => timer && save(), { signal });
+
+  // Left for another page: save what's pending (save reads the scene before its first await),
+  // then take Excalidraw down, with its own listeners on window and document.
+  const stop = () => {
+    if (timer) {
+      clearTimeout(timer);
+      save();
+    }
+    resized.disconnect();
+    changed.disconnect();
+    themed.disconnect();
+    cancelAnimationFrame(placing);
+    editor.unmount();
+    api = null;
+  };
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop);
 }

@@ -22,7 +22,53 @@ const store = {
 };
 
 // Shared with editor.js, which loads after this file.
-window.Tether = { store, modKey, toast, get emojiData() { return emojiData; } };
+window.Tether = { store, modKey, toast, mount, get emojiData() { return emojiData; } };
+
+// Page scripts --------------------------------------------------------------------------------
+// Pages are swapped in without a page load (Navigation, below), so a script for one kind of page
+// can't run once at load. Instead: Tether.mount(selector, (element, signal) => …) runs for every
+// element matching `selector` that's on the page or swapped in later, once per element. `signal`
+// is an AbortSignal that aborts when the element leaves the page: pass it to addEventListener
+// ({ signal }) for listeners on document or window, and listen for its "abort" to clean up
+// (timers, observers, saving what's unsaved). The function may also return a cleanup function.
+
+const mounts = new Set(); // { element, controller }
+const mounted = new WeakMap(); // element -> Set of the init functions already run on it
+
+function mount(selector, init) {
+  const run = (root) => {
+    unmountGone();
+    const found =[...(root.matches?.(selector) ? [root] : []), ...(root.querySelectorAll?.(selector) ?? [])];
+    for (const element of found) {
+      if (!element.isConnected) continue;
+      const done = mounted.get(element) ?? new Set();
+      if (done.has(init)) continue;
+      done.add(init);
+      mounted.set(element, done);
+      const controller = new AbortController();
+      mounts.add({ element, controller });
+      try {
+        const cleanup = init(element, controller.signal);
+        if (typeof cleanup === "function") controller.signal.addEventListener("abort", cleanup);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+  htmx.onLoad(run);
+  // A script that loads after htmx's first `htmx:load` (a module) still gets the page.
+  if (document.readyState !== "loading") run(document.body);
+}
+
+// Abort what was mounted on elements that left the page (any swap can remove them).
+function unmountGone() {
+  for (const entry of mounts) {
+    if (entry.element.isConnected) continue;
+    mounts.delete(entry);
+    entry.controller.abort();
+  }
+}
+for (const type of ["htmx:afterSwap", "htmx:oobAfterSwap", "htmx:historyRestore"]) document.addEventListener(type, unmountGone);
 
 // Tell the server the browser's timezone so it renders local times (tether/middleware.py).
 (() => {
@@ -379,7 +425,7 @@ document.addEventListener("click", (event) => {
   const path = location.pathname.replace(/p\d{16}\/thread\/$/, "");
   const url = new URL(location.href);
   url.searchParams.delete("task"); // A list's task pane (tasks.js).
-  if (path !== location.pathname || url.search !== location.search) history.pushState({}, "", path + url.search);
+  if (path !== location.pathname || url.search !== location.search) history.pushState({ htmx: true }, "", path + url.search);
 });
 
 // Link embeds (chat.embeds): a YouTube card's thumbnail turns into the player when clicked, so
@@ -641,6 +687,89 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+// Resizable panes ------------------------------------------------------------------------------
+// Drag a [data-resize] handle (<c-pane-resizer>) to resize the sidebar or the thread pane. The
+// width is a CSS variable on [data-panes], saved in a cookie so the server renders it on the next
+// page (tether/panes.py, which allows the same limits). Arrow keys resize, double click resets.
+
+const PANES = {
+  sidebar: { selector: "#sidebar", min: 180, max: 520, edge: "right" },
+  thread: { selector: "#thread-pane", min: 300, max: 900, edge: "left" },
+};
+const MAIN_MIN_WIDTH = 360; // Never squeeze the messages narrower than this.
+
+function paneWidth(name, width) {
+  const card = document.querySelector("[data-panes]");
+  const other = card.querySelector(PANES[name === "sidebar" ? "thread" : "sidebar"].selector);
+  const room = card.clientWidth - (other?.offsetWidth ?? 0) - MAIN_MIN_WIDTH;
+  const { min, max } = PANES[name];
+  return Math.round(Math.max(min, Math.min(width, max, room)));
+}
+
+function setPaneWidth(handle, width, { save = false } = {}) {
+  const name = handle.dataset.resize;
+  const value = paneWidth(name, width);
+  document.querySelector("[data-panes]").style.setProperty(`--${name}-w`, `${value}px`);
+  handle.setAttribute("aria-valuenow", value);
+  if (save) document.cookie = `pane_${name}=${value}; path=/; max-age=31536000; samesite=lax`;
+}
+
+function resetPaneWidth(handle) {
+  const name = handle.dataset.resize;
+  document.querySelector("[data-panes]").style.removeProperty(`--${name}-w`);
+  handle.removeAttribute("aria-valuenow");
+  document.cookie = `pane_${name}=; path=/; max-age=0; samesite=lax`;
+}
+
+const paneOf = (handle) => document.querySelector(PANES[handle.dataset.resize].selector);
+
+document.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest?.("[data-resize]");
+  if (!handle || event.button !== 0) return;
+  event.preventDefault(); // No text selection or focus change while dragging.
+  const startX = event.clientX;
+  const startWidth = paneOf(handle).getBoundingClientRect().width;
+  const sign = PANES[handle.dataset.resize].edge === "right" ? 1 : -1;
+  handle.setPointerCapture(event.pointerId); // Keeps the drag over iframes and off-window.
+  handle.dataset.dragging = "";
+  document.documentElement.classList.add("cursor-col-resize", "select-none");
+
+  const move = (e) => setPaneWidth(handle, startWidth + sign * (e.clientX - startX));
+  const end = (e) => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+    delete handle.dataset.dragging;
+    document.documentElement.classList.remove("cursor-col-resize", "select-none");
+    if (e.clientX !== startX) setPaneWidth(handle, startWidth + sign * (e.clientX - startX), { save: true });
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+});
+
+document.addEventListener("dblclick", (event) => {
+  const handle = event.target.closest?.("[data-resize]");
+  if (handle) resetPaneWidth(handle);
+});
+
+document.addEventListener("keydown", (event) => {
+  const handle = event.target.closest?.("[data-resize]");
+  if (!handle || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  const step = (event.shiftKey ? 64 : 16) * (event.key === "ArrowRight" ? 1 : -1);
+  const sign = PANES[handle.dataset.resize].edge === "right" ? 1 : -1;
+  setPaneWidth(handle, paneOf(handle).getBoundingClientRect().width + sign * step, { save: true });
+});
+
+htmx.onLoad((root) => {
+  for (const handle of root.querySelectorAll?.("[data-resize]") ?? []) {
+    const { min, max } = PANES[handle.dataset.resize];
+    handle.setAttribute("aria-valuemin", min);
+    handle.setAttribute("aria-valuemax", max);
+  }
+});
+
 // Lists, sections and menus --------------------------------------------------------------------
 
 // List filter: <input data-filter="#list"> hides the list's <li data-filter-text> items that don't match.
@@ -703,7 +832,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest?.("[data-close-thread]");
   if (!button) return;
   document.getElementById("thread-pane").replaceChildren();
-  history.pushState({}, "", button.dataset.closeThread);
+  history.pushState({ htmx: true }, "", button.dataset.closeThread); // htmx restores it on Back.
 });
 
 // Activity tab: the filter chips (All, Mentions, Threads, Reactions) hide other kinds, and
@@ -849,7 +978,7 @@ function showNotification(note) {
   const notification = new Notification(note.title, { body: note.body, tag: note.tag, silent: sound });
   notification.onclick = () => {
     window.focus();
-    location.href = note.url;
+    navigate(note.url);
     notification.close();
   };
 }
@@ -883,10 +1012,144 @@ document.addEventListener("click", (event) => {
   chime.play();
 });
 
+// Navigation -----------------------------------------------------------------------------------
+// Moving between pages of a workspace swaps #workspace-view (the rail, the sidebar, the main pane
+// and the thread pane, chat/shell.html) instead of loading a new page, as in Slack: the top bar,
+// the popovers, the live connection and the scripts stay. The server renders only that region
+// and says where it goes (tether/navigation.py).
+//
+// - Links are boosted (hx-boost on <body>), but only links to this workspace's pages. Other
+//   workspaces, files, downloads and everything outside /w/<slug>/ load normally, as do links
+//   that open elsewhere (target, Ctrl or ⌘ click). Forms aren't boosted unless they say
+//   hx-boost="true" (those that answer with a redirect to a page: open a DM, join, leave).
+// - An htmx request answered with HX-Redirect to a page here (a new channel, a new canvas)
+//   navigates too, and so does clicking a desktop notification.
+// - htmx's history cache is off: its snapshots of live pages would be stale (and drawings and
+//   editors don't survive being serialized). Back and forward fetch the page again and swap it
+//   the same way.
+// - Before a swap, `tether:navigate` fires on document: a last chance to send what the page
+//   being left still owes (typing.js). Page scripts clean up through Tether.mount's signal.
+
+const VIEW = "#workspace-view";
+htmx.config.historyCacheSize = 0;
+htmx.config.scrollIntoViewOnBoost = false; // The body doesn't scroll; the swapped panes do.
+try {
+  sessionStorage.removeItem("htmx-history-cache"); // Snapshots saved before the cache was off.
+} catch {}
+
+// Workspace URLs that aren't pages: the stream, files, previews, JSON.
+const NOT_PAGES = /^(?:events|uploads|embeds)\/|\.(?:json|svg)$|\/(?:content|scene|menu)\/$/;
+
+function navigable(href) {
+  const base = document.querySelector(VIEW)?.dataset.workspaceUrl;
+  if (!base || !href) return false;
+  let url;
+  try {
+    url = new URL(href, location.href);
+  } catch {
+    return false;
+  }
+  return (
+    url.origin === location.origin &&
+    url.pathname.startsWith(base) &&
+    !url.searchParams.has("download") &&
+    !NOT_PAGES.test(url.pathname.slice(base.length))
+  );
+}
+
+function navigate(href) {
+  if (!navigable(href)) return void location.assign(href);
+  htmx.ajax("GET", href, { target: VIEW, swap: "innerHTML", headers: { "HX-Boosted": "true" } });
+}
+window.Tether.navigate = navigate;
+
+const isNavigation = (config) =>
+  config?.headers?.["HX-Boosted"] === "true" || config?.headers?.["HX-History-Restore-Request"] === "true";
+
+// Which links and forms are boosted is decided as htmx first sees them.
+document.addEventListener("htmx:beforeProcessNode", (event) => {
+  const elt = event.target;
+  if (!(elt instanceof HTMLAnchorElement || elt instanceof HTMLFormElement) || elt.hasAttribute("hx-boost")) return;
+  const page =
+    elt instanceof HTMLAnchorElement &&
+    !elt.hasAttribute("download") &&
+    !elt.closest("[contenteditable]") && // Links being edited (an edit box, a canvas).
+    navigable(elt.getAttribute("href") && elt.href);
+  if (!page) elt.setAttribute("hx-boost", "false");
+});
+// htmx leaves Ctrl and ⌘ clicks to the browser; Shift and Alt (new window, download) too.
+document.addEventListener(
+  "click",
+  (event) => {
+    if ((event.shiftKey || event.altKey) && event.target.closest?.("a[href]")) event.stopPropagation();
+  },
+  true,
+);
+
+// Only the latest navigation counts: a slow page mustn't replace the one clicked after it.
+let navigationRequest = null;
+document.addEventListener("htmx:beforeSend", (event) => {
+  const { xhr, requestConfig } = event.detail;
+  if (!isNavigation(requestConfig) || requestConfig.verb !== "get") return;
+  if (navigationRequest && navigationRequest !== xhr) navigationRequest.abort();
+  navigationRequest = xhr;
+});
+
+document.addEventListener("htmx:beforeOnLoad", (event) => {
+  const { xhr, requestConfig } = event.detail;
+  const to = xhr.getResponseHeader("HX-Redirect");
+  if (!to || isNavigation(requestConfig) || !navigable(to)) return; // A navigation's own redirect is a real page load.
+  event.preventDefault();
+  navigate(to);
+});
+
+// No answer at all (offline, the dev server restarting): try it as a page load.
+document.addEventListener("htmx:sendError", (event) => {
+  const { requestConfig } = event.detail;
+  if (isNavigation(requestConfig) && requestConfig.verb === "get") location.assign(requestConfig.path);
+});
+
+document.addEventListener("htmx:historyCacheMiss", (event) => {
+  if (!document.querySelector(VIEW)) return;
+  event.preventDefault();
+  htmx.ajax("GET", event.detail.path, { target: VIEW, swap: "innerHTML", headers: { "HX-History-Restore-Request": "true" } });
+});
+// htmx only restores history entries it marked; the one this page was loaded in isn't yet.
+if (document.querySelector(VIEW) && !history.state?.htmx) history.replaceState({ ...history.state, htmx: true }, "");
+
+const intoView = (event) => (event.detail.target ?? event.target)?.matches?.(VIEW);
+let sidebarScroll = new Map();
+
+document.addEventListener("htmx:beforeSwap", (event) => {
+  if (!event.detail.shouldSwap || !intoView(event)) return;
+  document.dispatchEvent(new CustomEvent("tether:navigate"));
+  // The sidebar is re-rendered (active item, unread state) but shouldn't jump.
+  sidebarScroll = new Map([...document.querySelectorAll("#sidebar [id]")].filter((el) => el.scrollTop).map((el) => [el.id, el.scrollTop]));
+  // What was open over the old page goes with it, as after a page load.
+  document.querySelector("dialog[data-modal][open]")?.close();
+  contextMenu.close();
+  profileCard.hide();
+  for (const id of ["suggest", "emoji-picker"]) {
+    const el = document.getElementById(id);
+    if (el?.matches(":popover-open")) el.hidePopover();
+  }
+});
+
+document.addEventListener("htmx:afterSwap", (event) => {
+  if (!intoView(event)) return;
+  for (const [id, top] of sidebarScroll) {
+    const el = document.getElementById(id);
+    if (el) el.scrollTop = top;
+  }
+  const toggle = document.getElementById("nav-toggle"); // Narrow screens: close the slide-in navigation.
+  if (toggle) toggle.checked = false;
+});
+
 // Live updates ---------------------------------------------------------------------------------
 
 // One EventSource per page ([data-live] in chat/shell.html: chat.views.events_view). Its events
-// are `oob` (HTML with hx-swap-oob targets) and `notify` (JSON for a desktop notification).
+// are `oob` (HTML with hx-swap-oob targets) and `notify` (JSON for a desktop notification),
+// plus `doc`, `tabs` and `typing` (JSON, re-dispatched as document events).
 //
 // Browsers open at most 6 HTTP/1.1 connections per host, and a page load waits for a free one,
 // so a stream per tab stalls page loads once a few tabs are open. Instead, only visible tabs
@@ -910,9 +1173,28 @@ const live = {
     this.onVisibility();
   },
 
+  // The stream follows the conversation the page shows (?open=). Moving to another page keeps the
+  // stream and tells the server instead (chat.live.pages), so only a new connection reads this.
+  url() {
+    const url = new URL(this.el.dataset.liveUrl, location.href);
+    url.searchParams.set("open", document.querySelector("main[data-open-conversation]")?.dataset.openConversation ?? "");
+    return url.href;
+  },
+
   connect() {
     if (this.source) return;
-    this.source = new EventSource(this.el.dataset.liveUrl);
+    this.paused = false;
+    const url = this.url();
+    const source = (this.source = new EventSource(url));
+    // EventSource reconnects by itself, but to the URL it was made with: if the page has moved to
+    // another conversation since, start a new connection for that one instead.
+    source.addEventListener("error", () => {
+      if (this.source !== source || this.url() === url) return;
+      source.close();
+      this.source = null;
+      delete this.el.dataset.connected;
+      setTimeout(() => !this.source && !this.paused && this.connect(), 1000);
+    });
     this.source.addEventListener("open", () => {
       if (this.connectedBefore) this.catchUp();
       this.connectedBefore = true;
@@ -927,9 +1209,14 @@ const live = {
     this.source.addEventListener("tabs", (event) => {
       document.dispatchEvent(new CustomEvent("tether:tabs-changed", { detail: JSON.parse(event.data) }));
     });
+    // Someone started or stopped typing in the open conversation (typing.js shows it).
+    this.source.addEventListener("typing", (event) => {
+      document.dispatchEvent(new CustomEvent("tether:typing", { detail: JSON.parse(event.data) }));
+    });
   },
 
   disconnect() {
+    this.paused = true;
     this.source?.close();
     this.source = null;
     delete this.el.dataset.connected;

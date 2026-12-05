@@ -6,12 +6,6 @@ frontend/excalidraw. theme/static/js/drawing.js mounts it, saves changed element
 other people's.
 {% endcomment %}
 {% block title %}{{ doc.title }} · {{ workspace.name }}{% endblock %}
-{% block scripts %}
-    <link rel="stylesheet" href="{% static 'vendor/excalidraw/excalidraw.css' %}">
-    <script>window.EXCALIDRAW_ASSET_PATH = "{% static 'vendor/excalidraw/' %}";</script>
-    <script src="{% static 'js/documents.js' %}" defer></script>
-    <script type="module" src="{% static 'js/drawing.js' %}"></script>
-{% endblock %}
 
 {% block main %}
 {% if doc.conversation_id %}{% include "chat/conversation_header.html" %}{% endif %}
@@ -20,6 +14,7 @@ other people's.
 <div class="relative min-h-0 flex-1">
     <div class="absolute inset-0" data-drawing data-doc-id="{{ doc.public_id }}"
         data-scene-url="{% url 'chat:drawing_scene' workspace.slug doc.public_id %}" data-bundle="{% static 'vendor/excalidraw/excalidraw.js' %}"
+        data-stylesheet="{% static 'vendor/excalidraw/excalidraw.css' %}" data-assets="{% static 'vendor/excalidraw/' %}"
         data-libraries="{% static 'chat/excalidraw-libraries/basic-ux-wireframing-elements.excalidrawlib' %} {% static 'chat/excalidraw-libraries/forms-extras.excalidrawlib' %}"
         data-name="{{ doc.title }}" data-link="{{ request.scheme }}://{{ request.get_host }}{{ doc.get_absolute_url }}"
         data-share-url="{% url 'chat:document_share' workspace.slug 'drawing' doc.public_id %}" {% if not doc.can_edit %}data-view-only{% endif %}>

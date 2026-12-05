@@ -39,7 +39,7 @@ Right-click menus (chat.views.conversation_menu, message_menu), shown by tether.
     {% endif %}
     {% if can_leave %}
         <div class="my-2 border-t border-line"></div>
-        <form method="post" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
+        <form method="post" hx-boost="true" action="{% url 'chat:leave' workspace.slug conversation.public_id %}">
             {% csrf_token %}
             <c-menu-item danger="true" onclick="this.form.requestSubmit()">Leave channel</c-menu-item>
         </form>

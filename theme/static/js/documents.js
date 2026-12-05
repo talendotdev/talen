@@ -1,6 +1,8 @@
 // Canvas and drawing pages (chat/canvas.html, chat/drawing.html): the title, autosaving a
 // canvas, picking up other people's saves, and the "someone else changed this" banner.
 // Drawings save themselves in drawing.js. See chat/documents.py for the server side.
+// Loaded with every workspace page; each part starts when its page is swapped in (Tether.mount)
+// and stops when it's left, saving what's unsaved.
 
 window.TetherDocuments = (() => {
   // The CSRF token and client id that htmx sends (set on <body> in chat/shell.html).
@@ -17,9 +19,8 @@ window.TetherDocuments = (() => {
     if (status) status.textContent = text;
   }
 
-  // The title saves when it loses focus or on Enter.
-  const title = document.querySelector("[data-doc-title]");
-  if (title) {
+  // The title saves when it loses focus or on Enter (leaving the page counts).
+  window.Tether.mount("[data-doc-title]", (title) => {
     let saved = title.value;
     const save = async () => {
       if (title.value.trim() === saved) return;
@@ -37,13 +38,15 @@ window.TetherDocuments = (() => {
         title.blur();
       }
     });
-  }
+    return save; // Left the page while editing it (no blur then).
+  });
 
   // Canvases ------------------------------------------------------------------------------------
 
-  const root = document.querySelector("[data-canvas]");
-  const editor = root?.querySelector("[data-editor]");
-  if (root && editor) {
+  window.Tether.mount("[data-canvas]", (root, signal) => {
+    const editor = root.querySelector("[data-editor]");
+    if (!editor) return;
+    const title = document.querySelector("[data-doc-title]");
     const form = editor.closest("form");
     const body = form.querySelector("input[name=body]");
     let version = Number(root.dataset.version);
@@ -115,11 +118,20 @@ window.TetherDocuments = (() => {
       clearTimeout(timer);
       timer = setTimeout(save, 800);
     });
-    window.addEventListener("beforeunload", (event) => {
-      if (body.value !== lastSaved) {
-        save();
-        event.preventDefault();
-      }
+    window.addEventListener(
+      "beforeunload",
+      (event) => {
+        if (body.value !== lastSaved) {
+          save();
+          event.preventDefault();
+        }
+      },
+      { signal },
+    );
+    // Left for another page of the workspace: save what's unsaved, without asking.
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      if (body.value !== lastSaved && !conflict) save();
     });
 
     banner?.querySelector("[data-doc-take-theirs]").addEventListener("click", () => {
@@ -149,12 +161,16 @@ window.TetherDocuments = (() => {
         showConflict(state);
       }
     }
-    document.addEventListener("tether:doc", (event) => {
-      const { kind, id, version: theirs, by } = event.detail;
-      if (kind === "canvas" && String(id) === root.dataset.docId && theirs > version) refresh(by);
-    });
-    document.addEventListener("tether:reconnected", () => refresh());
-  }
+    document.addEventListener(
+      "tether:doc",
+      (event) => {
+        const { kind, id, version: theirs, by } = event.detail;
+        if (kind === "canvas" && String(id) === root.dataset.docId && theirs > version) refresh(by);
+      },
+      { signal },
+    );
+    document.addEventListener("tether:reconnected", () => refresh(), { signal });
+  });
 
   return { post, setStatus };
 })();

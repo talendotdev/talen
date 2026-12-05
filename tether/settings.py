@@ -32,6 +32,14 @@ DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
 ALLOWED_HOSTS = [h for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if h]
 
+# Over HTTPS (docker-compose.prod.yml sets it): session and CSRF cookies are only sent over
+# HTTPS. Off by default, since a plain-HTTP setup would otherwise fail to log in.
+SECURE_COOKIES = os.environ.get('DJANGO_SECURE_COOKIES', '0') == '1'
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE_COOKIES
+# Strict-Transport-Security, in seconds. 0 (off) by default: browsers remember it, so only turn
+# it on once HTTPS works for good (DEPLOYMENT.md).
+SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))
+
 
 # Application definition
 
@@ -65,6 +73,8 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django_htmx.middleware.HtmxMiddleware',
+    # Workspace pages swapped in place of a page load (docs/frontend.md, Navigation).
+    'tether.navigation.NavigationMiddleware',
     'tether.middleware.timezone_middleware',
 ]
 
@@ -102,6 +112,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'tether.themes.theme',
+                'tether.panes.panes',
             ],
         },
     },
@@ -217,8 +228,21 @@ TAILWIND_STANDALONE_START_COMMAND_ARGS = (
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Tether doesn't send email yet. Debug prints any to the console; otherwise it goes over SMTP,
+# configured by the DJANGO_EMAIL_* variables (docs/configuration.md).
+if DEBUG:
+    MAILERS = {'default': {'BACKEND': 'django.core.mail.backends.console.EmailBackend'}}
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': os.environ.get('DJANGO_EMAIL_HOST', 'localhost'),
+                'port': int(os.environ.get('DJANGO_EMAIL_PORT', '587')),
+                'username': os.environ.get('DJANGO_EMAIL_USER', ''),
+                'password': os.environ.get('DJANGO_EMAIL_PASSWORD', ''),
+                'use_tls': os.environ.get('DJANGO_EMAIL_TLS', '1') == '1',
+            },
+        },
+    }
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'webmaster@localhost')
