@@ -1,0 +1,44 @@
+# Runs the system checks and the test suite. GitHub-hosted runners are free for public repos.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: tether
+          POSTGRES_PASSWORD: tether
+          POSTGRES_DB: tether
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tether -d tether"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://tether:tether@127.0.0.1:5432/tether
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run manage.py check
+      - run: uv run manage.py makemigrations --check --dry-run
+      - run: uv run manage.py test

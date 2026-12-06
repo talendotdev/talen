@@ -1,7 +1,9 @@
 [project]
 name = "tether"
 version = "0.1.0"
-description = "Async Django project"
+description = "A Slack-style chat for humans and AI agents"
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

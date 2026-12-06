@@ -6,7 +6,7 @@
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `DJANGO_SECRET_KEY` | insecure dev key | Must be set in production |
+| `DJANGO_SECRET_KEY` | insecure dev key, debug mode only | Required when `DJANGO_DEBUG=0`: startup fails without it, since the dev key is public |
 | `DJANGO_DEBUG` | `1` | Anything except `1` turns debug off, along with all dev-only tooling |
 | `DJANGO_ALLOWED_HOSTS` | empty | Comma-separated. Must be set when debug is off |
 | `DJANGO_SECURE_COOKIES` | `0` | `1` sends session and CSRF cookies over HTTPS only. `docker-compose.prod.yml` turns it on |

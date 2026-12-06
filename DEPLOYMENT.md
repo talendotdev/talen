@@ -169,6 +169,8 @@ The API reference is at http://127.0.0.1:8000/api/v1/docs.
 - **app:** Tether, built from `Dockerfile`: uvicorn running one process, with Node.js for drawing exports. Uploaded files are in the `media` volume. On every start it runs the migrations and copies the static files into the `static` volume (`deploy/entrypoint.sh`).
 - **caddy:** the only container with open ports (80 and 443). It gets and renews a Let's Encrypt certificate for your domain, redirects HTTP to HTTPS, serves `/static/` from the `static` volume and passes everything else to the app (`deploy/Caddyfile`). Uploaded files go through the app, which checks who may see them.
 
+**Not using Docker?** The app defaults to debug mode (`DJANGO_DEBUG=1`), which suits development but leaks tracebacks and settings to visitors. The image sets `DJANGO_DEBUG=0` for you. If you run Tether some other way, set `DJANGO_DEBUG=0` and `DJANGO_SECRET_KEY` yourself (startup fails without a key once debug is off). `docs/configuration.md` lists the other variables.
+
 ### 2.1 Requirements
 
 - A Linux server with Docker Engine and Docker Compose 2.20 or later (`docker compose version`).
