@@ -144,7 +144,7 @@ class SchedulerTests(TestCase):
                 raise RuntimeError("boom")
             return {}
 
-        with mock.patch("chat.scheduler.tick", flaky), self.settings(SCHEDULER_SECONDS=0.01), self.assertLogs("tether.scheduler", "ERROR"):
+        with mock.patch("chat.scheduler.tick", flaky), self.settings(SCHEDULER_SECONDS=0.01), self.assertLogs("talen.scheduler", "ERROR"):
             task = asyncio.create_task(scheduler.run())
             await asyncio.sleep(0.2)
             task.cancel()

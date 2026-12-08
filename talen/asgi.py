@@ -1,5 +1,5 @@
 """
-ASGI config for tether project.
+ASGI config for talen project.
 
 It exposes the ASGI callable as a module-level variable named ``application``.
 
@@ -16,7 +16,7 @@ import os
 
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tether.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'talen.settings')
 
 django_application = get_asgi_application()
 
@@ -34,7 +34,7 @@ def with_lifespan(app):
                 if settings.SCHEDULER:
                     from chat import scheduler
 
-                    task = asyncio.create_task(scheduler.run(), name='tether-scheduler')
+                    task = asyncio.create_task(scheduler.run(), name='talen-scheduler')
                 await send({'type': 'lifespan.startup.complete'})
             elif message['type'] == 'lifespan.shutdown':
                 if task is not None:

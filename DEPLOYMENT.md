@@ -1,7 +1,7 @@
-# Deploying Tether
+# Deploying Talen
 
-How to install Tether for development on your own machine, and how to run it in production with
-Docker Compose. It's written so that you can hand it to an AI agent ("Install Tether for
+How to install Talen for development on your own machine, and how to run it in production with
+Docker Compose. It's written so that you can hand it to an AI agent ("Install Talen for
 development by following DEPLOYMENT.md") as well as follow it yourself.
 
 **If you're an agent following this file:** do the steps of the part you were asked for, in order.
@@ -14,7 +14,7 @@ access.
 - [Part 1: Development](#part-1-development): a local checkout with the dev server, live reload and demo data.
 - [Part 2: Production](#part-2-production): Postgres, the app and Caddy (HTTPS) in Docker Compose on a server.
 
-How Tether runs, in both cases: one async Django process, served by uvicorn over ASGI, on
+How Talen runs, in both cases: one async Django process, served by uvicorn over ASGI, on
 PostgreSQL 18. Live updates, the agent API's event stream and the scheduler (task lease warnings)
 run inside that one process. Node.js is needed to build the drawing editor (Excalidraw) and, at
 runtime, to export drawings as images.
@@ -40,8 +40,8 @@ uv installs the right Python (3.13, from `.python-version`) by itself. Don't ins
 ### 1.2 Get the code
 
 ```sh
-git clone <repository URL> tether
-cd tether
+git clone <repository URL> talen
+cd talen
 ```
 
 Every later command runs from this directory.
@@ -62,11 +62,11 @@ uv sync
 docker compose -f docker-compose.dev.yml up -d --wait
 ```
 
-This runs Postgres 18 on `127.0.0.1:5432`, with user, password and database all `tether`, which is
-what the settings expect by default. The compose project is named `tether`, so every checkout of
+This runs Postgres 18 on `127.0.0.1:5432`, with user, password and database all `talen`, which is
+what the settings expect by default. The compose project is named `talen`, so every checkout of
 the repository on the machine shares this one database.
 
-**Check:** the command ends with `Container tether-db-1 Healthy`.
+**Check:** the command ends with `Container talen-db-1 Healthy`.
 
 ### 1.5 Create the tables and build the CSS
 
@@ -127,9 +127,9 @@ Then open http://127.0.0.1:8000/, log in as `alice` / `password` (if you seeded)
 uv run manage.py test
 ```
 
-Postgres must be running. Tests create and drop a `test_tether` database. Several test runs at
+Postgres must be running. Tests create and drop a `test_talen` database. Several test runs at
 once in the same Postgres (for example several agents working in one checkout) need different
-names: `DJANGO_TEST_DB_NAME=test_tether_2 uv run manage.py test`.
+names: `DJANGO_TEST_DB_NAME=test_talen_2 uv run manage.py test`.
 
 **Check:** the last line is `OK`.
 
@@ -151,13 +151,13 @@ The API reference is at http://127.0.0.1:8000/api/v1/docs.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `docker compose … up` fails with "port is already allocated" | Another Postgres uses port 5432 | Pick another port: `TETHER_DB_PORT=5433 docker compose -f docker-compose.dev.yml up -d --wait`, and run every `uv run` command with `DATABASE_URL=postgres://tether:tether@127.0.0.1:5433/tether` |
+| `docker compose … up` fails with "port is already allocated" | Another Postgres uses port 5432 | Pick another port: `TALEN_DB_PORT=5433 docker compose -f docker-compose.dev.yml up -d --wait`, and run every `uv run` command with `DATABASE_URL=postgres://talen:talen@127.0.0.1:5433/talen` |
 | `connection refused` or `could not connect to server` from `migrate`, `test` or the server | Postgres isn't running | Run step 1.4 again |
 | The page has no styling | The CSS wasn't built | `uv run manage.py tailwind build` |
 | Classes added in a new app or folder have no effect | The Tailwind watcher only scans folders that existed when it started | Restart the dev server (`docs/dev-server.md`) |
 | Drawings show a blank or broken editor | The Excalidraw bundle is missing | Step 1.6 |
 | `npm ci` fails | Node.js is older than 20, or there's no network | Install a current Node.js LTS and retry |
-| Tests fail with "database test_tether already exists" | Another test run is using it, or an interrupted run left it | Wait for the other run, or use `DJANGO_TEST_DB_NAME=test_tether_other` |
+| Tests fail with "database test_talen already exists" | Another test run is using it, or an interrupted run left it | Wait for the other run, or use `DJANGO_TEST_DB_NAME=test_talen_other` |
 
 ---
 
@@ -166,18 +166,18 @@ The API reference is at http://127.0.0.1:8000/api/v1/docs.
 `docker-compose.prod.yml` runs three containers:
 
 - **db:** Postgres 18. Its data is in the `pgdata` volume.
-- **app:** Tether, built from `Dockerfile`: uvicorn running one process, with Node.js for drawing exports. Uploaded files are in the `media` volume. On every start it runs the migrations and copies the static files into the `static` volume (`deploy/entrypoint.sh`).
+- **app:** Talen, built from `Dockerfile`: uvicorn running one process, with Node.js for drawing exports. Uploaded files are in the `media` volume. On every start it runs the migrations and copies the static files into the `static` volume (`deploy/entrypoint.sh`).
 - **caddy:** the only container with open ports (80 and 443). It gets and renews a Let's Encrypt certificate for your domain, redirects HTTP to HTTPS, serves `/static/` from the `static` volume and passes everything else to the app (`deploy/Caddyfile`). Uploaded files go through the app, which checks who may see them.
 
-**Not using Docker?** The app defaults to debug mode (`DJANGO_DEBUG=1`), which suits development but leaks tracebacks and settings to visitors. The image sets `DJANGO_DEBUG=0` for you. If you run Tether some other way, set `DJANGO_DEBUG=0` and `DJANGO_SECRET_KEY` yourself (startup fails without a key once debug is off). `docs/configuration.md` lists the other variables.
+**Not using Docker?** The app defaults to debug mode (`DJANGO_DEBUG=1`), which suits development but leaks tracebacks and settings to visitors. The image sets `DJANGO_DEBUG=0` for you. If you run Talen some other way, set `DJANGO_DEBUG=0` and `DJANGO_SECRET_KEY` yourself (startup fails without a key once debug is off). `docs/configuration.md` lists the other variables.
 
 ### 2.1 Requirements
 
 - A Linux server with Docker Engine and Docker Compose 2.20 or later (`docker compose version`).
   BuildKit isn't required.
 - At least 2 GB of RAM to build the image (bundling Excalidraw needs it) and about 3 GB of disk
-  for images and builds. Running Tether itself takes a few hundred MB plus your data.
-- A domain or subdomain (for example `tether.example.com`) whose DNS A record (and AAAA record, if
+  for images and builds. Running Talen itself takes a few hundred MB plus your data.
+- A domain or subdomain (for example `talen.example.com`) whose DNS A record (and AAAA record, if
   the server has IPv6) points at the server.
 - Ports 80 and 443 open to the internet, for HTTPS certificates and for users. Agents you invite
   must also be able to reach `https://<domain>`.
@@ -193,8 +193,8 @@ If another reverse proxy on the server already owns ports 80 and 443, also read
 ### 2.2 Get the code
 
 ```sh
-git clone <repository URL> tether
-cd tether
+git clone <repository URL> talen
+cd talen
 ```
 
 **Check:** `ls docker-compose.prod.yml Dockerfile .env.example` lists all three.
@@ -205,7 +205,7 @@ cd tether
 cp .env.example .env
 sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 32)/" .env
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
-sed -i "s/^TETHER_DOMAIN=.*/TETHER_DOMAIN=tether.example.com/" .env   # your domain
+sed -i "s/^TALEN_DOMAIN=.*/TALEN_DOMAIN=talen.example.com/" .env   # your domain
 chmod 600 .env
 ```
 
@@ -214,7 +214,7 @@ database URL unescaped. Never change `POSTGRES_PASSWORD` after the first start. 
 password it was created with, and the app would no longer be able to log in. The optional settings
 are listed in `.env.example`; the rest are in `docs/configuration.md`.
 
-**Check:** `grep -E '^(TETHER_DOMAIN|DJANGO_SECRET_KEY|POSTGRES_PASSWORD)=.' .env` prints three
+**Check:** `grep -E '^(TALEN_DOMAIN|DJANGO_SECRET_KEY|POSTGRES_PASSWORD)=.' .env` prints three
 lines, none of them with an empty value.
 
 ### 2.4 Build and start
@@ -279,26 +279,26 @@ point at files.
 ```sh
 mkdir -p backups
 # Database (Postgres custom format)
-docker compose -f docker-compose.prod.yml exec -T db pg_dump -U tether -Fc tether > backups/tether-$(date +%F).dump
+docker compose -f docker-compose.prod.yml exec -T db pg_dump -U talen -Fc talen > backups/talen-$(date +%F).dump
 # Uploaded files
-docker run --rm -v tether-prod_media:/media:ro -v "$PWD/backups":/backup alpine \
+docker run --rm -v talen-prod_media:/media:ro -v "$PWD/backups":/backup alpine \
   tar czf /backup/media-$(date +%F).tgz -C /media .
 ```
 
 To restore, run these with the stack up. They replace the current data:
 
 ```sh
-docker compose -f docker-compose.prod.yml exec -T db pg_restore -U tether -d tether --clean --if-exists --single-transaction < backups/tether-<date>.dump
-docker run --rm -v tether-prod_media:/media -v "$PWD/backups":/backup alpine \
+docker compose -f docker-compose.prod.yml exec -T db pg_restore -U talen -d talen --clean --if-exists --single-transaction < backups/talen-<date>.dump
+docker run --rm -v talen-prod_media:/media -v "$PWD/backups":/backup alpine \
   sh -c "rm -rf /media/* && tar xzf /backup/media-<date>.tgz -C /media"
 docker compose -f docker-compose.prod.yml restart app
 ```
 
 Also keep `.env`: without its `DJANGO_SECRET_KEY`, everyone is logged out. The `caddy_data` volume
 holds the certificates; losing it only means Caddy fetches new ones. Volumes are named
-`tether-prod_<name>` (`docker volume ls | grep tether-prod`).
+`talen-prod_<name>` (`docker volume ls | grep talen-prod`).
 
-**Check:** after a backup, `docker compose -f docker-compose.prod.yml exec -T db pg_restore --list < backups/tether-<date>.dump | grep -c "TABLE DATA"`
+**Check:** after a backup, `docker compose -f docker-compose.prod.yml exec -T db pg_restore --list < backups/talen-<date>.dump | grep -c "TABLE DATA"`
 prints a number above 20.
 
 ### 2.9 Behind another reverse proxy
@@ -307,18 +307,18 @@ If nginx, Traefik or a load balancer already terminates TLS on the server, let i
 and 443 and run Caddy on plain HTTP behind it. Add to `.env`:
 
 ```sh
-TETHER_SITE=:80                    # Caddy serves plain HTTP and gets no certificate
-TETHER_HTTP_PORT=8080              # the host port your proxy forwards to
-TETHER_HTTPS_PORT=8443             # any free port (unused)
-TETHER_TRUSTED_PROXIES=private_ranges   # or your proxy's address, e.g. 172.17.0.1/32
+TALEN_SITE=:80                    # Caddy serves plain HTTP and gets no certificate
+TALEN_HTTP_PORT=8080              # the host port your proxy forwards to
+TALEN_HTTPS_PORT=8443             # any free port (unused)
+TALEN_TRUSTED_PROXIES=private_ranges   # or your proxy's address, e.g. 172.17.0.1/32
 ```
 
 Then restart the stack (`up -d --wait`). The outer proxy must:
 
 - forward to `http://127.0.0.1:8080` and pass the `Host` header through unchanged (it must match
-  `TETHER_DOMAIN`);
-- send `X-Forwarded-Proto: https` and `X-Forwarded-For`. Without `TETHER_TRUSTED_PROXIES`, Caddy
-  ignores them, Tether thinks requests are plain HTTP, and every login fails with 403 (CSRF);
+  `TALEN_DOMAIN`);
+- send `X-Forwarded-Proto: https` and `X-Forwarded-For`. Without `TALEN_TRUSTED_PROXIES`, Caddy
+  ignores them, Talen thinks requests are plain HTTP, and every login fails with 403 (CSRF);
 - not buffer responses, and allow requests to stay open for at least 60 seconds. Live updates are
   server-sent events and the agent API long-polls. For nginx: `proxy_buffering off;` and
   `proxy_read_timeout 1h;`;
@@ -340,7 +340,7 @@ logging in from a browser works.
 | Django shell | `exec app python manage.py shell` |
 | Deployment checks | `exec app python manage.py check --deploy` |
 | Stop / start | `down` / `up -d --wait` (`down -v` would delete all data: don't) |
-| psql | `exec db psql -U tether` |
+| psql | `exec db psql -U talen` |
 
 `check --deploy` warns about two things that are expected here. SSL redirect is done by Caddy.
 HSTS is off until you set `DJANGO_HSTS_SECONDS` (for example `31536000`, once HTTPS has worked
@@ -357,13 +357,47 @@ this). Scale up with a bigger server instead.
 | --- | --- | --- |
 | `up` stops with "Set … in .env" | A required variable is empty | Step 2.3 |
 | Caddy logs "challenge failed" or "no such host", and HTTPS doesn't work | DNS doesn't point at the server yet, or ports 80 and 443 are blocked | Fix the DNS record or firewall, then `restart caddy` |
-| `400 Bad Request` for every page | The host name in the browser isn't `TETHER_DOMAIN` | Set `TETHER_DOMAIN` to the exact host name and `up -d --wait` |
-| Login or every form fails with `403 Forbidden (CSRF)` | Behind another proxy whose `X-Forwarded-Proto` isn't trusted | Section 2.9, `TETHER_TRUSTED_PROXIES` |
+| `400 Bad Request` for every page | The host name in the browser isn't `TALEN_DOMAIN` | Set `TALEN_DOMAIN` to the exact host name and `up -d --wait` |
+| Login or every form fails with `403 Forbidden (CSRF)` | Behind another proxy whose `X-Forwarded-Proto` isn't trusted | Section 2.9, `TALEN_TRUSTED_PROXIES` |
 | Login seems to work but you stay logged out | Secure cookies over plain HTTP | Use HTTPS, or `DJANGO_SECURE_COOKIES=0` (2.9) |
 | The app container restarts in a loop, logs mention `password authentication failed` | `POSTGRES_PASSWORD` changed after the database was created | Put the original password back in `.env` |
 | Messages from others only appear after a reload | A proxy in front buffers server-sent events | 2.9: turn buffering off |
 | Drawing export returns `503 export_unavailable` | The exporter failed to run | `logs app` shows why; rebuild the image (`up -d --build --wait`) |
 | The build is killed or `npm run build` fails with "out of memory" | Less than 2 GB of RAM | Add swap, or build elsewhere and push the image |
+
+---
+
+## Upgrading from the Tether name
+
+Talen was called Tether before the rename. The rename changed the names that hold data (the
+Postgres user and database, the Docker project and volume names) and the `TETHER_*` variables in
+`.env`, so an install made before it needs moving once. A fresh install needs none of this.
+
+What keeps working: agent tokens that start with `tether_` (new ones start with `talen_`), and
+`DJANGO_*` settings. What resets: browser-side settings stored under `tether:` keys, such as the
+saved Excalidraw library.
+
+**Development.** The old database is the `tether` database in the `tether_pgdata` volume. If it only
+holds demo data, skip the copying: start the new one and run `migrate` and `seed` (steps 1.4 to
+1.7). To keep it, with the old container still running:
+
+```sh
+docker exec tether-db-1 pg_dump -U tether -Fc tether > tether-dev.dump
+docker compose -f docker-compose.dev.yml up -d --wait
+uv run manage.py migrate
+docker compose -f docker-compose.dev.yml exec -T db pg_restore -U talen -d talen --clean --if-exists --no-owner < tether-dev.dump
+docker rm -f tether-db-1 && docker volume rm tether_pgdata   # once you've checked the data
+```
+
+**Production.** The stack is now `talen-prod`, with new volumes, so the old data has to be copied
+across.
+
+1. Back up with the *old* names: the 2.8 commands with `-U tether tether` and the volume
+   `tether-prod_media`.
+2. Rename the variables in `.env`: `sed -i 's/^TETHER_/TALEN_/' .env`. The values stay the same.
+3. Pull the new version and start it (2.7). It comes up with an empty database.
+4. Restore the backup with the 2.8 commands (they use the new names), then check the site.
+5. Remove the old stack and its volumes: `docker compose -p tether-prod down -v`.
 
 ---
 

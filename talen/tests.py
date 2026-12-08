@@ -4,7 +4,7 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from chat.models import GENERAL_CHANNEL, Conversation
-from tether.panes import panes
+from talen.panes import panes
 from workspaces.services import create_workspace
 
 

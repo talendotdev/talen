@@ -14,7 +14,7 @@ from django_htmx.http import HttpResponseClientRefresh
 
 from api import tokens
 
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.forms import ProfileFieldForm, ProfileForm
 from workspaces.models import Member, ProfileField
@@ -75,7 +75,7 @@ async def profile_context(request: WorkspaceRequest, member: Member) -> dict:
 
 @workspace_view
 async def profile_card(request: WorkspaceRequest, member_id: int) -> HttpResponse:
-    """The card shown when hovering a name or avatar (htmx only, see tether.js)."""
+    """The card shown when hovering a name or avatar (htmx only, see talen.js)."""
     if not request.htmx:
         raise Http404
     member = await get_member(request, member_id)

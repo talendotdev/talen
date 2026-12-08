@@ -298,10 +298,10 @@ class DocumentTests(DocsTestCase):
     async def test_share_posts_a_link_through_send_message(self):
         canvas = await documents.create_document(actor=self.bob, kind="canvas")
         message = await documents.share_document(
-            actor=self.bob, doc=canvas, conversation=self.general, note="Look", base_url="http://tether.test", origin="page-4"
+            actor=self.bob, doc=canvas, conversation=self.general, note="Look", base_url="http://talen.test", origin="page-4"
         )
         stored = await Message.objects.aget(pk=message.pk)
-        self.assertEqual(stored.body, f"Look\nhttp://tether.test{canvas.get_absolute_url()}")
+        self.assertEqual(stored.body, f"Look\nhttp://talen.test{canvas.get_absolute_url()}")
         with self.assertRaises(Invalid):
             await documents.share_document(actor=self.bob, doc=canvas, conversation=self.secret)
         with self.assertRaises(Invalid):

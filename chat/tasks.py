@@ -41,7 +41,7 @@ from chat.services.tasks import (  # noqa: F401  (re-exported: other modules imp
     with_people,
     with_replies,
 )
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 
 
@@ -53,7 +53,7 @@ async def get_task(task_list, number: int) -> Task:
 
 
 # Tells the page to re-fetch its tasks with its current filters (tasks.js), as a live update does.
-TRIGGER = "tether:tasks-changed"
+TRIGGER = "talen:tasks-changed"
 FILTERS = [("all", "All"), ("ready", "Ready"), ("claimed", "In progress"), ("blocked", "Blocked"), ("done", "Done")]
 
 
@@ -226,7 +226,7 @@ async def task_action(request: WorkspaceRequest, doc_id: str, number: int) -> Ht
         elif action == "delete":
             await service.delete_task(**call)
             response = HttpResponse()
-            response["HX-Trigger"] = f"{TRIGGER}, tether:close-pane"
+            response["HX-Trigger"] = f"{TRIGGER}, talen:close-pane"
             return response
         else:
             return HttpResponseBadRequest("Unknown action.")
@@ -296,7 +296,7 @@ async def todo_home(request: WorkspaceRequest) -> HttpResponse:
 
 @workspace_view
 async def todo_panel(request: WorkspaceRequest) -> HttpResponse:
-    """The To-do sidebar alone (htmx only), re-fetched when any list changes (tether.js)."""
+    """The To-do sidebar alone (htmx only), re-fetched when any list changes (talen.js)."""
     if not request.htmx:
         raise Http404
     current = request.GET.get("current", "")

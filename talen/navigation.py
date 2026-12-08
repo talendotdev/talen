@@ -1,7 +1,7 @@
 """
 Moving between pages of a workspace without reloading the page (docs/frontend.md, Navigation).
 
-Links in the workspace shell are boosted (tether.js): htmx fetches the page with `HX-Boosted`
+Links in the workspace shell are boosted (talen.js): htmx fetches the page with `HX-Boosted`
 and swaps it into `#workspace-view` (the rail, sidebar, main pane and thread pane), so the top
 bar, the popovers and the live connection stay. Back and forward re-fetch the page the same way,
 with `HX-History-Restore-Request`, since htmx's history cache is off. Both are *navigation
@@ -22,7 +22,7 @@ from django.utils.cache import patch_vary_headers
 from django_htmx.http import HttpResponseClientRedirect, HttpResponseClientRefresh
 from django_htmx.middleware import HtmxDetails
 
-# Where navigations swap (chat/shell.html). tether.js uses the same selector.
+# Where navigations swap (chat/shell.html). talen.js uses the same selector.
 TARGET = "#workspace-view"
 LAYOUT = "chat/shell_view.html"
 FULL_LAYOUT = "base.html"

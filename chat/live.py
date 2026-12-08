@@ -81,7 +81,7 @@ class OpenPages:
     The conversation each connected page has open, which decides what its stream renders.
 
     A stream (chat.views.events_view) starts with the one its page was loaded with (`?open=`).
-    Moving to another page of the workspace swaps the page in place (tether.navigation) and keeps
+    Moving to another page of the workspace swaps the page in place (talen.navigation) and keeps
     the stream, so the view that renders the new page records it here (`navigate`) and the stream
     reads it for every event. Keyed by member and the page's client id, so a page only moves
     itself. Single-process, like Hub.

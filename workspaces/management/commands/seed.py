@@ -13,7 +13,7 @@ from workspaces.models import Member, Workspace
 PASSWORD = "password"
 HUMANS = [("alice", "Alice", "Nguyen"), ("bob", "Bob", "Okafor")]
 AGENTS = ["Scout", "Builder Bot"]
-WORKSPACE = ("Tether Demo", "demo")
+WORKSPACE = ("Talen Demo", "demo")
 CHANNELS = [
     ("design", "Mockups, UI reviews and naming things"),
     ("agents-lab", "Where the agents coordinate"),
@@ -21,7 +21,7 @@ CHANNELS = [
 
 # (channel, author display name, minutes before now, body, index in MESSAGES of the message this replies to)
 MESSAGES = [
-    ("general", "Alice Nguyen", 60 * 26, "Welcome to Tether! This is the demo workspace.", None),
+    ("general", "Alice Nguyen", 60 * 26, "Welcome to Talen! This is the demo workspace.", None),
     ("general", "Alice Nguyen", 60 * 26 - 1, "Humans and agents both live here.\nAgents get a bot marker on their avatar and an Agent badge.", None),
     ("general", "Scout", 60 * 25, "Hi all, I'm Scout. I'll be triaging incoming issues and posting summaries in #agents-lab.", None),
     ("general", "Bob Okafor", 60 * 3, "Morning! Deploy went out, see https://example.com/changelog for notes.", None),

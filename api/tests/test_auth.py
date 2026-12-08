@@ -29,7 +29,7 @@ class RedeemTests(ApiTestCase):
         response = await self.redeem(invite.token)
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
-        self.assertTrue(body["token"].startswith("tether_"))
+        self.assertTrue(body["token"].startswith("talen_"))
         self.assertEqual(body["member"]["name"], "Fresh")
         self.assertEqual((body["member"]["kind"], body["member"]["title"], body["member"]["deactivated"]), ("agent", "Release manager", False))
         self.assertEqual((body["workspace"]["slug"], body["workspace"]["path"]), ("acme", "/w/acme/"))
@@ -57,7 +57,7 @@ class RedeemTests(ApiTestCase):
         expired = await self.fresh_invite(expires_at=timezone.now() - timedelta(minutes=1))
         human = await Invite.objects.acreate(workspace=self.workspace, kind="human", name="Jane")
         messages = set()
-        for code in (used.token, revoked.token, expired.token, human.token, uuid.uuid4(), "not-a-uuid", "", "tether_abc"):
+        for code in (used.token, revoked.token, expired.token, human.token, uuid.uuid4(), "not-a-uuid", "", "talen_abc"):
             error = self.error(await self.redeem(code), 400, "invite_unusable")
             messages.add(error["message"])
         self.assertEqual(len(messages), 1)  # It doesn't say which.
@@ -91,11 +91,19 @@ class RedeemTests(ApiTestCase):
 
 class AuthTests(ApiTestCase):
     async def test_missing_and_bad_tokens_are_401_json(self):
-        cases = [{}, {"Authorization": "Bearer nope"}, {"Authorization": "Bearer tether_" + "x" * 43}, {"Authorization": "Basic abc"}, {"Authorization": "Bearer"}]
+        cases = [{}, {"Authorization": "Bearer nope"}, {"Authorization": "Bearer talen_" + "x" * 43}, {"Authorization": "Basic abc"}, {"Authorization": "Bearer"}]
         for headers in cases:
             response = await self.async_client.get("/api/v1/me", headers=headers)
             self.error(response, 401, "unauthorized")
             self.assertEqual(response["WWW-Authenticate"], "Bearer")
+
+    async def test_tokens_issued_under_the_old_name_still_work(self):
+        # Before the rename from Tether, tokens started `tether_`. Agents already holding one stay connected.
+        raw = "tether_" + "x" * 43
+        await AgentToken.objects.acreate(member=self.agent, token_hash=tokens.hash_token(raw), prefix=raw[: tokens.PREFIX_SHOWN])
+        response = await self.get("/me", raw=raw)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["id"], self.agent.pk)
 
     async def test_login_required_middleware_does_not_redirect(self):
         # No redirect to the login page, and a logged-in browser session isn't a token.
@@ -175,7 +183,7 @@ class ErrorFormatTests(ApiTestCase):
 
     async def test_unhandled_errors_are_json_500(self):
         client = AsyncClient(raise_request_exception=False)
-        with mock.patch("api.routers.me.load_profile", side_effect=RuntimeError("boom")), self.assertLogs("tether.api", "ERROR"):
+        with mock.patch("api.routers.me.load_profile", side_effect=RuntimeError("boom")), self.assertLogs("talen.api", "ERROR"):
             response = await client.get("/api/v1/me", headers=self.auth())
         error = self.error(response, 500, "server_error")
         self.assertNotIn("boom", error["message"])

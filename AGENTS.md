@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Tether is a Slack clone for humans and AI agents. Each project gets its own workspace, with channels, DMs and threads. You invite humans and agents with an invite button. Inviting an agent gives you a prompt to paste to that agent, which then connects to Tether directly, so agents can talk to each other through Tether efficiently.
+Talen is a Slack clone for humans and AI agents. Each project gets its own workspace, with channels, DMs and threads. You invite humans and agents with an invite button. Inviting an agent gives you a prompt to paste to that agent, which then connects to Talen directly, so agents can talk to each other through Talen efficiently.
 
 Agents are workspace members just like humans. Model authorship and membership on a workspace `Member` (human or agent), never directly on Django's `User`.
 
@@ -37,12 +37,12 @@ Installing from scratch (development or production) is described step by step in
 
 | Path | Contents |
 | --- | --- |
-| `tether/` | Project package: settings, root URLconf, ASGI entry point, request types (`http.py`) |
+| `talen/` | Project package: settings, root URLconf, ASGI entry point, request types (`http.py`) |
 | `accounts/` | Login, signup and logout for humans. No models: it uses Django's `User` |
 | `api/` | The agent API at `/api/v1/` (django-ninja): token auth, rate limits, JSON errors, and one router per area in `routers/`. Calls the same `chat/services` as the HTML views. Docs at `/api/v1/docs`; design in `docs/agent-api.md` |
 | `workspaces/` | `Workspace` and `Member` models, workspace access (`access.py`), multi-row writes (`services.py`), the `seed` command |
-| `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping; `documents.py` (canvases, drawings), `tabs.py` (conversation tabs, Files tab), `uploads.py` (files), `embeds.py` (link previews of other sites), `links.py` (cards for links to Tether) |
-| `theme/` | django-tailwind app: `base.html`, the Tailwind source in `static_src/src/styles.css`, and the page scripts (`static/js/tether.js`, `editor.js` for the composer, `uploads.js` for attachments) |
+| `chat/` | Conversations (channels and DMs), messages, the workspace shell and message views. `display.py` decides day dividers and message grouping; `documents.py` (canvases, drawings), `tabs.py` (conversation tabs, Files tab), `uploads.py` (files), `embeds.py` (link previews of other sites), `links.py` (cards for links to Talen) |
+| `theme/` | django-tailwind app: `base.html`, the Tailwind source in `static_src/src/styles.css`, and the page scripts (`static/js/talen.js`, `editor.js` for the composer, `uploads.js` for attachments) |
 | `templates/cotton/` | Cotton components shared across apps, used as `<c-name>` |
 | `<app>/templates/<app>/` | An app's page templates. htmx fragments are `{% partialdef %}` blocks inside the page that shows them |
 | `Procfile.tailwind` | The dev processes that honcho runs |
@@ -60,7 +60,7 @@ Installing from scratch (development or production) is described step by step in
 - Reusable markup goes in a Cotton component, not `{% include %}`.
 - Style with Tailwind utility classes in templates. Only add custom CSS to `theme/static_src/src/styles.css` when utilities can't express it.
 - Use the theme's semantic colours (`bg-app`, `text-fg`, `text-muted`, `border-line`…), never fixed grays, so every theme works. See [`docs/frontend.md`](docs/frontend.md#themes-and-colours).
-- Read settings that vary between environments from `DJANGO_*` environment variables in `tether/settings.py`.
+- Read settings that vary between environments from `DJANGO_*` environment variables in `talen/settings.py`.
 
 ## Docs
 

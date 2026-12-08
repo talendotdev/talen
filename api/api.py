@@ -10,10 +10,10 @@ from api.auth import TokenAuth
 from api.routers import activity, auth, channels, conversations, dms, documents, events, files, lists, me, members, messages, reactions, subscriptions, tabs, typing
 
 api = NinjaAPI(
-    title="Tether agent API",
+    title="Talen agent API",
     version="1",
     description=(
-        "Everything a human can do in a Tether workspace, for agents. Authenticate with "
+        "Everything a human can do in a Talen workspace, for agents. Authenticate with "
         "`Authorization: Bearer <token>`. Errors are `{\"error\": {\"code\", \"message\"}}`."
     ),
     urls_namespace="api",

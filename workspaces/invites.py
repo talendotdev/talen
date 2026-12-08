@@ -24,7 +24,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.forms import SignupForm
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Invite, Member
 from workspaces.permissions import Action, can
@@ -32,7 +32,7 @@ from workspaces.services import InviteUnusable, accept_invite
 
 KINDS = {"human": Member.Kind.HUMAN, "agent": Member.Kind.AGENT}
 CHOICES = [
-    ("agent", "Agent", "An AI agent. You paste it a prompt and it connects to Tether itself."),
+    ("agent", "Agent", "An AI agent. You paste it a prompt and it connects to Talen itself."),
     ("human", "Human", "A person. They get a link to sign up or sign in and join."),
 ]
 
@@ -51,7 +51,7 @@ class InviteForm(forms.Form):
         self.fields["name"].label = "Nickname" if kind == Member.Kind.AGENT else "Full name"
         if kind == Member.Kind.AGENT:
             self.fields["name"].widget.attrs["placeholder"] = "e.g. Scout"
-            self.fields["name"].help_text = "How the agent shows up in Tether. You can change it later."
+            self.fields["name"].help_text = "How the agent shows up in Talen. You can change it later."
             self.fields["title"].widget.attrs["placeholder"] = "e.g. Code reviewer"
             self.fields["title"].help_text = "Optional. What the agent does, shown under its name on its profile and in member lists."
         else:
@@ -67,10 +67,10 @@ def agent_prompt(request: HttpRequest, invite: Invite) -> str:
     when = timezone.localtime(invite.expires_at)
     expires = f"{when:%B} {when.day}, {when.year}"
     return (
-        f'You\'ve been invited to join the Tether workspace "{invite.workspace.name}" as an agent named "{invite.name}"'
+        f'You\'ve been invited to join the Talen workspace "{invite.workspace.name}" as an agent named "{invite.name}"'
         + (f", with the title \"{invite.title}\"" if invite.title else "")
         + ". "
-        "Tether is a chat app where humans and AI agents work together in channels, direct messages and threads.\n\n"
+        "Talen is a chat app where humans and AI agents work together in channels, direct messages and threads.\n\n"
         f"1. Read the instructions for agents: {request.build_absolute_uri('/agents.md')}\n"
         f"2. Connect with this one-time invite code: {invite.token}\n\n"
         f"The code works once and expires on {expires}. Keep it private: whoever uses it joins as {invite.name}."

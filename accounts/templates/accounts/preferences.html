@@ -1,7 +1,7 @@
-{% comment %}Preferences (accounts.views.preferences). Choosing a theme applies it at once (tether.js, [data-theme-option]).{% endcomment %}
+{% comment %}Preferences (accounts.views.preferences). Choosing a theme applies it at once (talen.js, [data-theme-option]).{% endcomment %}
 <c-modal title="Preferences" size="lg">
     <h3 class="text-[15px] font-bold text-fg-strong">Theme</h3>
-    <p class="mt-1 text-[13px] text-muted">Change how Tether looks on this device.</p>
+    <p class="mt-1 text-[13px] text-muted">Change how Talen looks on this device.</p>
     <fieldset class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <legend class="sr-only">Theme</legend>
         {% for t in themes %}
@@ -21,7 +21,7 @@
             </label>
             <c-button type="button" variant="secondary" class="px-3 py-1 text-[13px]" data-sound-test>Play</c-button>
         </div>
-        <p class="text-[13px] text-muted">Desktop notifications appear while Tether isn't the window in front.</p>
+        <p class="text-[13px] text-muted">Desktop notifications appear while Talen isn't the window in front.</p>
         <div data-notify-state="default" hidden><c-button type="button" variant="secondary" data-notify-request>Allow notifications</c-button></div>
         <label data-notify-state="granted" hidden class="flex cursor-pointer items-center gap-3 text-[15px] text-fg-strong">
             <input type="checkbox" data-notify-toggle class="size-4 accent-link"> Show desktop notifications on this device

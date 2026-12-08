@@ -33,16 +33,16 @@ FROM python:3.13-slim-bookworm
 # libstdc++ for Node. Nothing else is needed at runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*
 COPY --from=excalidraw /usr/local/bin/node /usr/local/bin/node
-RUN useradd --create-home --uid 1000 tether && mkdir -p /data/media /app/staticfiles && chown tether:tether /data/media /app/staticfiles
+RUN useradd --create-home --uid 1000 talen && mkdir -p /data/media /app/staticfiles && chown talen:talen /data/media /app/staticfiles
 WORKDIR /app
-COPY --from=build --chown=tether:tether /app /app
-COPY --from=excalidraw --chown=tether:tether /app/theme/static/vendor/excalidraw /app/theme/static/vendor/excalidraw
-COPY --from=excalidraw --chown=tether:tether /app/frontend/excalidraw/dist /app/frontend/excalidraw/dist
-COPY --from=excalidraw --chown=tether:tether /app/frontend/excalidraw/node_modules /app/frontend/excalidraw/node_modules
+COPY --from=build --chown=talen:talen /app /app
+COPY --from=excalidraw --chown=talen:talen /app/theme/static/vendor/excalidraw /app/theme/static/vendor/excalidraw
+COPY --from=excalidraw --chown=talen:talen /app/frontend/excalidraw/dist /app/frontend/excalidraw/dist
+COPY --from=excalidraw --chown=talen:talen /app/frontend/excalidraw/node_modules /app/frontend/excalidraw/node_modules
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     DJANGO_DEBUG=0 \
     DJANGO_MEDIA_ROOT=/data/media
-USER tether
+USER talen
 EXPOSE 8000
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

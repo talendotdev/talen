@@ -1,10 +1,10 @@
 """
-Cards for links to Tether itself in messages, the way Slack unfurls its own links: a message
+Cards for links to Talen itself in messages, the way Slack unfurls its own links: a message
 (quoted, with its author), a channel or DM, a canvas, list or drawing, a task, a file, or a
 person. Links elsewhere get link embeds instead (chat.embeds); these are never fetched, just
 looked up.
 
-A link is Tether's when its host is one this server answers to (`is_own_host`) and its path
+A link is Talen's when its host is one this server answers to (`is_own_host`) and its path
 resolves to one of the routes below, in the message's own workspace. Up to MAX_PER_MESSAGE
 cards, in the order the links appear.
 
@@ -63,7 +63,7 @@ class Card:
 
 
 def parse(url: str) -> Target | None:
-    """What a link to Tether points at, or None if it isn't one (or isn't one that has a card)."""
+    """What a link to Talen points at, or None if it isn't one (or isn't one that has a card)."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -113,7 +113,7 @@ def readable_by_all(target: Conversation | None, here_id: int) -> bool:
 
 
 async def attach_links(messages: list[Message]) -> None:
-    """Set `link_cards` on each message: a Card per link to Tether, in order. A few queries per kind, for any number of messages."""
+    """Set `link_cards` on each message: a Card per link to Talen, in order. A few queries per kind, for any number of messages."""
     for m in messages:
         m.link_cards = []
     if not messages:

@@ -1,5 +1,5 @@
 """
-Colour themes. The choice lives in the `theme` cookie (set by theme/static/js/tether.js from
+Colour themes. The choice lives in the `theme` cookie (set by theme/static/js/talen.js from
 Preferences) and is rendered into <html data-theme> server-side, so pages never flash the
 wrong colours. The colours themselves are CSS variables in theme/static_src/src/styles.css.
 """

@@ -1,14 +1,14 @@
 """
 Resizable panes: the sidebar and the thread pane in chat/shell.html. Dragging the handle between
-two panes (theme/static/js/tether.js, "Resizable panes") stores the width in a cookie, and this
+two panes (theme/static/js/talen.js, "Resizable panes") stores the width in a cookie, and this
 context processor renders it as a CSS variable on the first paint, like the theme
-(tether.themes), so pages don't jump to the saved width after loading.
+(talen.themes), so pages don't jump to the saved width after loading.
 
 Cookie values come from the browser, so only whole pixel widths within LIMITS get through:
 anything else falls back to the default width in the template.
 """
 
-# Cookie name and (min, max) width in CSS pixels. tether.js clamps to the same limits.
+# Cookie name and (min, max) width in CSS pixels. talen.js clamps to the same limits.
 LIMITS = {
     "sidebar": ("pane_sidebar", 180, 520),
     "thread": ("pane_thread", 300, 900),

@@ -6,7 +6,7 @@ added, and drive the Activity tab, the sidebar's mention badges and desktop noti
 
 - Mentions: `<@id>` reaches that member if they can read the conversation (any workspace
   member, for a public channel). `<!channel>` reaches every member of the channel, `<!here>`
-  those with Tether open (chat.live.Hub.online). Nobody gets activity for their own message.
+  those with Talen open (chat.live.Hub.online). Nobody gets activity for their own message.
 - Thread replies reach the thread's parent author and everyone who has replied, unless the
   reply mentions them (then it's a mention).
 - Reactions reach the message's author. Removing the reaction removes the activity.

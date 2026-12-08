@@ -486,7 +486,7 @@ class LinkPreview(models.Model):
     """
     What a web page says about itself (its Open Graph tags and <title>), fetched by chat.embeds
     for the cards under messages that link to it. One row per URL, shared by every message and
-    workspace, since it describes a public page. Its image is a copy Tether made and serves itself
+    workspace, since it describes a public page. Its image is a copy Talen made and serves itself
     (chat.embeds.embed_image), so a message never makes viewers' browsers fetch a remote URL.
     """
 

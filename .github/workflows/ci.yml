@@ -21,18 +21,18 @@ jobs:
       postgres:
         image: postgres:18-alpine
         env:
-          POSTGRES_USER: tether
-          POSTGRES_PASSWORD: tether
-          POSTGRES_DB: tether
+          POSTGRES_USER: talen
+          POSTGRES_PASSWORD: talen
+          POSTGRES_DB: talen
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U tether -d tether"
+          --health-cmd "pg_isready -U talen -d talen"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
     env:
-      DATABASE_URL: postgres://tether:tether@127.0.0.1:5432/tether
+      DATABASE_URL: postgres://talen:talen@127.0.0.1:5432/talen
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6

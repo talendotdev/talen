@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}Log in · Tether{% endblock %}
+{% block title %}Log in · Talen{% endblock %}
 
 {% block content %}
-<c-centered-card title="Log in" subtitle="Welcome back to Tether.">
+<c-centered-card title="Log in" subtitle="Welcome back to Talen.">
     <form method="post" class="space-y-5">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">

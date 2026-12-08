@@ -1,17 +1,17 @@
-# Caddy in front of Tether (docker-compose.prod.yml). It gets and renews the HTTPS certificate for
-# TETHER_SITE, serves /static/ from the volume the app fills with collectstatic, and proxies the
-# rest. Uploaded files are not served here: Tether serves them itself, after its access checks.
+# Caddy in front of Talen (docker-compose.prod.yml). It gets and renews the HTTPS certificate for
+# TALEN_SITE, serves /static/ from the volume the app fills with collectstatic, and proxies the
+# rest. Uploaded files are not served here: Talen serves them itself, after its access checks.
 
 {
 	servers {
 		# Whose X-Forwarded-* headers to believe. Only loopback by default, so clients can't spoof
-		# them. Behind another proxy, TETHER_TRUSTED_PROXIES=private_ranges (or its address) makes
-		# its X-Forwarded-Proto reach Tether; without it Tether sees http and refuses logins (CSRF).
-		trusted_proxies static {$TETHER_TRUSTED_PROXIES:127.0.0.1/32}
+		# them. Behind another proxy, TALEN_TRUSTED_PROXIES=private_ranges (or its address) makes
+		# its X-Forwarded-Proto reach Talen; without it Talen sees http and refuses logins (CSRF).
+		trusted_proxies static {$TALEN_TRUSTED_PROXIES:127.0.0.1/32}
 	}
 }
 
-{$TETHER_SITE} {
+{$TALEN_SITE} {
 	handle_path /static/* {
 		root * /srv/static
 		encode zstd gzip

@@ -11,7 +11,7 @@
 
 //
 // Loaded with every workspace page (a small module: the bundle is only imported once a drawing
-// is shown). Tether.mount starts it on a swapped-in drawing and unmounts Excalidraw when the page
+// is shown). Talen.mount starts it on a swapped-in drawing and unmounts Excalidraw when the page
 // is left, saving what's unsaved first.
 
 // Excalidraw's stylesheet and fonts, the first time a drawing opens.
@@ -28,7 +28,7 @@ function loadStylesheet(href) {
   return link.loaded;
 }
 
-window.Tether.mount("[data-drawing]", (root, signal) => {
+window.Talen.mount("[data-drawing]", (root, signal) => {
   start(root, signal).catch((error) => console.error(error));
 });
 
@@ -36,7 +36,7 @@ async function start(root, signal) {
   window.EXCALIDRAW_ASSET_PATH = root.dataset.assets;
   const [lib] = await Promise.all([import(root.dataset.bundle), loadStylesheet(root.dataset.stylesheet)]);
   if (signal.aborted) return;
-  const { post, setStatus } = window.TetherDocuments;
+  const { post, setStatus } = window.TalenDocuments;
   const scene = JSON.parse(document.getElementById("drawing-scene").textContent);
   const viewOnly = root.hasAttribute("data-view-only");
   let version = scene.version;
@@ -124,7 +124,7 @@ async function start(root, signal) {
   // Bundled files (data-libraries) are added once each, so shapes you removed don't come back,
   // and a file no longer bundled takes its shapes with it. Your own shapes ("unpublished") stay.
   async function loadLibrary() {
-    const { store } = window.Tether;
+    const { store } = window.Talen;
     let saved = store.get("excalidraw-library", { items: [], sources: {} });
     if (!saved.sources) saved = { items: saved.items.filter((item) => item.status !== "published"), sources: {} }; // The old format.
     const bundled = new Map((root.dataset.libraries || "").split(" ").filter(Boolean).map((url) => [url.split("/").pop(), url]));
@@ -143,9 +143,9 @@ async function start(root, signal) {
         const added = (await fetchLibrary(url)).filter((item) => !items.some((have) => have.id === item.id));
         items.push(...added);
         sources[name] = added.map((item) => item.id);
-        if (name === fromSite) window.Tether.toast(`Added ${added.length} shapes to your library`);
+        if (name === fromSite) window.Talen.toast(`Added ${added.length} shapes to your library`);
       } catch {
-        if (name === fromSite) window.Tether.toast("Couldn't add that library");
+        if (name === fromSite) window.Talen.toast("Couldn't add that library");
       }
     }
     store.set("excalidraw-library", { items, sources });
@@ -154,7 +154,7 @@ async function start(root, signal) {
   const libraryItems = await loadLibrary();
   if (signal.aborted) return;
   const saveLibrary = (items) => {
-    const { store } = window.Tether;
+    const { store } = window.Talen;
     store.set("excalidraw-library", { ...store.get("excalidraw-library", { sources: {} }), items });
   };
 
@@ -167,7 +167,7 @@ async function start(root, signal) {
       label: "Copy link",
       onSelect: async () => {
         await navigator.clipboard.writeText(root.dataset.link).catch(() => {});
-        window.Tether.toast("Copied");
+        window.Talen.toast("Copied");
       },
     },
   ];
@@ -218,18 +218,18 @@ async function start(root, signal) {
   const changed = new MutationObserver(placeSoon);
   changed.observe(root, { childList: true, subtree: true });
 
-  // Follow Tether's theme (Preferences, or the OS for "Sync with OS").
+  // Follow Talen's theme (Preferences, or the OS for "Sync with OS").
   const themed = new MutationObserver(() => editor.render({ theme: theme() }));
   themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme"] });
   document.addEventListener(
-    "tether:doc",
+    "talen:doc",
     (event) => {
       const { kind, id, version: theirs } = event.detail;
       if (kind === "drawing" && String(id) === root.dataset.docId && theirs > version) refresh();
     },
     { signal },
   );
-  document.addEventListener("tether:reconnected", refresh, { signal });
+  document.addEventListener("talen:reconnected", refresh, { signal });
   window.addEventListener("beforeunload", () => timer && save(), { signal });
 
   // Left for another page: save what's pending (save reads the scene before its first await),

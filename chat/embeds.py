@@ -8,7 +8,7 @@ How it fits together:
   links in its body (chat.markdown.link_urls), one `LinkPreview` per URL. A preview that's
   never been fetched, or is stale, is fetched in the background (`start`); when that's done,
   a `message.updated` event re-renders the message on every open page, the sender's too.
-- Links to Tether itself are never fetched: they get cards of their own (chat.links).
+- Links to Talen itself are never fetched: they get cards of their own (chat.links).
 - The author can remove a card (`embed_remove`); it stays removed through edits.
 
 Fetching is the dangerous part: the server requests URLs that anyone in a workspace typed.
@@ -17,7 +17,7 @@ redirect again, and connects to the address it checked (with the original Host a
 name), so a DNS answer that changes between the check and the connection can't reach the
 internal network. Bodies are capped, and everything has a deadline.
 
-Images are copied and resized (Pillow) and served by Tether (`embed_image`) to whoever can
+Images are copied and resized (Pillow) and served by Talen (`embed_image`) to whoever can
 read the message, never hot-linked: viewers' browsers don't contact the linked site until
 someone clicks.
 """
@@ -52,8 +52,8 @@ from chat.events import emit
 from chat.markdown import link_urls
 from chat.models import Conversation, Embed, LinkPreview, Message
 from chat.services.errors import NotFound, ServiceError, as_response
-from tether.db import release_db
-from tether.http import WorkspaceRequest
+from talen.db import release_db
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
 
@@ -73,7 +73,7 @@ IMAGE_FORMATS = {"PNG", "JPEG", "GIF", "WEBP"}
 REFRESH_AFTER = timedelta(days=7)
 RETRY_AFTER = timedelta(hours=1)
 CONCURRENCY = 4
-USER_AGENT = "Mozilla/5.0 (compatible; TetherBot/1.0; +link previews)"
+USER_AGENT = "Mozilla/5.0 (compatible; TalenBot/1.0; +link previews)"
 # A generic client name only: no workspace, user or host goes to the sites we fetch.
 
 # Set in tests to an httpx.MockTransport.
@@ -105,7 +105,7 @@ def embeddable(url: str) -> bool:
         return False
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
-    # Tether's own links have cards of their own (chat.links), and fetching ourselves is pointless.
+    # Talen's own links have cards of their own (chat.links), and fetching ourselves is pointless.
     return not is_own_host(parts.hostname)
 
 

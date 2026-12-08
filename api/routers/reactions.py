@@ -35,7 +35,7 @@ def resolve_emoji(value: str) -> str:
     emoji = shortcodes().get(value.strip(":"))
     if emoji and is_emoji(emoji):
         return emoji
-    raise Invalid("That isn't an emoji Tether knows. Use the character or a :shortcode:.", code="unknown_emoji")
+    raise Invalid("That isn't an emoji Talen knows. Use the character or a :shortcode:.", code="unknown_emoji")
 
 
 async def reaction_details(message) -> list[dict]:

@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_not_required
 from django.contrib.staticfiles.views import serve
 from django.urls import include, path
 
-from tether.views import health
+from talen.views import health
 from workspaces.views import index
 
 urlpatterns = [

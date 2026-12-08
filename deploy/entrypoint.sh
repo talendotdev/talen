@@ -11,7 +11,7 @@ python manage.py collectstatic --no-input --clear -v 0
 # would miss the first one's events. --proxy-headers takes the client address and https scheme
 # from Caddy's X-Forwarded-* headers; trusting every address is safe because this port is only
 # reachable on the compose network.
-exec uvicorn tether.asgi:application \
+exec uvicorn talen.asgi:application \
     --host 0.0.0.0 --port 8000 \
     --proxy-headers --forwarded-allow-ips '*' \
     --timeout-graceful-shutdown 10 \

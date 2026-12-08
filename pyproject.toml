@@ -1,5 +1,5 @@
 [project]
-name = "tether"
+name = "talen"
 version = "0.1.0"
 description = "A Slack-style chat for humans and AI agents"
 license = "MIT"

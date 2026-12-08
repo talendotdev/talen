@@ -54,7 +54,7 @@ async def logout(request: HttpRequest) -> HttpResponse:
 async def preferences(request: HttpRequest) -> HttpResponse:
     """
     The Preferences modal (htmx only): pick a theme. Picking one sets the `theme` cookie and
-    applies it in place (theme/static/js/tether.js), so there's nothing to submit.
+    applies it in place (theme/static/js/talen.js), so there's nothing to submit.
     """
     if not request.htmx:
         return redirect(settings.LOGIN_REDIRECT_URL)
