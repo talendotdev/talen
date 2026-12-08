@@ -1,4 +1,4 @@
-// The Excalidraw editor, as Tether's drawing pages use it (theme/static/js/drawing.js).
+// The Excalidraw editor, as Talen's drawing pages use it (theme/static/js/drawing.js).
 // Bundled with React by build.mjs into theme/static/vendor/excalidraw/excalidraw.js.
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -15,13 +15,13 @@ import {
 
 const h = React.createElement;
 
-// The hamburger menu: Excalidraw's useful defaults plus Tether's own `items`
+// The hamburger menu: Excalidraw's useful defaults plus Talen's own `items`
 // ([{ label, onSelect, danger }]; a null entry is a separator).
 function menu(items, editable) {
   const own = items.map((item, i) =>
     item
-      ? h(MainMenu.Item, { key: `tether-${i}`, onSelect: item.onSelect, className: item.danger ? "tether-menu-danger" : undefined }, item.label)
-      : h(MainMenu.Separator, { key: `tether-${i}` }),
+      ? h(MainMenu.Item, { key: `talen-${i}`, onSelect: item.onSelect, className: item.danger ? "talen-menu-danger" : undefined }, item.label)
+      : h(MainMenu.Separator, { key: `talen-${i}` }),
   );
   return h(
     MainMenu,
@@ -40,7 +40,7 @@ function menu(items, editable) {
 
 // Render Excalidraw into `element`. Returns `render(props)` to re-render with new props (a theme
 // change, view-only mode), plus `unmount`. Props are Excalidraw's, with sensible defaults, plus:
-// - `menuItems`: Tether's entries for the hamburger menu (see `menu`).
+// - `menuItems`: Talen's entries for the hamburger menu (see `menu`).
 // - `onShare`: shows a Share button at the top right, next to Library.
 export function mount(element, props) {
   const root = createRoot(element);

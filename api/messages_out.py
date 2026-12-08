@@ -9,7 +9,7 @@ message" is decided here and in the helpers it calls:
 
 - `mentions` and `channels` are lookup tables for `<@id>` and `<#C…>` (and plain `#name`) in the
   body. A private channel's name only appears for its members and admins (chat.links, chat.markdown).
-- `links` are the Tether objects the body links to. A target in a private channel or DM shows its
+- `links` are the Talen objects the body links to. A target in a private channel or DM shows its
   `title` only to those who may see it (`Card.hidden_for`).
 - `files` and `embeds` carry API URLs (`/api/v1/files/{id}/content`, `/api/v1/embeds/{id}/image`)
   that check access again when fetched.
@@ -65,12 +65,12 @@ class EmbedOut(Schema):
     title: str
     description: str
     site_name: str
-    image: EmbedImageOut | None = None  # Download URL of Tether's copy of the preview image.
+    image: EmbedImageOut | None = None  # Download URL of Talen's copy of the preview image.
     video_id: str = ""
 
 
 class LinkOut(Schema):
-    """A link to something in Tether. `title` is missing when the viewer may not see the target."""
+    """A link to something in Talen. `title` is missing when the viewer may not see the target."""
 
     kind: str  # message, conversation, canvas, list, drawing, task, file, person
     id: str

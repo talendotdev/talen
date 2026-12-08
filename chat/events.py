@@ -37,7 +37,7 @@ from django.db import transaction
 from chat.live import Event, hub
 from chat.models import EventLog, Message
 
-logger = logging.getLogger("tether.events")
+logger = logging.getLogger("talen.events")
 
 
 def _values(

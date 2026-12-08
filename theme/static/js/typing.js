@@ -5,11 +5,11 @@
 //   input, at most every PING_MS while you keep typing. Emptying the composer sends a stop;
 //   sending the message needs none (the server clears it on send), and so does the composer
 //   going away (a swap removing it, or leaving the page: a beacon).
-// - Showing: live `typing` events (tether.js re-dispatches them as `tether:typing`) fill the
+// - Showing: live `typing` events (talen.js re-dispatches them as `talen:typing`) fill the
 //   [data-typing-indicator] (<c-typing-indicator>) for that conversation and thread. Each entry
 //   lasts the `seconds` its ping says (6 for people, up to 15 for agents) unless renewed. The
 //   server never sends you your own typing.
-// Loaded after tether.js.
+// Loaded after talen.js.
 
 (() => {
   const PING_MS = 3000;
@@ -64,7 +64,7 @@
   document.addEventListener("htmx:beforeCleanupElement", (event) => {
     if (event.target.matches?.("form[data-typing-url]")) leave(event.target);
   });
-  // Closing the thread pane empties it without htmx (tether.js), so catch the click first.
+  // Closing the thread pane empties it without htmx (talen.js), so catch the click first.
   document.addEventListener(
     "click",
     (event) => {
@@ -73,8 +73,8 @@
     },
     true,
   );
-  // tether.js announces moving to another page of the workspace before it swaps.
-  document.addEventListener("tether:navigate", () => {
+  // talen.js announces moving to another page of the workspace before it swaps.
+  document.addEventListener("talen:navigate", () => {
     for (const form of document.querySelectorAll("form[data-typing-url]")) leave(form);
   });
 
@@ -132,7 +132,7 @@
     render(key);
   }
 
-  document.addEventListener("tether:typing", (event) => {
+  document.addEventListener("talen:typing", (event) => {
     const { conversation, thread_ts: thread, member, typing: on, seconds } = event.detail;
     const key = keyOf(conversation, thread);
     if (!on) return forget(key, member.id);
@@ -145,7 +145,7 @@
   });
 
   // A dropped connection may have missed the stops: start clean.
-  document.addEventListener("tether:reconnected", () => {
+  document.addEventListener("talen:reconnected", () => {
     for (const [key, people] of typing) {
       for (const id of [...people.keys()]) forget(key, id);
     }

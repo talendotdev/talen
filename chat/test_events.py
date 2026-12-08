@@ -59,7 +59,7 @@ class EmitTests(TestCase):
         self.assertEqual((row.conversation_id, row.message_id, row.actor_id, row.origin, row.audience, row.payload), (None, None, None, "", [], {}))
 
     async def test_a_failing_log_still_reaches_the_hub(self):
-        with hub.subscribe(self.workspace.pk) as queue, mock.patch("chat.events.EventLog.objects.acreate", side_effect=RuntimeError("down")), self.assertLogs("tether.events", "ERROR"):
+        with hub.subscribe(self.workspace.pk) as queue, mock.patch("chat.events.EventLog.objects.acreate", side_effect=RuntimeError("down")), self.assertLogs("talen.events", "ERROR"):
             self.assertIsNone(await events.emit(self.workspace.pk, "message.created", conversation_id=1, message_id=2))
             event = await asyncio.wait_for(queue.get(), 1)
         self.assertEqual((event.kind, event.log_id), ("message.created", None))
@@ -86,7 +86,7 @@ class EmitTests(TestCase):
 
     def test_a_failed_insert_in_sync_emit_leaves_the_transaction_usable(self):
         with transaction.atomic():
-            with mock.patch("chat.events.EventLog.objects.create", side_effect=IntegrityError("boom")), self.assertLogs("tether.events", "ERROR"):
+            with mock.patch("chat.events.EventLog.objects.create", side_effect=IntegrityError("boom")), self.assertLogs("talen.events", "ERROR"):
                 self.assertIsNone(events.emit_sync(self.workspace.pk, "tabs.changed"))
             self.assertTrue(Member.objects.filter(pk=self.member.pk).exists())  # Not "transaction aborted".
 

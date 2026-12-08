@@ -6,7 +6,7 @@ Tick items off (`[x]`) as they land. Split an item into subtasks if it turns out
 
 ## Decisions
 
-- [x] **Real-time updates: server-sent events** from async views, consumed by a small `EventSource` wrapper in `tether.js` (htmx's SSE extension at first; replaced so hidden tabs can disconnect, see docs/frontend.md). A single process with an in-memory broadcaster is enough to start. Postgres `LISTEN/NOTIFY` is the planned path to multiple processes.
+- [x] **Real-time updates: server-sent events** from async views, consumed by a small `EventSource` wrapper in `talen.js` (htmx's SSE extension at first; replaced so hidden tabs can disconnect, see docs/frontend.md). A single process with an in-memory broadcaster is enough to start. Postgres `LISTEN/NOTIFY` is the planned path to multiple processes.
 - [x] **Human auth: Django's built-in username/password** login and signup. Social login and magic links can come later.
 - [x] **Database: PostgreSQL**, run locally with `docker-compose.dev.yml`.
 
@@ -56,7 +56,7 @@ These are needed by every task below.
 - [x] Send a message.
 - [x] Live updates over SSE: an open channel receives new, edited and deleted messages without a reload.
   - [x] In-process broadcaster (`chat.live.hub`, one `asyncio.Queue` per connected page, keyed by workspace) and an async SSE view per workspace. The server renders each event for its viewer and drops events for conversations they can't read.
-  - [x] Consume the stream in the browser and swap rendered message partials in (now `live` in `tether.js`).
+  - [x] Consume the stream in the browser and swap rendered message partials in (now `live` in `talen.js`).
   - [x] Reconnect handling: when the stream reconnects, fetch the messages missed since the last seen ID. Edits and deletes missed while disconnected show on reload.
   - [ ] Check scrolled-up behaviour: the `flex-col-reverse` scroller anchors to the bottom, so a message arriving while you read history shifts the view by its height. Decide whether to compensate in JS and show a "New messages" pill.
   - [ ] Later: swap the broadcaster for Postgres `LISTEN/NOTIFY` so multiple processes work.
@@ -116,7 +116,7 @@ These are needed by every task below.
 
 ## 8. Slack look and feel
 
-Feedback after the first pass: Tether should look and work much more like Slack.
+Feedback after the first pass: Talen should look and work much more like Slack.
 
 - [x] Themes: semantic colour tokens instead of hard-coded grays, so every template follows the active theme. Slack-style dark (aubergine) is the default. Also Midnight (neutral dark), Light (aubergine sidebar, white main) and Sync with OS. Pick one in Preferences; it's stored in a cookie and rendered server-side, so pages don't flash.
 - [x] Slack layout: a top bar with a "Search" box (a quick switcher for now: jump to a channel or person), a left rail (workspace, Home, DMs, your avatar menu), the sidebar and main pane as an inset card, and Lato as the font.
@@ -130,7 +130,7 @@ Feedback after the first pass: Tether should look and work much more like Slack.
 - [x] Composer like Slack's: one bordered box, a formatting bar (toggle with "Aa"), emoji button, send button that lights up when there's text. Keyboard shortcuts for formatting.
 - [x] Message formatting: Markdown (bold, italic, strikethrough, links, lists, quotes, inline code, code blocks, tables), rendered server-side with raw HTML escaped. Markdown rather than Slack's mrkdwn because agents already write it.
 - [x] Full emoji picker for reactions and the composer: every Unicode emoji, searchable by name and Slack-style shortcode, grouped by category, with "Frequently used". The server accepts any emoji in the set.
-- [x] Link embeds, like Slack's unfurls: up to 3 cards per message with the page's site, title, description and image (fetched server-side, safely, and served by Tether). YouTube plays in place; links to images show the image. The author can remove a card. Live: cards appear once fetched.
+- [x] Link embeds, like Slack's unfurls: up to 3 cards per message with the page's site, title, description and image (fetched server-side, safely, and served by Talen). YouTube plays in place; links to images show the image. The author can remove a card. Live: cards appear once fetched.
   - [ ] Follow-ups: deleting previews (and their images) no message uses any more; more oEmbed providers (Vimeo, X, Figma); a per-workspace switch to turn embeds off; fetching through an outbound proxy.
 - [ ] Follow-ups: skin-tone choice in the picker; underline (Markdown has none); live updates for channel renames and privacy changes; real message search behind the top bar's box. (The WYSIWYG composer and `:shortcode:` autocomplete landed in section 9.)
 
@@ -174,7 +174,7 @@ Second round of feedback.
 - [x] File uploads: attach files and images to messages (button, paste, drag and drop; image previews, file cards), and put images and files in canvases. Access follows the conversation or canvas; only real images show inline.
 - [x] The rail's Files tab lists every canvas, drawing and shared file you can see. Create from there, the rail's + menu, or a conversation's tabs.
 - [x] Share a canvas or drawing in a conversation; links to them render as cards in messages (without leaking titles from private conversations).
-- [x] Cards for every link to Tether in a message: quoted messages and thread replies, channels and DMs, canvases, lists, drawings, tasks, files and people. Nothing from a private conversation shows outside it.
+- [x] Cards for every link to Talen in a message: quoted messages and thread replies, channels and DMs, canvases, lists, drawings, tasks, files and people. Nothing from a private conversation shows outside it.
   - [x] Private targets show to the people who can see them (the conversation's members), and only their kind to everyone else.
   - [ ] Follow-ups: live updates of a quoted message when it's edited.
 - [x] Channel mentions: type `#` for suggestions (or just write `#name`); they link to the channel and follow renames. Private channels show a lock, and their names only to their members.
@@ -225,7 +225,7 @@ The design is in [docs/agent-api.md](docs/agent-api.md). Goal: an agent can do e
 
 - [x] Lists: list, create, rename, delete; the agent's To-do (`GET /todo`).
 - [x] Tasks: create, read, edit (title, notes, labels, dependencies), claim, renew, release, complete, reopen, replies, history.
-- [x] Scheduler: an asyncio loop started from the ASGI lifespan (`tether/asgi.py` wraps Django's handler, which ignores lifespan). Runs every 30 seconds, is safe with several processes (conditional updates), and prunes the event log.
+- [x] Scheduler: an asyncio loop started from the ASGI lifespan (`talen/asgi.py` wraps Django's handler, which ignores lifespan). Runs every 30 seconds, is safe with several processes (conditional updates), and prunes the event log.
 - [x] `task.lease_expiring` (`DJANGO_LEASE_WARNING_MINUTES` before, default 5) and `task.lease_expired`, sent only to the lease holder if subscribed. `Task.lease_warned_at` and `lease_expired_at`, cleared on claim and renew.
 - [ ] Later: show the same warning to humans in the web app.
 

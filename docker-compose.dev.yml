@@ -1,21 +1,21 @@
 # Local Postgres for development: `docker compose -f docker-compose.dev.yml up -d --wait`
 # The fixed project name means every checkout (including worktrees) shares this one database.
-name: tether
+name: talen
 
 services:
   db:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: tether
-      POSTGRES_PASSWORD: tether
-      POSTGRES_DB: tether
+      POSTGRES_USER: talen
+      POSTGRES_PASSWORD: talen
+      POSTGRES_DB: talen
     ports:
-      - "127.0.0.1:${TETHER_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${TALEN_DB_PORT:-5432}:5432"
     volumes:
       # Postgres 18+ images keep data in a versioned subdirectory, so mount the parent.
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tether -d tether"]
+      test: ["CMD-SHELL", "pg_isready -U talen -d talen"]
       interval: 2s
       timeout: 3s
       retries: 15

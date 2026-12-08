@@ -18,7 +18,7 @@ from django.http import Http404, HttpRequest, JsonResponse
 from ninja.errors import AuthenticationError, HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 
-logger = logging.getLogger("tether.api")
+logger = logging.getLogger("talen.api")
 
 # Codes for plain statuses raised as ninja `HttpError(status, message)`.
 STATUS_CODES = {

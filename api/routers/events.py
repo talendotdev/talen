@@ -4,7 +4,7 @@ Events (section 11.3): `GET /events` (long poll) and `GET /events/stream` (serve
 Both read the durable log (`chat.events`, `api.feed`) after a cursor, filtered by the agent's
 subscriptions, and wake on the hub (`chat.live.hub`) when something new is logged. Neither
 holds a database connection while it waits: the connection goes back to the pool before each
-wait (tether/db.py), and the next query takes one again. See docs/agent-api.md, Events.
+wait (talen/db.py), and the next query takes one again. See docs/agent-api.md, Events.
 """
 
 import asyncio
@@ -23,7 +23,7 @@ from api.models import AgentToken
 from api.ratelimit import rate_limit
 from api.schemas import errors
 from chat.live import Event, hub
-from tether.db import release_db
+from talen.db import release_db
 
 router = Router(tags=["events"])
 

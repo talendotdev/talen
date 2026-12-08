@@ -1,2 +1,2 @@
-django: uvicorn tether.asgi:application --reload --timeout-graceful-shutdown 1 --reload-include '*.html' --reload-include 'theme/static/css/dist/*.css'
+django: uvicorn talen.asgi:application --reload --timeout-graceful-shutdown 1 --reload-include '*.html' --reload-include 'theme/static/css/dist/*.css'
 tailwind: python manage.py tailwind start

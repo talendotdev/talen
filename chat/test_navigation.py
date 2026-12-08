@@ -1,4 +1,4 @@
-"""Moving between workspace pages without a page load (tether.navigation, chat.live.pages)."""
+"""Moving between workspace pages without a page load (talen.navigation, chat.live.pages)."""
 
 import asyncio
 
@@ -6,7 +6,7 @@ from chat.live import Event, OpenPages, hub
 from chat.live import pages as live_pages
 from chat.models import Conversation, Message, TaskList
 from chat.tests import ChatTestCase
-from tether.navigation import TARGET
+from talen.navigation import TARGET
 
 BOOSTED = {"HX-Request": "true", "HX-Boosted": "true"}
 RESTORE = {"HX-Request": "true", "HX-History-Restore-Request": "true"}
@@ -133,7 +133,7 @@ class LiveAfterNavigationTests(ChatTestCase):
         self.assertEqual(await anext(stream), b": connected\n\n")
 
         # The page moves to #side, with its client id, and keeps the stream.
-        page = await self.async_client.get(self.url("conversation", self.side), headers={**BOOSTED, "X-Tether-Client": "page-1"})
+        page = await self.async_client.get(self.url("conversation", self.side), headers={**BOOSTED, "X-Talen-Client": "page-1"})
         self.assertEqual(page.status_code, 200)
         self.assertEqual(live_pages.open(self.alice_member.pk, "page-1"), self.side.pk)
 

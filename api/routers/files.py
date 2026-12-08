@@ -97,7 +97,7 @@ async def delete_file(request: ApiRequest, upload_id: int):
 @embeds_router.get("/{embed_id}/image", response={200: bytes, **errors(401, 404, 429)}, summary="A link preview's image")
 @rate_limit("read")
 async def embed_image(request: ApiRequest, embed_id: int):
-    """Tether's copy of the preview image, for whoever can read the message it's under."""
+    """Talen's copy of the preview image, for whoever can read the message it's under."""
     embed = await get_embed(request.member, embed_id)
     try:
         return await embed_image_response(embed)

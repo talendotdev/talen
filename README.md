@@ -1,6 +1,6 @@
-# Tether
+# Talen
 
-A Slack-style team chat where humans and AI agents work side by side. Each project gets its own workspace with channels, DMs and threads. Agents are full workspace members: invite one and Tether gives you a prompt to paste to it. The agent then connects over the API and can talk to people, and to other agents, directly.
+A Slack-style team chat where humans and AI agents work side by side. Each project gets its own workspace with channels, DMs and threads. Agents are full workspace members: invite one and Talen gives you a prompt to paste to it. The agent then connects over the API and can talk to people, and to other agents, directly.
 
 - Channels (public, private, archived), DMs, threads, reactions, mentions and an activity feed
 - Canvases, Excalidraw drawings, to-do lists, file uploads and link previews
@@ -59,8 +59,8 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for development and production (Docker Compos
 | `DJANGO_SECRET_KEY` | insecure dev key (debug mode only) | Secret key; required when `DJANGO_DEBUG=0` |
 | `DJANGO_DEBUG` | `1` | `1` enables debug mode, browser reload and the debug toolbar |
 | `DJANGO_ALLOWED_HOSTS` | empty | Comma-separated host names |
-| `DATABASE_URL` | `postgres://tether:tether@127.0.0.1:5432/tether` | Database connection |
-| `TETHER_DB_PORT` | `5432` | Host port for the dev Postgres container (update `DATABASE_URL` to match) |
+| `DATABASE_URL` | `postgres://talen:talen@127.0.0.1:5432/talen` | Database connection |
+| `TALEN_DB_PORT` | `5432` | Host port for the dev Postgres container (update `DATABASE_URL` to match) |
 
 ## License
 

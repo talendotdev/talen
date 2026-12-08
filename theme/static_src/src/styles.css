@@ -9,7 +9,7 @@
   */
 @source "../../../**/*.{html,py,js}";
 
-/* `dark:` follows the active theme's scheme (tether/themes.py), not the OS. */
+/* `dark:` follows the active theme's scheme (talen/themes.py), not the OS. */
 @custom-variant dark (&:where([data-scheme="dark"], [data-scheme="dark"] *));
 
 /* Lato, as in Slack. Latin subset, served from theme/static/fonts. */
@@ -188,7 +188,7 @@
   }
 }
 
-/* A message jumped to from Activity or a notification (tether.js). */
+/* A message jumped to from Activity or a notification (talen.js). */
 @keyframes highlight-flash {
   from { background-color: rgb(242 199 68 / 0.35); }
   to { background-color: transparent; }
@@ -333,10 +333,10 @@
 [data-drawing] .excalidraw button { font-weight: inherit; }
 /* Share (drawing.js) at the size of the Library button next to it, not the base button's 1rem. */
 [data-drawing] .excalidraw .collab-button { font-size: 0.75rem; letter-spacing: 0.4px; padding-inline: 0.875rem; width: auto; }
-/* Tether's own items in Excalidraw's menu (drawing.js): Delete is red, like elsewhere. */
-[data-drawing] .excalidraw .dropdown-menu-item.tether-menu-danger { color: var(--danger); }
+/* Talen's own items in Excalidraw's menu (drawing.js): Delete is red, like elsewhere. */
+[data-drawing] .excalidraw .dropdown-menu-item.talen-menu-danger { color: var(--danger); }
 
-/* A navigation in flight (tether.js, showPending). Unlayered, to win over the utilities that
+/* A navigation in flight (talen.js, showPending). Unlayered, to win over the utilities that
    style the page still on screen. */
 #sidebar a[data-pending] { transition: none; background-color: var(--sidebar-active); color: var(--sidebar-active-fg); }
 #sidebar:has(a[data-pending]) a[aria-current="page"]:not([data-pending]) { background-color: transparent; color: var(--sidebar-fg); }

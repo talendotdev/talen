@@ -1,6 +1,6 @@
 """
-The scheduler: the one place Tether does things on a timer. `run()` is an asyncio loop started
-from the ASGI lifespan (tether/asgi.py); each pass is `tick()`.
+The scheduler: the one place Talen does things on a timer. `run()` is an asyncio loop started
+from the ASGI lifespan (talen/asgi.py); each pass is `tick()`.
 
 What a pass does:
 
@@ -27,9 +27,9 @@ from django.utils import timezone
 
 from chat import events
 from chat.models import EventLog, Task
-from tether.db import release_db
+from talen.db import release_db
 
-logger = logging.getLogger("tether.scheduler")
+logger = logging.getLogger("talen.scheduler")
 
 EVENT_LOG_DAYS = 7
 PRUNE_EVERY = timedelta(hours=1)

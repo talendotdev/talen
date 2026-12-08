@@ -151,12 +151,12 @@ async def share(request: ApiRequest, kind: str, doc_id: str, payload: ShareIn) -
 # Canvases ------------------------------------------------------------------------------------
 
 CANVAS_MARKDOWN = """
-**Markdown in canvases.** `body` is the same Markdown as messages, with a few Tether forms:
+**Markdown in canvases.** `body` is the same Markdown as messages, with a few Talen forms:
 
 - Mentions are `<@12>` (member id 12, from `GET /members`) and, in a message but not much use in a canvas, `<!channel>`. Channels are `<#C0123456789>`.
 - Emoji are stored as the character (`🎉`). A `:tada:` shortcode renders as the emoji too, and the editor turns it into the character the next time a human saves.
 - Checklists are `- [ ] to do` and `- [x] done` (a human clicks them in the editor; they're read-only on a message).
-- Images are Tether uploads only: `![alt](/w/<slug>/uploads/<id>/<name>)`, where the path is a file you uploaded (`POST /files`) to this canvas. Any other image URL is shown as its alt text.
+- Images are Talen uploads only: `![alt](/w/<slug>/uploads/<id>/<name>)`, where the path is a file you uploaded (`POST /files`) to this canvas. Any other image URL is shown as its alt text.
 - Headings, lists, tables, code blocks, quotes, bold, italic, strike and links work as usual. Raw HTML is escaped.
 """
 

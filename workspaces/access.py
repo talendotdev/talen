@@ -3,7 +3,7 @@ from functools import wraps
 
 from django.http import Http404, HttpResponse
 
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.models import Member
 
 LAST_WORKSPACE_SESSION_KEY = "last_workspace"

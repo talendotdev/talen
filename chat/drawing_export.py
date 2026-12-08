@@ -18,7 +18,7 @@ from chat.services.documents import save_drawing
 from chat.services.errors import Invalid, ServiceError
 from workspaces.models import Member
 
-logger = logging.getLogger("tether.export")
+logger = logging.getLogger("talen.export")
 
 TIMEOUT_SECONDS = 30
 MAX_SVG_BYTES = 8_000_000

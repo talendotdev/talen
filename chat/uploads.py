@@ -11,7 +11,7 @@ The composer and canvases upload as soon as a file is picked, pasted or dropped
 Who can fetch a file (`upload_file`): whoever can read its message's conversation, or its
 canvas. Files are never served from MEDIA_ROOT directly. Only files Pillow reads as PNG, JPEG,
 GIF or WebP are shown inline (as images); everything else downloads, under a CSP sandbox, so an
-uploaded HTML or SVG file can't run in Tether's origin.
+uploaded HTML or SVG file can't run in Talen's origin.
 """
 
 import asyncio
@@ -31,7 +31,7 @@ from chat.services.uploads import (  # noqa: F401  (re-exported)
     inspect_image,
     public,
 )
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 
 MAX_PER_MESSAGE = 10
@@ -74,7 +74,7 @@ async def upload_file(request: WorkspaceRequest, upload_id: int, name: str) -> S
 
 def upload_response(upload: Upload, handle, *, inline: bool) -> StreamingHttpResponse:
     """
-    Stream an open upload with the headers that keep it from running in Tether's origin
+    Stream an open upload with the headers that keep it from running in Talen's origin
     (shared by the web app and the agent API). Closes `handle` when done.
     """
 

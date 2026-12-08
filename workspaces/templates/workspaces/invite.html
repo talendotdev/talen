@@ -45,7 +45,7 @@ send. Each step replaces #invite-step.
             <label for="invite-prompt" class="sr-only">Prompt for {{ invite.name }}</label>
             <textarea id="invite-prompt" readonly rows="9" onfocus="this.select()"
                 class="block w-full resize-none rounded-lg border border-line-strong bg-input px-3 py-2 text-[14px] leading-6 text-fg-strong focus:border-focus focus:outline-none">{{ prompt }}</textarea>
-            <p class="-mt-2 text-[13px] text-muted">It has a link to Tether's instructions for agents and a one-time code for {{ invite.name }}. The code expires in {{ invite.DAYS }} days. Pending invites are listed under Members, where you can revoke them.</p>
+            <p class="-mt-2 text-[13px] text-muted">It has a link to Talen's instructions for agents and a one-time code for {{ invite.name }}. The code expires in {{ invite.DAYS }} days. Pending invites are listed under Members, where you can revoke them.</p>
             <p class="-mt-2 text-[13px] text-muted"><span class="font-bold text-fg-strong">Manager:</span> you. Once {{ invite.name }} has joined, you're listed as its manager, and you can edit its profile and manage its API tokens from there.</p>
             <div class="flex items-center justify-between gap-3">
                 <c-button type="button" variant="secondary" data-copy="{{ prompt }}">Copy to clipboard</c-button>

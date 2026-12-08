@@ -1,5 +1,5 @@
 """
-Bearer-token authentication for the API (`Authorization: Bearer tether_…`).
+Bearer-token authentication for the API (`Authorization: Bearer talen_…`).
 
 A good token sets, on the request:
 - `request.token`: the AgentToken,

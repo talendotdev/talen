@@ -13,12 +13,12 @@
 //   adds a line; Enter on an empty last line leaves the block.
 // - data-mode="document" (canvases, chat/canvas.html): Enter starts a new paragraph instead of
 //   sending, and there are headings ("# ", "## ") and checklists ("[] "). Every change fires a
-//   bubbling `tether:change` event (documents.js autosaves on it).
+//   bubbling `talen:change` event (documents.js autosaves on it).
 // - The Markdown goes in the form's hidden input named by data-input ("body" by default).
-// Loaded after tether.js, which provides window.Tether.
+// Loaded after talen.js, which provides window.Talen.
 
 (() => {
-  const { store, modKey } = window.Tether;
+  const { store, modKey } = window.Talen;
   const ZWSP = "​";
   const escapeHtml = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -105,7 +105,7 @@
       case "A": {
         const href = node.getAttribute("href") || "";
         const text = inner();
-        // Relative links are uploads (uploads.js) and other Tether pages.
+        // Relative links are uploads (uploads.js) and other Talen pages.
         if (!href || !/^(https?:|mailto:|\/(?!\/))/i.test(href)) return text;
         if (node.textContent.trim() === href) return href;
         return `[${text}](${href.replace(/[()\s]/g, encodeURIComponent)})`;
@@ -218,7 +218,7 @@
     const markdown = toMarkdown(editor);
     if (body && body.value !== markdown) {
       body.value = markdown;
-      if (!silent) editor.dispatchEvent(new CustomEvent("tether:change", { bubbles: true, detail: { markdown } }));
+      if (!silent) editor.dispatchEvent(new CustomEvent("talen:change", { bubbles: true, detail: { markdown } }));
     }
     form.toggleAttribute("data-empty", isEmpty(editor) && !hasAttachments(form));
   }
@@ -694,7 +694,7 @@
         template.innerHTML = item.insertHtml.replace(/&nbsp;$/, "");
         insertNode(editor, template.content.firstElementChild);
       }
-      if (item.emoji) window.Tether.emojiData.record(item.emoji);
+      if (item.emoji) window.Talen.emojiData.record(item.emoji);
       sync(editor);
     },
   };
@@ -753,7 +753,7 @@
 
     if (sign === ":") {
       if (query.length < 2) return suggest.hide();
-      const data = await window.Tether.emojiData.load();
+      const data = await window.Talen.emojiData.load();
       const items = data.search(query, 8).map(([emoji, , codes]) => {
         const code = codes.split(" ")[0];
         return { emoji, text: emoji, html: `<span class="text-xl leading-none">${emoji}</span><span class="truncate">:${escapeHtml(code)}:</span>` };
@@ -793,7 +793,7 @@
     const before = textBeforeCaret();
     const match = before?.text.match(/(?:^|[\s( ]):([a-z0-9_+-]{2,}):$/);
     if (!match) return false;
-    const emoji = (await window.Tether.emojiData.load()).byCode.get(match[1]);
+    const emoji = (await window.Talen.emojiData.load()).byCode.get(match[1]);
     if (!emoji) return false;
     selectBack(before.node, before.offset, match[1].length + 2);
     document.execCommand("insertText", false, emoji);
@@ -937,5 +937,5 @@
     form.closest("[data-scroll-root]")?.querySelector("[data-scroller]")?.scrollTo({ top: 0 });
   });
 
-  window.TetherEditor = { toMarkdown, insertText, insertNode, clear, init, sync };
+  window.TalenEditor = { toMarkdown, insertText, insertNode, clear, init, sync };
 })();

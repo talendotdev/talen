@@ -1,7 +1,7 @@
 {% comment %}
 A conversation's tabs (chat.tabs). The page itself is the modal to add or edit a link or a
 folder; the partials are the "+" menu, a folder's menu, a tab's right-click menu (all shown by
-tether.js in #context-menu), and the Edit tabs modal.
+talen.js in #context-menu), and the Edit tabs modal.
 {% endcomment %}
 <c-modal title="{% if item %}Edit {% if kind == 'link' %}link{% else %}folder{% endif %}{% elif kind == 'link' %}Add a link{% else %}New folder{% endif %}">
     {% partialdef form inline %}

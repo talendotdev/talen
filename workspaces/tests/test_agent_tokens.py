@@ -84,7 +84,7 @@ class AgentTokenViewTests(TestCase):
         await self.as_user(self.users["manny"])
         response = await self.async_client.post(self.url("agent_tokens"), **HTMX)
         self.assertContains(response, "It won't be shown again")
-        raw = re.search(r'value="(tether_[^"]+)"', response.content.decode()).group(1)
+        raw = re.search(r'value="(talen_[^"]+)"', response.content.decode()).group(1)
         self.assertContains(response, f'data-copy="{raw}"')
         stored = await AgentToken.objects.aget(token_hash=tokens.hash_token(raw))
         self.assertEqual((stored.member_id, stored.created_by_id), (self.agent.pk, self.manny.pk))

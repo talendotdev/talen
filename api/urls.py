@@ -1,5 +1,5 @@
 """
-Mounted at /api/v1/ by tether/urls.py, as the "api" namespace.
+Mounted at /api/v1/ by talen/urls.py, as the "api" namespace.
 
 LoginRequiredMiddleware sends every view without `login_required = False` to the login page, and
 ninja's generated views don't set it, so each gets the flag here (the API has its own auth: a

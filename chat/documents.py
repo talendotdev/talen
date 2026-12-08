@@ -46,7 +46,7 @@ from chat.services.documents import (  # noqa: F401  (re-exported: other modules
     valid_element,
 )
 from chat.services.errors import Conflict, Invalid, ServiceError, as_response
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.models import Member
 from workspaces.permissions import Action, can

@@ -1,10 +1,10 @@
 // Canvas and drawing pages (chat/canvas.html, chat/drawing.html): the title, autosaving a
 // canvas, picking up other people's saves, and the "someone else changed this" banner.
 // Drawings save themselves in drawing.js. See chat/documents.py for the server side.
-// Loaded with every workspace page; each part starts when its page is swapped in (Tether.mount)
+// Loaded with every workspace page; each part starts when its page is swapped in (Talen.mount)
 // and stops when it's left, saving what's unsaved.
 
-window.TetherDocuments = (() => {
+window.TalenDocuments = (() => {
   // The CSRF token and client id that htmx sends (set on <body> in chat/shell.html).
   const headers = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}");
 
@@ -20,7 +20,7 @@ window.TetherDocuments = (() => {
   }
 
   // The title saves when it loses focus or on Enter (leaving the page counts).
-  window.Tether.mount("[data-doc-title]", (title) => {
+  window.Talen.mount("[data-doc-title]", (title) => {
     let saved = title.value;
     const save = async () => {
       if (title.value.trim() === saved) return;
@@ -29,7 +29,7 @@ window.TetherDocuments = (() => {
       const response = await post(title.dataset.renameUrl, form);
       if (!response.ok) return;
       title.value = saved = (await response.json()).title;
-      document.dispatchEvent(new CustomEvent("tether:tabs-changed")); // Its tab shows the title.
+      document.dispatchEvent(new CustomEvent("talen:tabs-changed")); // Its tab shows the title.
     };
     title.addEventListener("blur", save);
     title.addEventListener("keydown", (event) => {
@@ -43,7 +43,7 @@ window.TetherDocuments = (() => {
 
   // Canvases ------------------------------------------------------------------------------------
 
-  window.Tether.mount("[data-canvas]", (root, signal) => {
+  window.Talen.mount("[data-canvas]", (root, signal) => {
     const editor = root.querySelector("[data-editor]");
     if (!editor) return;
     const title = document.querySelector("[data-doc-title]");
@@ -52,7 +52,7 @@ window.TetherDocuments = (() => {
     let version = Number(root.dataset.version);
     // Adopt the content now (editor.js would on htmx:load) so `body` holds the editor's own
     // Markdown for it, and that's the baseline: opening a canvas mustn't count as an edit.
-    window.TetherEditor.init(editor);
+    window.TalenEditor.init(editor);
     let lastSaved = body.value;
     let timer = null;
     let saving = null;
@@ -106,13 +106,13 @@ window.TetherDocuments = (() => {
       editor.innerHTML = state.html;
       delete editor.dataset.ready;
       body.value = state.body;
-      window.TetherEditor.init(editor); // Adopts checklists and mentions, and normalizes `body`.
+      window.TalenEditor.init(editor); // Adopts checklists and mentions, and normalizes `body`.
       lastSaved = body.value;
       version = state.version;
       if (title && document.activeElement !== title && state.title) title.value = state.title;
     }
 
-    editor.addEventListener("tether:change", () => {
+    editor.addEventListener("talen:change", () => {
       if (conflict) return; // Wait for a choice.
       setStatus("Editing…");
       clearTimeout(timer);
@@ -162,14 +162,14 @@ window.TetherDocuments = (() => {
       }
     }
     document.addEventListener(
-      "tether:doc",
+      "talen:doc",
       (event) => {
         const { kind, id, version: theirs, by } = event.detail;
         if (kind === "canvas" && String(id) === root.dataset.docId && theirs > version) refresh(by);
       },
       { signal },
     );
-    document.addEventListener("tether:reconnected", () => refresh(), { signal });
+    document.addEventListener("talen:reconnected", () => refresh(), { signal });
   });
 
   return { post, setStatus };
@@ -204,7 +204,7 @@ window.TetherDocuments = (() => {
     select(img);
     document.execCommand("delete"); // Through the editor's history, so Ctrl+Z brings it back.
     if (img.isConnected) img.remove();
-    window.TetherEditor.sync(editor);
+    window.TalenEditor.sync(editor);
   }
 
   document.addEventListener(
@@ -223,14 +223,14 @@ window.TetherDocuments = (() => {
           label: "Copy link",
           onSelect: async () => {
             await navigator.clipboard.writeText(url.href).catch(() => {});
-            window.Tether.toast("Copied");
+            window.Talen.toast("Copied");
           },
         },
       ];
       if (img.closest("[data-editor]")) items.push(null, { label: "Delete image", danger: true, onSelect: () => remove(img) });
-      window.Tether.contextMenu.show(items, event.clientX, event.clientY);
+      window.Talen.contextMenu.show(items, event.clientX, event.clientY);
     },
-    true, // Before tether.js's own right-click handler, which then leaves it alone.
+    true, // Before talen.js's own right-click handler, which then leaves it alone.
   );
 
   document.addEventListener("click", (event) => {

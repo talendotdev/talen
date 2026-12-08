@@ -4,7 +4,7 @@ from inspect import iscoroutinefunction
 from django.utils import timezone
 from django.utils.decorators import sync_and_async_middleware
 
-# Set by theme/static/js/tether.js from the browser's Intl timezone.
+# Set by theme/static/js/talen.js from the browser's Intl timezone.
 TIMEZONE_COOKIE = "tz"
 
 

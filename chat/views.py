@@ -53,10 +53,10 @@ from chat.services.errors import Conflict, Forbidden, Invalid, NotFound, Service
 from chat.services.messages import mark_read  # noqa: F401 (other modules import it from here)
 from chat.tasks import todo_context
 from chat.uploads import attach_uploads, pending
-from tether import navigation
-from tether.db import release_db
-from tether.http import WorkspaceRequest
-from tether.middleware import TIMEZONE_COOKIE
+from talen import navigation
+from talen.db import release_db
+from talen.http import WorkspaceRequest
+from talen.middleware import TIMEZONE_COOKIE
 from workspaces.access import workspace_view
 from workspaces.models import Member
 from workspaces.permissions import Action, can
@@ -66,7 +66,7 @@ PAGE_SIZE = 50
 CATCH_UP_LIMIT = 200
 # Each page load gets a random client id, sent with htmx requests (see chat/shell.html) and with
 # the SSE connection, so a page isn't sent live events for changes it made itself.
-CLIENT_HEADER = "X-Tether-Client"
+CLIENT_HEADER = "X-Talen-Client"
 SSE_PING_SECONDS = 20
 
 
@@ -1179,7 +1179,7 @@ async def live_refresh(request: WorkspaceRequest) -> HttpResponse:
     """
     Everything outside the open conversation that live events keep current, out of band: the
     rail's badges, the Home sidebar, the DMs tab and the Activity tab. A tab that was
-    disconnected while hidden fetches this when it reconnects (tether.js, `live.catchUp`).
+    disconnected while hidden fetches this when it reconnects (talen.js, `live.catchUp`).
     """
     if not request.htmx:
         raise Http404
@@ -1235,7 +1235,7 @@ async def section_form(request: WorkspaceRequest, section_id: int | None = None)
                 section.name = name
                 await section.asave(update_fields=["name"])
             nav = await render_home_nav(request, request.member, await current_conversation(request), oob=True)
-            return trigger_client_event(HttpResponse(nav), "tether:close-modal")
+            return trigger_client_event(HttpResponse(nav), "talen:close-modal")
     template = "chat/section_form.html#form" if request.method == "POST" else "chat/section_form.html"
     return render(request, template, {"workspace": request.workspace, "section": section, "name": name, "error": error})
 
@@ -1284,7 +1284,7 @@ async def move_to_section(request: WorkspaceRequest, conversation_id: str) -> Ht
 
 
 # Right-click menus ---------------------------------------------------------------------------
-# tether.js fetches these when you right-click a [data-context-menu] element and shows them at
+# talen.js fetches these when you right-click a [data-context-menu] element and shows them at
 # the pointer (chat/menus.html). They're built on the server so they follow permissions.
 
 
@@ -1496,7 +1496,7 @@ async def render_event(request, event: Event, viewer: Member, open_conversation:
             html = render_to_string("chat/conversation.html#message_list", {**context, "messages": [message]}, request)
             html = f'<div hx-swap-oob="beforeend:#messages">{html}</div>'
             if not conversation.is_channel:
-                # The DMs tab previews the last message (dropped by tether.js if it isn't shown).
+                # The DMs tab previews the last message (dropped by talen.js if it isn't shown).
                 html += await render_dm_lists(request, viewer, open_conversation, panel_only=True)
             return html
         message.day_label = None
@@ -1528,7 +1528,7 @@ async def render_extras(request, event: Event, viewer: Member, open_conversation
     """
     What a new message or reaction changes for this viewer beyond the conversation itself:
     the rail's badges, the sidebar entry's mention badge, the Activity tab's list (each out of
-    band, dropped by tether.js when not on the page), and a desktop notification.
+    band, dropped by talen.js when not on the page), and a desktop notification.
     """
     if event.kind not in ("message.created", "reaction.changed"):
         return "", None
@@ -1563,7 +1563,7 @@ async def render_extras(request, event: Event, viewer: Member, open_conversation
 async def render_dm_lists(request, viewer: Member, open_conversation, *, panel_only: bool = False) -> str:
     """
     Both DM lists, out of band: the Home sidebar's and the DMs tab's (only one is on the page;
-    tether.js drops the other). Whole lists, because they re-sort by activity and a DM may be
+    talen.js drops the other). Whole lists, because they re-sort by activity and a DM may be
     new to the viewer.
     """
     dms = await sidebar_conversations(viewer, Conversation.Kind.DM)

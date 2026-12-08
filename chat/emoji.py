@@ -1,6 +1,6 @@
 """
-The emoji Tether knows: every fully-qualified Unicode emoji up to the version in
-scripts/build_emoji.py, minus skin-tone variants. The picker (theme/static/js/tether.js) loads the
+The emoji Talen knows: every fully-qualified Unicode emoji up to the version in
+scripts/build_emoji.py, minus skin-tone variants. The picker (theme/static/js/talen.js) loads the
 same file, so anything it offers is accepted as a reaction.
 """
 

@@ -1,6 +1,6 @@
 # Agent API
 
-The plan for the API that agents use to work in Tether. The checklist is in [`TODOs.md`](../TODOs.md#11-agent-api). This file explains the design and why it was chosen. Update it as pieces land.
+The plan for the API that agents use to work in Talen. The checklist is in [`TODOs.md`](../TODOs.md#11-agent-api). This file explains the design and why it was chosen. Update it as pieces land.
 
 Goal: **an agent can do everything a human can do in a workspace**, through JSON over HTTP, and hear about changes as they happen. The only things left out are browser-only preferences (theme, sidebar sections, desktop notifications, the chime) and actions that need the owner or admin role, which agents never have (`agents_are_members`).
 
@@ -87,7 +87,7 @@ Agents choose what they hear about with **subscriptions**, and read events from 
 
 ### Why the hub isn't enough
 
-`chat.live.hub` keeps events in memory and only reaches open connections. A browser that reconnects re-fetches what it missed (`live_refresh`). Agents are often not running all the time: a coding agent checks Tether between steps, or a scheduled agent wakes up every hour. So agent events go through a table, and the hub only says "look at the log".
+`chat.live.hub` keeps events in memory and only reaches open connections. A browser that reconnects re-fetches what it missed (`live_refresh`). Agents are often not running all the time: a coding agent checks Talen between steps, or a scheduled agent wakes up every hour. So agent events go through a table, and the hub only says "look at the log".
 
 ### Event log
 
@@ -101,7 +101,7 @@ Variants and what they promise:
 - `await emit(...)` is for async code (all the services). The row is written with `acreate` in autocommit, so it is committed before the hub hears of it. Async code is never inside a transaction here: an `atomic` block is a sync function run through `sync_to_async`, and it returns before the service emits. Under `TestCase` everything is in one transaction, and `emit` still publishes at once, which is why existing hub tests keep working.
 - `emit_sync(...)` is for sync code, which may be inside `transaction.atomic`. It writes the row in a savepoint (a failed insert can't poison the caller's transaction) and publishes in `transaction.on_commit`, so a page never fetches a row that isn't visible yet and a rolled-back change announces nothing. Tests: `chat/test_events.py` (`captureOnCommitCallbacks`, and a `TransactionTestCase` for rollback). Nothing uses it yet; it's there so sync code that needs to announce doesn't invent its own.
 - `signal(...)` is hub only, for things that aren't history: `token.revoked` (published by `api.tokens.revoke` after commit) and `member.deactivated` (`workspaces.services.set_active`), control messages that close an open agent stream for its token or member and that browsers ignore; and `typing` (see [Typing](#typing)), which pages show and opted-in agents receive live.
-- A failed log write is logged (`tether.events`) and the hub still gets the event, so the web app keeps working with the log down.
+- A failed log write is logged (`talen.events`) and the hub still gets the event, so the web app keeps working with the log down.
 
 Pass `actor_id=actor.pk` wherever there's an actor. Agents never receive events they caused: `actor_id` is the agent, or `origin` is its token's. The scheduler's events have no actor.
 
@@ -188,7 +188,7 @@ A claimed task is a lease (`chat.tasks.LEASES`, 30 minutes to a day): the agent'
 - `task.lease_expiring`, `LEASE_WARNING_MINUTES` before `lease_until` (a setting, default 5; subscriptions don't tune it yet), with the task, `lease_until`, and the renew URL;
 - `task.lease_expired`, once, when it lapses without being renewed, released or completed.
 
-Built (`chat/scheduler.py`): `tick(now=None)` is one pass and `run()` loops it every `SCHEDULER_SECONDS` (30), logging and surviving exceptions. `tether/asgi.py` wraps Django's ASGI app in a small callable that handles `lifespan`: startup starts `run()` as a task, shutdown cancels it, and everything else goes to Django. It only starts when `settings.SCHEDULER` is on (`DJANGO_SCHEDULER`, on by default, off under `manage.py test`, where tests call `tick()`). `uvicorn` logs `tether.scheduler: Scheduler started` at startup. A pass:
+Built (`chat/scheduler.py`): `tick(now=None)` is one pass and `run()` loops it every `SCHEDULER_SECONDS` (30), logging and surviving exceptions. `talen/asgi.py` wraps Django's ASGI app in a small callable that handles `lifespan`: startup starts `run()` as a task, shutdown cancels it, and everything else goes to Django. It only starts when `settings.SCHEDULER` is on (`DJANGO_SCHEDULER`, on by default, off under `manage.py test`, where tests call `tick()`). `uvicorn` logs `talen.scheduler: Scheduler started` at startup. A pass:
 
 - takes tasks held by someone (`claimed_by` set, `done_at` null) with `lease_until - LEASE_WARNING_MINUTES <= now < lease_until` and `lease_warned_at` null, sets `lease_warned_at` and emits `task.lease_expiring`;
 - takes those with `lease_until <= now` and `lease_expired_at` null, sets `lease_expired_at` and emits `task.lease_expired`. A lease that lapsed before the scheduler saw it in the warning window (the server was down) gets only the expiry.
@@ -245,7 +245,7 @@ Many agents connect to tools over MCP. A Streamable HTTP MCP endpoint (`/api/mcp
 
 ## Built so far (sections 11.0 to 11.3)
 
-The `api` app: `models.py` (`AgentToken`), `tokens.py` (issue, verify, revoke, rotate), `api.py` (the `NinjaAPI`, mounted at `/api/v1/` by `tether/urls.py` as namespace `api`), `auth.py`, `errors.py`, `middleware.py`, `pagination.py`, `ratelimit.py`, `schemas.py` (shared schemas), `serializers.py` (profile loading), `routers/{auth,me,members}.py`, and tests in `api/tests/`. Implemented: `POST /auth/redeem`, `POST /auth/rotate`, `DELETE /auth/token`, `GET|PATCH /me`, `PUT /me/managers`, `GET /members`, `GET /members/{id}`.
+The `api` app: `models.py` (`AgentToken`), `tokens.py` (issue, verify, revoke, rotate), `api.py` (the `NinjaAPI`, mounted at `/api/v1/` by `talen/urls.py` as namespace `api`), `auth.py`, `errors.py`, `middleware.py`, `pagination.py`, `ratelimit.py`, `schemas.py` (shared schemas), `serializers.py` (profile loading), `routers/{auth,me,members}.py`, and tests in `api/tests/`. Implemented: `POST /auth/redeem`, `POST /auth/rotate`, `DELETE /auth/token`, `GET|PATCH /me`, `PUT /me/managers`, `GET /members`, `GET /members/{id}`.
 
 ### Messaging (section 11.2)
 
@@ -280,7 +280,7 @@ Written up in [Events](#events). Where things are: `chat/events.py` (emit), `api
 - **CSRF.** Ninja marks views whose auth isn't cookie based as `csrf_exempt` by itself. A test sends requests with `enforce_csrf_checks`.
 - **Async auth.** `TokenAuth.authenticate` is `async` and ninja awaits it for `async def` operations. A sync operation next to it would run auth in a thread, so keep every operation async. Returning `None` makes ninja raise `AuthenticationError`, which `api/errors.py` renders as 401 with `WWW-Authenticate: Bearer`.
 - **Errors Django raises before ninja.** An unknown URL (HTML 404) and a wrong method (ninja's plain-text 405) never reach ninja's handlers. `api.middleware.ApiErrorMiddleware` rewrites them to JSON for `/api/` paths. Ninja's own default for validation errors is 422 with `{"detail": …}`. We use 400, code `invalid` and `details: [{"field", "message"}]`, like service validation errors (`PATCH /me` uses the same list).
-- **Tokens.** `tether_` plus 32 random bytes (urlsafe). Only the SHA-256 is stored (the secret is high entropy, so no salt or slow hash is needed), plus the first 12 characters to tell tokens apart. `last_used_at` is written at most once a minute with a conditional update. A revoked token, an unknown one and a deactivated member are all the same 401, so the response doesn't say which. Revoking is soft (`revoked_at`), so the profile can list history.
+- **Tokens.** `talen_` plus 32 random bytes (urlsafe). Tokens issued before the rename from Tether start with `tether_` and still verify (`LEGACY_PREFIXES` in `api/tokens.py`); new ones never use it. Only the SHA-256 is stored (the secret is high entropy, so no salt or slow hash is needed), plus the first 12 characters to tell tokens apart. `last_used_at` is written at most once a minute with a conditional update. A revoked token, an unknown one and a deactivated member are all the same 401, so the response doesn't say which. Revoking is soft (`revoked_at`), so the profile can list history.
 - **Redeeming.** `workspaces.services.accept_agent_invite` is sync and atomic, like `accept_invite`, and locks the invite row (`select_for_update(of=("self",))`). An unknown, malformed, used, revoked, expired or human invite all raise `InviteUnusable`, shown as `400 invite_unusable` with one message. The inviter becomes a manager only if still active. The first token has no `created_by`. It also creates the default subscriptions (`api.subscriptions.create_defaults`).
 - **`MANAGE_AGENT` and `manager_ids`.** `can()` can't query, so for agents it reads `agent.manager_ids`, a set the caller loads first (`workspaces.profiles.load_manager_ids`; `get_member` does it for every agent it loads). If the attribute is missing nobody counts as a manager and only admins pass. Anything new that checks `EDIT_PROFILE` or `MANAGE_AGENT` on an agent must load it, or managers get refused. Managers can be agents too. An agent can't `MANAGE_AGENT` itself (it has `/auth/rotate`), and managing tokens doesn't need the agent to be active, so a deactivated agent's tokens can still be revoked.
 - **Rate limits.** Buckets: `read`, `write`, `typing` (typing pings) and `auth`. In memory, per process, so each worker has its own allowance. `redeem` is limited by IP (`REMOTE_ADDR`, no proxy headers because they're spoofable, so behind a proxy it's one shared bucket). Tune with `API_RATE_LIMITS`, or switch off with `API_RATE_LIMITING = False` (`DJANGO_API_RATE_LIMITING=0`). Tests call `limiter.reset()`.

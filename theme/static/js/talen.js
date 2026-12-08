@@ -6,7 +6,7 @@ const modKey = (event) => (isMac ? event.metaKey : event.ctrlKey);
 const store = {
   get(key, fallback = null) {
     try {
-      const value = localStorage.getItem(`tether:${key}`);
+      const value = localStorage.getItem(`talen:${key}`);
       return value === null ? fallback : JSON.parse(value);
     } catch {
       return fallback;
@@ -14,7 +14,7 @@ const store = {
   },
   set(key, value) {
     try {
-      localStorage.setItem(`tether:${key}`, JSON.stringify(value));
+      localStorage.setItem(`talen:${key}`, JSON.stringify(value));
     } catch {
       // Private mode or storage disabled: preferences just don't persist.
     }
@@ -22,11 +22,11 @@ const store = {
 };
 
 // Shared with editor.js, which loads after this file.
-window.Tether = { store, modKey, toast, mount, get emojiData() { return emojiData; } };
+window.Talen = { store, modKey, toast, mount, get emojiData() { return emojiData; } };
 
 // Page scripts --------------------------------------------------------------------------------
 // Pages are swapped in without a page load (Navigation, below), so a script for one kind of page
-// can't run once at load. Instead: Tether.mount(selector, (element, signal) => …) runs for every
+// can't run once at load. Instead: Talen.mount(selector, (element, signal) => …) runs for every
 // element matching `selector` that's on the page or swapped in later, once per element. `signal`
 // is an AbortSignal that aborts when the element leaves the page: pass it to addEventListener
 // ({ signal }) for listeners on document or window, and listen for its "abort" to clean up
@@ -70,7 +70,7 @@ function unmountGone() {
 }
 for (const type of ["htmx:afterSwap", "htmx:oobAfterSwap", "htmx:historyRestore"]) document.addEventListener(type, unmountGone);
 
-// Tell the server the browser's timezone so it renders local times (tether/middleware.py).
+// Tell the server the browser's timezone so it renders local times (talen/middleware.py).
 (() => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (tz && !document.cookie.split("; ").includes(`tz=${tz}`)) {
@@ -79,7 +79,7 @@ for (const type of ["htmx:afterSwap", "htmx:oobAfterSwap", "htmx:historyRestore"
 })();
 
 // Themes ---------------------------------------------------------------------------------------
-// The server renders <html data-theme> from the `theme` cookie (tether/themes.py). Choosing one
+// The server renders <html data-theme> from the `theme` cookie (talen/themes.py). Choosing one
 // in Preferences sets the cookie and applies it at once. "system" follows the OS (see base.html).
 
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
@@ -320,7 +320,7 @@ const emojiPicker = {
       const shown = this.anchor.querySelector("[data-emoji-value]");
       if (shown) shown.textContent = emoji;
     } else {
-      window.TetherEditor.insertText(mode.form.querySelector("[data-editor]"), emoji);
+      window.TalenEditor.insertText(mode.form.querySelector("[data-editor]"), emoji);
     }
   },
 };
@@ -517,7 +517,7 @@ const contextMenu = {
   },
 };
 
-window.Tether.contextMenu = contextMenu;
+window.Talen.contextMenu = contextMenu;
 
 document.addEventListener("contextmenu", (event) => {
   if (event.defaultPrevented) return; // A page script showed its own menu (documents.js).
@@ -599,7 +599,7 @@ function toast(text) {
 }
 
 // The rail's To-do sidebar (#todo-panel, chat/shell.html) lists every list with its open
-// count, so any list's change re-fetches it: yours (HX-Trigger: tether:tasks-changed) or someone
+// count, so any list's change re-fetches it: yours (HX-Trigger: talen:tasks-changed) or someone
 // else's (a `doc` live event for a list), and once a minute anyway.
 function refreshTodo() {
   const panel = document.getElementById("todo-panel");
@@ -607,13 +607,13 @@ function refreshTodo() {
   const url = `${panel.dataset.refreshUrl}?current=${encodeURIComponent(panel.dataset.current || "")}`; // Keeps the open list highlighted.
   htmx.ajax("GET", url, { target: panel, swap: "outerHTML" });
 }
-document.addEventListener("tether:tasks-changed", refreshTodo);
-document.addEventListener("tether:doc", (event) => event.detail.kind === "list" && refreshTodo());
+document.addEventListener("talen:tasks-changed", refreshTodo);
+document.addEventListener("talen:doc", (event) => event.detail.kind === "list" && refreshTodo());
 setInterval(() => document.visibilityState === "visible" && refreshTodo(), 60_000);
 
 // A conversation's tabs changed (chat.tabs): here (HX-Trigger), or elsewhere (a live `tabs`
 // event naming the conversation). Re-fetch the bar, keeping the open tab highlighted.
-document.addEventListener("tether:tabs-changed", (event) => {
+document.addEventListener("talen:tabs-changed", (event) => {
   const nav = document.getElementById("conversation-tabs");
   const changed = event.detail?.conversation;
   if (!nav || (changed && changed !== nav.dataset.conversation)) return;
@@ -621,8 +621,8 @@ document.addEventListener("tether:tabs-changed", (event) => {
   htmx.ajax("GET", url, { target: nav, swap: "outerHTML" });
 });
 
-// Modals close themselves when the server says the job is done (HX-Trigger: tether:close-modal).
-document.addEventListener("tether:close-modal", () => document.querySelector("dialog[data-modal][open]")?.close());
+// Modals close themselves when the server says the job is done (HX-Trigger: talen:close-modal).
+document.addEventListener("talen:close-modal", () => document.querySelector("dialog[data-modal][open]")?.close());
 
 // Sidebar sections: drag a channel or DM ([draggable][data-move-url]) onto a section
 // ([data-section-drop]) to move it there. A DM dropped on Channels (or the other way round)
@@ -690,7 +690,7 @@ document.addEventListener("keydown", (event) => {
 // Resizable panes ------------------------------------------------------------------------------
 // Drag a [data-resize] handle (<c-pane-resizer>) to resize the sidebar or the thread pane. The
 // width is a CSS variable on [data-panes], saved in a cookie so the server renders it on the next
-// page (tether/panes.py, which allows the same limits). Arrow keys resize, double click resets.
+// page (talen/panes.py, which allows the same limits). Arrow keys resize, double click resets.
 
 const PANES = {
   sidebar: { selector: "#sidebar", min: 180, max: 520, edge: "right" },
@@ -957,7 +957,7 @@ const chime = {
     // A tab that can't play (no click yet) leaves the lock for one that can.
     if (!this.context || this.context.state !== "running") return;
     if (!navigator.locks) return this.play();
-    navigator.locks.request(`tether-chime-${tag}`, { ifAvailable: true }, async (lock) => {
+    navigator.locks.request(`talen-chime-${tag}`, { ifAvailable: true }, async (lock) => {
       if (!lock) return;
       this.play();
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -1016,7 +1016,7 @@ document.addEventListener("click", (event) => {
 // Moving between pages of a workspace swaps #workspace-view (the rail, the sidebar, the main pane
 // and the thread pane, chat/shell.html) instead of loading a new page, as in Slack: the top bar,
 // the popovers, the live connection and the scripts stay. The server renders only that region
-// and says where it goes (tether/navigation.py).
+// and says where it goes (talen/navigation.py).
 //
 // - Links are boosted (hx-boost on <body>), but only links to this workspace's pages. Other
 //   workspaces, files, downloads and everything outside /w/<slug>/ load normally, as do links
@@ -1027,8 +1027,8 @@ document.addEventListener("click", (event) => {
 // - htmx's history cache is off: its snapshots of live pages would be stale (and drawings and
 //   editors don't survive being serialized). Back and forward fetch the page again and swap it
 //   the same way.
-// - Before a swap, `tether:navigate` fires on document: a last chance to send what the page
-//   being left still owes (typing.js). Page scripts clean up through Tether.mount's signal.
+// - Before a swap, `talen:navigate` fires on document: a last chance to send what the page
+//   being left still owes (typing.js). Page scripts clean up through Talen.mount's signal.
 
 const VIEW = "#workspace-view";
 htmx.config.historyCacheSize = 0;
@@ -1061,7 +1061,7 @@ function navigate(href) {
   if (!navigable(href)) return void location.assign(href);
   htmx.ajax("GET", href, { target: VIEW, swap: "innerHTML", headers: { "HX-Boosted": "true" } });
 }
-window.Tether.navigate = navigate;
+window.Talen.navigate = navigate;
 
 const isNavigation = (config) =>
   config?.headers?.["HX-Boosted"] === "true" || config?.headers?.["HX-History-Restore-Request"] === "true";
@@ -1137,7 +1137,7 @@ let sidebarScroll = new Map();
 
 document.addEventListener("htmx:beforeSwap", (event) => {
   if (!event.detail.shouldSwap || !intoView(event)) return;
-  document.dispatchEvent(new CustomEvent("tether:navigate"));
+  document.dispatchEvent(new CustomEvent("talen:navigate"));
   // The sidebar is re-rendered (active item, unread state) but shouldn't jump.
   sidebarScroll = new Map([...document.querySelectorAll("#sidebar [id]")].filter((el) => el.scrollTop).map((el) => [el.id, el.scrollTop]));
   // What was open over the old page goes with it, as after a page load.
@@ -1172,7 +1172,7 @@ document.addEventListener("htmx:afterSwap", (event) => {
 // and badges coming). The Web Locks API picks that tab: whoever holds LIVE_LOCK. Other hidden
 // tabs disconnect and queue for the lock; a tab coming back into view reconnects and catches up.
 
-const LIVE_LOCK = "tether-background-live";
+const LIVE_LOCK = "talen-background-live";
 
 const live = {
   el: null,
@@ -1219,14 +1219,14 @@ const live = {
     this.source.addEventListener("notify", (event) => showNotification(JSON.parse(event.data)));
     // A canvas or drawing was saved by someone else (documents.js and drawing.js listen).
     this.source.addEventListener("doc", (event) => {
-      document.dispatchEvent(new CustomEvent("tether:doc", { detail: JSON.parse(event.data) }));
+      document.dispatchEvent(new CustomEvent("talen:doc", { detail: JSON.parse(event.data) }));
     });
     this.source.addEventListener("tabs", (event) => {
-      document.dispatchEvent(new CustomEvent("tether:tabs-changed", { detail: JSON.parse(event.data) }));
+      document.dispatchEvent(new CustomEvent("talen:tabs-changed", { detail: JSON.parse(event.data) }));
     });
     // Someone started or stopped typing in the open conversation (typing.js shows it).
     this.source.addEventListener("typing", (event) => {
-      document.dispatchEvent(new CustomEvent("tether:typing", { detail: JSON.parse(event.data) }));
+      document.dispatchEvent(new CustomEvent("talen:typing", { detail: JSON.parse(event.data) }));
     });
   },
 
@@ -1262,7 +1262,7 @@ const live = {
   // After a gap (a reconnect, or a hidden tab coming back): fetch the messages posted since,
   // and refresh the sidebar and badges. Edits and deletes made in the gap show on reload.
   catchUp() {
-    document.dispatchEvent(new CustomEvent("tether:reconnected"));
+    document.dispatchEvent(new CustomEvent("talen:reconnected"));
     const list = document.getElementById("messages");
     if (list?.dataset.messagesUrl) {
       const articles = list.querySelectorAll("article[id^='message-']");

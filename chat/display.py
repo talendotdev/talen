@@ -27,7 +27,7 @@ def decorate(messages: Sequence[Message], previous: Message | None = None) -> Se
 
     `previous` is the message just before `messages[0]`, if any. Pass it so the
     first message of a page or a newly sent message is grouped correctly.
-    Dates use the active timezone (see tether.middleware.timezone_middleware).
+    Dates use the active timezone (see talen.middleware.timezone_middleware).
     """
     today = timezone.localdate()
     prev_day = timezone.localtime(previous.created_at).date() if previous else None

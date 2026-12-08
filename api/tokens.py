@@ -1,5 +1,5 @@
 """
-Making, checking and revoking agent tokens. A raw token looks like `tether_<43 random
+Making, checking and revoking agent tokens. A raw token looks like `talen_<43 random
 characters>`. Only its hash is stored, so a raw token can't be read back: it's returned once by
 `issue` (and `rotate`) and then it's gone.
 
@@ -18,7 +18,9 @@ from api.models import AgentToken
 from chat.events import signal
 from workspaces.models import Member
 
-PREFIX = "tether_"
+PREFIX = "talen_"
+# Tokens issued before the project was renamed from Tether still verify. Only `issue` picks the prefix.
+LEGACY_PREFIXES = ("tether_",)
 PREFIX_SHOWN = len(PREFIX) + 5
 # `last_used_at` is written at most this often per token, so busy agents don't write on every call.
 LAST_USED_INTERVAL = timedelta(minutes=1)
@@ -58,7 +60,7 @@ async def verify(raw: str) -> AgentToken | None:
     The usable token for `raw`, with `member` and its `workspace` loaded, or None. A token is
     unusable once revoked or when its member was deactivated.
     """
-    if not raw.startswith(PREFIX):
+    if not raw.startswith((PREFIX, *LEGACY_PREFIXES)):
         return None
     token = await AgentToken.objects.select_related("member__workspace").filter(token_hash=hash_token(raw)).afirst()
     if token is None or not token.is_active or not token.member.is_active:

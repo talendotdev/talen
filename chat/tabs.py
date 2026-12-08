@@ -8,7 +8,7 @@ pinned or not, is listed in its Files tab (`conversation_files`).
 - Right-clicking a tab opens `tab_menu` (move into or out of a folder, move, remove).
 - Members of the conversation change tabs; anyone who can read it sees them. Every change
   publishes `tabs.changed`: open pages re-fetch the bar (`tab_bar`), and the page that made the
-  change does the same on the `tether:tabs-changed` trigger (theme/static/js/tether.js).
+  change does the same on the `talen:tabs-changed` trigger (theme/static/js/talen.js).
 """
 
 from django import forms
@@ -27,11 +27,11 @@ from chat.models import Conversation, Tab, Upload
 from chat.services import tabs as service
 from chat.services.errors import ServiceError, as_response
 from chat.services.tabs import MAX_TABS, load_tabs, with_targets  # noqa: F401  (re-exported)
-from tether.http import WorkspaceRequest
+from talen.http import WorkspaceRequest
 from workspaces.access import workspace_view
 from workspaces.permissions import Action, can
 
-TRIGGER = "tether:tabs-changed"
+TRIGGER = "talen:tabs-changed"
 
 
 # Loading ---------------------------------------------------------------------------------------
@@ -221,7 +221,7 @@ async def tab_form(request: WorkspaceRequest, conversation_id: str, kind: str, t
         except ServiceError as error:
             return as_response(error)
         response = HttpResponse()
-        response["HX-Trigger"] = f"{TRIGGER}, tether:close-modal"
+        response["HX-Trigger"] = f"{TRIGGER}, talen:close-modal"
         return response
     context = {"workspace": request.workspace, "conversation": conversation, "form": form, "kind": kind, "item": tab, "folder": folder}
     return render(request, "chat/tabs.html#form" if request.method == "POST" else "chat/tabs.html", context)

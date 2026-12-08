@@ -2,7 +2,7 @@
 A message's reaction bar: one pill per emoji, highlighted when the viewer reacted. Clicking
 toggles the viewer's reaction and re-renders just this bar. Always rendered (empty when there
 are none) so a live update has an element to replace. Needs chat.views.attach_reactions.
-The last pill opens the emoji picker (tether.js, [data-emoji-picker]).
+The last pill opens the emoji picker (talen.js, [data-emoji-picker]).
 {% endcomment %}
 <c-vars message conversation viewer oob="" />
 {% url 'chat:react' conversation.workspace.slug conversation.public_id message.ts as react_url %}

@@ -12,7 +12,7 @@ class MeTests(ApiTestCase):
         self.assertEqual([m["id"] for m in body["managers"]], [self.bob_member.pk])  # The inviter.
         self.assertEqual(body["workspace"]["slug"], "acme")
         self.assertEqual(body["token"]["id"], self.agent_token.pk)
-        self.assertTrue(body["token"]["prefix"].startswith("tether_"))
+        self.assertTrue(body["token"]["prefix"].startswith("talen_"))
         self.assertNotIn("token_hash", body["token"])
 
     async def test_patch_me(self):

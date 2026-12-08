@@ -15,7 +15,7 @@ On top of CommonMark (plus strikethrough, tables and bare links):
 - `- [ ] item` and `- [x] item` are checklists (read-only checkboxes).
 
 Safe by construction: raw HTML in a message is escaped (`html: False`), and markdown-it's link
-validation drops `javascript:` and similar URLs. Images only show from Tether's own uploads
+validation drops `javascript:` and similar URLs. Images only show from Talen's own uploads
 (`/w/<slug>/uploads/…`, chat.uploads), so a message can't make every viewer's browser fetch a
 remote URL. Any other image is left as its alt text.
 """

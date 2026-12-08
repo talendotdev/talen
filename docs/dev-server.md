@@ -6,7 +6,7 @@
 
 | Process | Command | Role |
 | --- | --- | --- |
-| `django` | `uvicorn tether.asgi:application --reload …` | Serves the app over ASGI and restarts when files change |
+| `django` | `uvicorn talen.asgi:application --reload …` | Serves the app over ASGI and restarts when files change |
 | `tailwind` | `python manage.py tailwind start` | Standalone Tailwind CLI in watch mode. Rebuilds `theme/static/css/dist/styles.css` |
 
 Postgres runs separately in Docker (see [configuration.md](configuration.md#database)). The T3 Code project has two scripts, and both start Postgres first with `docker compose -f docker-compose.dev.yml up -d --wait`. **Dev server** then runs the command above. **Setup** runs `uv sync`, `migrate`, `tailwind install`, and builds the Excalidraw bundle (`npm ci && npm run build` in `frontend/excalidraw`; see [frontend.md](frontend.md#drawings)). Setup also runs automatically when a new worktree is created.
@@ -37,13 +37,13 @@ A template edit usually changes both the `.html` file and the compiled CSS. Uvic
 
 **Cause:** uvicorn doesn't serve static files. `runserver` normally does that in development.
 
-**Fix:** `tether/urls.py` adds `staticfiles_urlpatterns()`. That only serves files when `DEBUG` is on. See [configuration.md](configuration.md#deployment) for production.
+**Fix:** `talen/urls.py` adds `staticfiles_urlpatterns()`. That only serves files when `DEBUG` is on. See [configuration.md](configuration.md#deployment) for production.
 
 ### The Tailwind watcher exits immediately and takes the server with it
 
 **Cause:** Tailwind v4's `--watch` exits when stdin closes. That happens under task runners, IDE terminals and honcho without a TTY. When one honcho process exits, honcho stops all the others.
 
-**Fix:** `TAILWIND_STANDALONE_START_COMMAND_ARGS` in `tether/settings.py` passes `--watch=always`. Keep it if you change those arguments.
+**Fix:** `TAILWIND_STANDALONE_START_COMMAND_ARGS` in `talen/settings.py` passes `--watch=always`. Keep it if you change those arguments.
 
 ### Stopping the server leaves uvicorn and Tailwind running
 
@@ -53,7 +53,7 @@ A template edit usually changes both the `.html` file and the compiled CSS. Uvic
 
 ### Pages take forever to load with several tabs open
 
-**Symptom:** a page load hangs, then completes the moment you close another Tether tab. The server is idle and `curl` answers at once.
+**Symptom:** a page load hangs, then completes the moment you close another Talen tab. The server is idle and `curl` answers at once.
 
 **Cause:** browsers open at most 6 HTTP/1.1 connections per host and queue new requests behind them. Every open live-update stream holds one. Uvicorn has no HTTP/2, which would multiplex them.
 

@@ -6,7 +6,7 @@
 //   for uploads in progress.
 // - A canvas (chat/canvas.html, data-upload-canvas): the file goes into the document where the
 //   caret was: an image inline, anything else as a link.
-// Loaded after editor.js, which provides window.TetherEditor.
+// Loaded after editor.js, which provides window.TalenEditor.
 
 (() => {
   const headers = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}");
@@ -69,14 +69,14 @@
 
   function refresh(form) {
     const editor = form.querySelector("[data-editor]");
-    if (editor) window.TetherEditor.sync(editor, true);
+    if (editor) window.TalenEditor.sync(editor, true);
   }
 
   async function attach(form, files) {
     const list = form.querySelector("[data-uploads]");
     for (const file of files) {
       if (list.children.length >= 10) {
-        window.Tether.toast?.("Up to 10 files per message");
+        window.Talen.toast?.("Up to 10 files per message");
         break;
       }
       const el = chip(file);
@@ -143,7 +143,7 @@
     const form = event.detail.elt;
     if (!form.matches?.("form[data-upload-url]") || !form.querySelector("[data-upload-chip][data-uploading]")) return;
     event.preventDefault();
-    window.Tether.toast?.("Still uploading…");
+    window.Talen.toast?.("Still uploading…");
   });
 
   // Canvases ------------------------------------------------------------------------------------
@@ -176,15 +176,15 @@
     for (const file of files) {
       const problem = tooBig(form, file);
       if (problem) {
-        window.Tether.toast?.(problem);
+        window.Talen.toast?.(problem);
         continue;
       }
-      window.Tether.toast?.(`Uploading ${file.name || "image"}…`);
+      window.Talen.toast?.(`Uploading ${file.name || "image"}…`);
       let upload;
       try {
         upload = await send(form, file);
       } catch (error) {
-        window.Tether.toast?.(`Couldn't upload: ${error.message}`);
+        window.Talen.toast?.(`Couldn't upload: ${error.message}`);
         continue;
       }
       let node;
@@ -199,7 +199,7 @@
         node.textContent = `📎 ${upload.name}`;
       }
       placeCaret(editor);
-      window.TetherEditor.insertNode(editor, node);
+      window.TalenEditor.insertNode(editor, node);
     }
   }
 

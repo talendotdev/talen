@@ -11,12 +11,12 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
 {% block body_class %}h-dvh overflow-hidden{% endblock %}
 
 {# The client id ties this page's htmx requests to its live connection (chat.views.CLIENT_HEADER). #}
-{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}", "X-Tether-Client": "{{ client_id }}"}{% endblock %}
+{% block hx_headers %}{"X-CSRFToken": "{{ csrf_token }}", "X-Talen-Client": "{{ client_id }}"}{% endblock %}
 
-{# Links to this workspace's pages swap #workspace-view instead of loading a page (tether.js, Navigation). #}
+{# Links to this workspace's pages swap #workspace-view instead of loading a page (talen.js, Navigation). #}
 {% block body_attrs %}hx-boost="true"{% endblock %}
 
-{# Page scripts load with the shell, once: each starts on the content it's for when that's swapped in (Tether.mount). #}
+{# Page scripts load with the shell, once: each starts on the content it's for when that's swapped in (Talen.mount). #}
 {% block scripts %}
     <script src="{% static 'js/documents.js' %}" defer></script>
     <script src="{% static 'js/tasks.js' %}" defer></script>
@@ -43,7 +43,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
         <div class="w-9 md:w-16" aria-hidden="true"></div>
     </header>
 
-    {# What moving between pages swaps (tether.navigation): rail, sidebar, main pane, thread pane. #}
+    {# What moving between pages swaps (talen.navigation): rail, sidebar, main pane, thread pane. #}
     {# Navigations render only this block (chat/shell_view.html); everything outside stays. #}
     {# hx-history="false": no snapshots for Back, which fetches the page again (live pages go stale). #}
     <div id="workspace-view" hx-history-elt hx-history="false" data-workspace-url="{{ workspace.get_absolute_url }}" class="flex min-h-0 flex-1">
@@ -131,7 +131,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
         <label for="nav-toggle" class="fixed inset-0 z-20 hidden bg-black/50 group-has-[#nav-toggle:checked]/nav:block md:hidden" aria-hidden="true"></label>
 
         {# The inset card: sidebar, main pane and thread pane. #}
-        {# Pane widths: CSS variables from the cookies the resize handles set (tether.panes), defaults otherwise. #}
+        {# Pane widths: CSS variables from the cookies the resize handles set (talen.panes), defaults otherwise. #}
         <div data-panes class="flex min-w-0 flex-1 overflow-hidden bg-app text-fg md:mr-1 md:mb-1 md:rounded-lg md:border md:border-white/10" {% if pane_style %}style="{{ pane_style }}"{% endif %}>
             <aside id="sidebar" aria-label="Sidebar" class="fixed inset-y-0 left-[70px] z-30 flex w-[min(18rem,calc(100vw-70px))] -translate-x-[calc(100%+70px)] flex-col bg-sidebar text-sidebar-fg transition-transform group-has-[#nav-toggle:checked]/nav:translate-x-0 md:static md:w-[var(--sidebar-w,16rem)] md:shrink-0 md:translate-x-0 md:border-r md:border-sidebar-line lg:w-[var(--sidebar-w,18rem)]">
                 {% if sidebar_tab == "files" %}
@@ -166,7 +166,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                         {% endfor %}
                     </ul>
                 {% elif sidebar_tab == "todo" %}
-                    {# The workspace's own list (chat.tasks.todo_context). Re-fetched whenever a list changes (tether.js). #}
+                    {# The workspace's own list (chat.tasks.todo_context). Re-fetched whenever a list changes (talen.js). #}
                     {% partialdef todo_panel inline %}
                     <div id="todo-panel" class="flex min-h-0 flex-1 flex-col" data-todo-panel data-refresh-url="{% url 'chat:todo_panel' workspace.slug %}"
                         data-current="{% if all_tasks %}all{% elif doc.kind == 'list' %}{{ doc.public_id }}{% else %}{{ todo_current }}{% endif %}">
@@ -208,7 +208,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
                                 class="rounded-full border border-sidebar-line px-2 py-0.5 text-[13px] text-sidebar-fg hover:bg-sidebar-hover aria-pressed:border-transparent aria-pressed:bg-sidebar-active aria-pressed:text-sidebar-active-fg">{{ label }}</button>
                         {% endfor %}
                     </div>
-                    {# Read items stay listed; this hides them (remembered per browser, tether.js). #}
+                    {# Read items stay listed; this hides them (remembered per browser, talen.js). #}
                     <label class="flex cursor-pointer items-center gap-2 px-4 pb-2 text-[13px] text-sidebar-fg">
                         <input type="checkbox" data-activity-unread-only class="peer sr-only">
                         <span class="relative inline-flex h-4 w-7 shrink-0 rounded-full bg-sidebar-hover ring-1 ring-sidebar-line transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-focus
@@ -359,7 +359,7 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
             </aside>
             <c-pane-resizer pane="sidebar" label="Resize sidebar" />
 
-            {# data-open-conversation: what the live connection follows (tether.js, `live`). #}
+            {# data-open-conversation: what the live connection follows (talen.js, `live`). #}
             <main class="flex min-w-0 flex-1 flex-col" data-scroll-root data-open-conversation="{{ current.public_id|default:'' }}">
                 {% block main %}{% endblock %}
             </main>
@@ -373,17 +373,17 @@ On narrow screens the rail and sidebar slide in behind #nav-toggle, a CSS-only c
     </div>
 </div>
 <div id="modal-root"></div>
-{# Right-click menus ([data-context-menu], tether.js) and the "Copied" toast. #}
+{# Right-click menus ([data-context-menu], talen.js) and the "Copied" toast. #}
 <div id="context-menu" popover="manual" class="m-0 overflow-visible rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl"></div>
 <div id="toast" popover="manual" role="status" class="m-0 rounded-lg bg-fg-strong px-3 py-2 text-[13px] font-bold text-app shadow-xl"></div>
-{# The hover card for names and avatars ([data-profile-card], tether.js). #}
+{# The hover card for names and avatars ([data-profile-card], talen.js). #}
 <div id="profile-card" popover="manual" class="m-0 overflow-hidden rounded-xl border border-line bg-raised p-0 text-fg shadow-2xl"></div>
 {# Emoji and mention suggestions while typing (theme/static/js/editor.js). #}
 <div id="suggest" popover="manual" class="m-0 max-h-72 w-72 overflow-y-auto rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl"></div>
-{# One emoji picker per page, opened by any [data-emoji-picker] button (tether.js). #}
+{# One emoji picker per page, opened by any [data-emoji-picker] button (talen.js). #}
 <div id="emoji-picker" popover class="m-0 h-[26rem] w-[22rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-line bg-raised p-0 text-fg shadow-2xl" data-src="{% static 'chat/emoji.json' %}"></div>
 
-{# Live updates (tether.js: `live`). Events are HTML with hx-swap-oob targets, swapped with this as the source. #}
+{# Live updates (talen.js: `live`). Events are HTML with hx-swap-oob targets, swapped with this as the source. #}
 <div data-live data-live-url="{% url 'chat:events' workspace.slug %}?open={{ current.public_id|default:'' }}&amp;client={{ client_id }}"
     data-refresh-url="{% url 'chat:live_refresh' workspace.slug %}"></div>
 {% endblock %}

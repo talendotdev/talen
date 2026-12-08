@@ -12,7 +12,7 @@ from chat.models import GENERAL_CHANNEL, Activity, Conversation, ConversationMem
 from chat.live import Event, hub, sse_message
 from chat.services import get_or_create_dm
 from chat.views import PAGE_SIZE
-from tether.middleware import activate_timezone
+from talen.middleware import activate_timezone
 from workspaces.models import Member
 from workspaces.services import create_workspace
 
@@ -467,7 +467,7 @@ class TypingTests(ChatTestCase):
 
     async def ping(self, user, conversation, **data):
         client = await self.client_for(user)
-        return await client.post(self.url("typing", conversation), data, headers={"X-Tether-Client": f"{user.username}-page"})
+        return await client.post(self.url("typing", conversation), data, headers={"X-Talen-Client": f"{user.username}-page"})
 
     async def open_stream(self, user, conversation):
         client = await self.client_for(user)
@@ -564,7 +564,7 @@ class TypingTests(ChatTestCase):
         await self.ping(self.alice, self.general)
         self.assertTrue(self.typing_data(await self.next_event(stream))["typing"])
         client = await self.client_for(self.alice)
-        response = await client.post(self.url("messages", self.general), {"body": "done"}, headers={"HX-Request": "true", "X-Tether-Client": "alice-page"})
+        response = await client.post(self.url("messages", self.general), {"body": "done"}, headers={"HX-Request": "true", "X-Talen-Client": "alice-page"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("done", await self.next_event(stream))  # The message first,
         stopped = self.typing_data(await self.next_event(stream))  # then the indicator goes.
@@ -579,7 +579,7 @@ class TypingTests(ChatTestCase):
         await self.next_event(stream)
         client = await self.client_for(self.alice)
         url = reverse("chat:reply", kwargs={"slug": self.workspace.slug, "conversation_id": self.general.public_id, "message_ts": parent.ts})
-        await client.post(url, {"body": "in thread"}, headers={"HX-Request": "true", "X-Tether-Client": "alice-page"})
+        await client.post(url, {"body": "in thread"}, headers={"HX-Request": "true", "X-Talen-Client": "alice-page"})
         chunk = await self.next_event(stream)
         while not chunk.startswith("event: typing"):
             chunk = await self.next_event(stream)
@@ -1396,7 +1396,7 @@ class SidebarSectionTests(ChatTestCase):
     async def test_create_move_reorder_delete(self):
         await self.async_client.aforce_login(self.alice)
         response = await self.async_client.post(self.url("section_new"), {"name": "Projects"}, **self.HX)
-        self.assertIn("tether:close-modal", response.headers["HX-Trigger"])
+        self.assertIn("talen:close-modal", response.headers["HX-Trigger"])
         self.assertContains(response, 'id="sidebar-nav" hx-swap-oob="true"')
         await self.async_client.post(self.url("section_new"), {"name": "Agents"}, **self.HX)
         self.assertEqual(await self.sections(), ["Projects", "Agents"])
@@ -1645,7 +1645,7 @@ class TabTests(ChatTestCase):
         bad = await self.async_client.post(new_link, {"url": "javascript:alert(1)"}, **HTMX)
         self.assertContains(bad, "Enter a web address")
         response = await self.async_client.post(new_link, {"url": "www.example.com/docs", "emoji": "📘"}, **HTMX)
-        self.assertIn("tether:tabs-changed", response["HX-Trigger"])
+        self.assertIn("talen:tabs-changed", response["HX-Trigger"])
         link = await Tab.objects.aget(kind="link")
         self.assertEqual((link.url, link.title, link.emoji), ("https://www.example.com/docs", "example.com", "📘"))
         await self.async_client.post(self.tab_url("tab_new", kind="folder"), {"title": "Plans"}, **HTMX)
@@ -1902,7 +1902,7 @@ class TaskListTests(ChatTestCase):
     async def add(self, task_list, title):
         url = reverse("chat:task_new", kwargs={"slug": "acme", "doc_id": task_list.public_id})
         response = await self.async_client.post(url, {"title": title}, **HTMX)
-        self.assertEqual(response["HX-Trigger"], "tether:tasks-changed")
+        self.assertEqual(response["HX-Trigger"], "talen:tasks-changed")
 
     async def test_claim_lease_dependencies_and_done(self):
         from chat.models import Task, TaskEvent
@@ -1947,7 +1947,7 @@ class TaskListTests(ChatTestCase):
         reply = await self.async_client.post(reply_url, {"body": f"Repro: open **settings**, <@{self.alice_member.pk}>"}, **HTMX)
         self.assertContains(reply, "<strong>settings</strong>")
         self.assertContains(reply, "@Alice")  # Mentions resolve.
-        self.assertEqual(reply["HX-Trigger"], "tether:tasks-changed")
+        self.assertEqual(reply["HX-Trigger"], "talen:tasks-changed")
         pane = await self.async_client.get(reverse("chat:task", kwargs={"slug": "acme", "doc_id": task_list.public_id, "number": 1}), **HTMX)
         self.assertContains(pane, "added the label urgent")
         self.assertContains(pane, "<strong>settings</strong>")
@@ -1979,7 +1979,7 @@ class TaskListTests(ChatTestCase):
 
         await self.async_client.aforce_login(self.alice)
         deleted = await self.act(task_list, 3, action="delete")
-        self.assertIn("tether:close-pane", deleted["HX-Trigger"])
+        self.assertIn("talen:close-pane", deleted["HX-Trigger"])
         files = await self.async_client.get(self.url("conversation_files", self.side) + "?type=list")
         self.assertContains(files, task_list.title)
 
@@ -2085,11 +2085,11 @@ class EmbedTests(ChatTestCase):
 
         body = (
             "See https://example.com/a#one and https://example.com/a#two, `https://code.example/`, "
-            "[docs](https://docs.example/x), http://tether.example/w/acme/canvases/FABCDEFGHIJ/ "
+            "[docs](https://docs.example/x), http://talen.example/w/acme/canvases/FABCDEFGHIJ/ "
             "https://other.example/w/acme/canvases/FABCDEFGHIJ/ https://b.example https://c.example"
         )
-        with override_settings(ALLOWED_HOSTS=["tether.example"]):
-            # Tether's own links never are (chat.links); the same path on another host is someone else's site.
+        with override_settings(ALLOWED_HOSTS=["talen.example"]):
+            # Talen's own links never are (chat.links); the same path on another host is someone else's site.
             self.assertEqual(embed_urls(body), ["https://example.com/a#one", "https://docs.example/x", "https://other.example/w/acme/canvases/FABCDEFGHIJ/"])
 
     async def test_only_public_addresses(self):
@@ -2244,7 +2244,7 @@ class EmbedTests(ChatTestCase):
 
 
 class LinkCardTests(ChatTestCase):
-    """Cards for links to Tether itself (chat.links)."""
+    """Cards for links to Talen itself (chat.links)."""
 
     async def post(self, conversation, body, user=None):
         await self.async_client.aforce_login(user or self.alice)
@@ -2333,7 +2333,7 @@ class LinkCardTests(ChatTestCase):
         body = f"`{self.permalink(message, self.general)}` http://testserver/w/{other.slug}/people/1/ http://testserver/w/acme/todo/"
         html = (await self.post(self.general, body)).content.decode()
         self.assertNotIn("data-link-card=", html)
-        self.assertFalse(await Embed.objects.aexists())  # Tether's own links are never fetched.
+        self.assertFalse(await Embed.objects.aexists())  # Talen's own links are never fetched.
 
 
 class ChannelMentionTests(ChatTestCase):

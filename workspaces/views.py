@@ -5,7 +5,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
-from tether.http import HtmxHttpRequest, WorkspaceRequest
+from talen.http import HtmxHttpRequest, WorkspaceRequest
 from workspaces.access import LAST_WORKSPACE_SESSION_KEY, workspace_view
 from workspaces.forms import WorkspaceForm
 from workspaces.models import Member, Workspace
